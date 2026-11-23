@@ -347,11 +347,11 @@ These sections allow modules to override global settings or provide their own me
 
 These sections build the "world" your simulated logs live in. They provide realistic and consistent data for users, devices, and external sites.
 
-The people, devices, offices and servers (`user_profiles`, `sites`, `domain_controller_hosts`, `file_server_sites`, `server_roles`, `internal_servers`, `okta_config.app_entitlements`) were generated for a 5,000-person company by a local estate generator (not in the repo). New hires carry a `start_date` and stay inactive until that day (about 50 start each day until 2027-02-18); set `user_behavior.onboarding.enabled` to `false` to make every user active at once.
+The people, devices, offices and servers (`user_profiles`, `sites`, `domain_controller_hosts`, `file_server_sites`, `server_roles`, `internal_servers`, `okta_config.app_entitlements`) were generated for a 5,000-person company by a local estate generator (not in the repo). New hires carry a `start_date`. With `user_behavior.onboarding.enabled` set to `false` (the default) all 5,000 users are eligible at once and the monthly rotation below picks each month's busy set from the whole roster. Set it to `true` to hold each new hire inactive until their start date instead (about 50 start each day until 2027-02-18).
 
 ### Monthly user rotation (`user_behavior.monthly_rotation`)
 
-On by default. While `enabled` is `true`, the set of busy users changes every UTC calendar month, so the logs keep showing a fresh mix of people. Every user still comes from `user_profiles`. No users are invented.
+On by default. While `enabled` is `true`, the set of busy users changes every UTC calendar month, so the logs keep showing a fresh mix of people. It draws from all 5,000 users in `user_profiles`: about 3,500 are busy in a given month and roughly 750 of them were not busy the month before. No users are invented.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -359,7 +359,7 @@ On by default. While `enabled` is `true`, the set of busy users changes every UT
 | `core_pct` | `40` | Share of users (a stable hash of the username) who are active every month: the regulars. |
 | `monthly_pct` | `50` | Share of the remaining users who are active in a given month. Each month is drawn afresh from `seed` and the year-month, so every restart within a month gets the same set. |
 | `quiet_share` | `0.1` | Share of benign picks that still come from the whole roster. Users who rotate out keep a light trickle of activity, so they never look like dormant accounts when they rotate back in. |
-| `new_hire_grace_days` | `60` | A new hire (`start_date`) stays active for this many days after starting, whatever the rotation says. |
+| `new_hire_grace_days` | `60` | Only while `onboarding.enabled` is `true`: a new hire stays active for this many days after their `start_date`, whatever the rotation says. With onboarding off, new hires rotate like everyone else. |
 | `seed` | `"logsim-rotation-v1"` | Change it to get a different sequence of monthly sets. |
 | `month` | `null` | Pins the period (`"YYYY-MM"`). Use it for testing only. |
 | `novelty.enabled` | `true` | Gives newly active users month-specific "new things" (below). |
@@ -377,7 +377,7 @@ The activity correlation bus follows automatically, because its sessions are pub
 
 **What stays put:**
 
-- Role pools (`pick_by_role`, admins and app owners) and the lifecycle cohorts. Dormant and departed accounts stay reserved, and pending new hires stay inactive.
+- Role pools (`pick_by_role`, admins and app owners) and the lifecycle cohorts. Dormant and departed accounts stay reserved, and with onboarding on, pending new hires stay inactive.
 - Threat-scenario actor choices.
 - The CIE identity map.
 - Every user's baseline: devices, home and office egress, and habitual apps.

@@ -795,13 +795,19 @@ def _is_core(username):
 
 
 def _in_grace(username, month):
+    """A new hire who started within new_hire_grace_days before the month, or during it.
+    Only while onboarding is on: with it off every start_date is moot and new hires
+    rotate like everyone else. A start date after the month is never in grace (that
+    used to count, keeping every future hire permanently "in")."""
     s = _USER_START.get(username)
-    if s is None:
+    if s is None or not _ONBOARDING["on"]:
         return False
-    y, m = (int(x) for x in month.split("-"))
+    import calendar as _cal
     import datetime as _dt
+    y, m = (int(x) for x in month.split("-"))
     first = (_dt.date(y, m, 1) - _dt.date(1970, 1, 1)).days
-    return first - s < int(_ROTATION["new_hire_grace_days"])
+    last = first + _cal.monthrange(y, m)[1] - 1
+    return s <= last and first - s < int(_ROTATION["new_hire_grace_days"])
 
 
 def is_rotated_in(username, month=None):
