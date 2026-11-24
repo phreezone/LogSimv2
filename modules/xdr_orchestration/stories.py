@@ -215,6 +215,60 @@ TECHNIQUE_CATALOG = {
                   "expected_alerts": ["WMI", "wmic", "Win32_Process", "WMI Process", "Process Creation"]},
     "T1197":     {"tactic": "Defense Evasion", "technique": "BITS Jobs",
                   "expected_alerts": ["BITS", "bitsadmin", "Background Intelligent", "Transfer Job"]},
+    # ── Advanced activity payloads (activities.py). One entry per builtin, so each
+    # ── step gets its ATT&CK row and an endpoint expectation on the scorecard.
+    # ── Alert names are best-effort Cortex/BTP wording: confirm on the first run and
+    # ── tune the substrings; a miss is "not observed", not necessarily a gap.
+    "T1218.003": {"tactic": "Defense Evasion", "technique": "System Binary Proxy Execution: CMSTP",
+                  "expected_alerts": ["CMSTP", "cmstp", "Signed Binary Proxy", "LOLBIN", "Inf"]},
+    "T1218.011": {"tactic": "Defense Evasion", "technique": "System Binary Proxy Execution: Rundll32",
+                  "expected_alerts": ["Rundll32", "rundll32", "ShellExec", "Signed Binary Proxy", "LOLBIN"]},
+    "T1220":     {"tactic": "Defense Evasion", "technique": "XSL Script Processing",
+                  "expected_alerts": ["XSL", "XSLT", "wmic", "WMIC", "Script Execution", "LOLBIN"]},
+    "T1140":     {"tactic": "Defense Evasion", "technique": "Deobfuscate/Decode Files or Information",
+                  "expected_alerts": ["Certutil", "certutil", "Decode", "Base64", "LOLBIN"]},
+    "T1027.004": {"tactic": "Defense Evasion", "technique": "Obfuscated Files or Information: Compile After Delivery",
+                  "expected_alerts": ["csc", "Compile", "Compiler", "Code Execution", "Suspicious"]},
+    "T1059.005": {"tactic": "Execution", "technique": "Command and Scripting Interpreter: Visual Basic",
+                  "expected_alerts": ["cscript", "WScript", "VBScript", "Script", "Command and Scripting"]},
+    "T1055":     {"tactic": "Defense Evasion", "technique": "Process Injection",
+                  "expected_alerts": ["Injection", "CreateRemoteThread", "Remote Thread", "WriteProcessMemory", "Process Injection"]},
+    "T1555.004": {"tactic": "Credential Access", "technique": "Credentials from Password Stores: Windows Credential Manager",
+                  "expected_alerts": ["Credential Manager", "cmdkey", "vaultcmd", "Vault", "Credential"]},
+    "T1056.001": {"tactic": "Collection", "technique": "Input Capture: Keylogging",
+                  "expected_alerts": ["Keyboard", "Keylog", "Hook", "SetWindowsHookEx", "Input Capture"]},
+    "T1546.012": {"tactic": "Persistence", "technique": "Event Triggered Execution: Image File Execution Options Injection",
+                  "expected_alerts": ["IFEO", "Image File Execution", "Debugger", "Persistence"]},
+    "T1546.008": {"tactic": "Persistence", "technique": "Event Triggered Execution: Accessibility Features",
+                  "expected_alerts": ["Accessibility", "sethc", "Sticky Key", "IFEO", "Image File Execution"]},
+    "T1547.014": {"tactic": "Persistence", "technique": "Boot or Logon Autostart Execution: Active Setup",
+                  "expected_alerts": ["Active Setup", "StubPath", "Installed Components", "Persistence"]},
+    "T1546.015": {"tactic": "Persistence", "technique": "Event Triggered Execution: Component Object Model Hijacking",
+                  "expected_alerts": ["COM Hijack", "CLSID", "InprocServer32", "scrobj", "Scriptlet"]},
+    "T1562.004": {"tactic": "Defense Evasion", "technique": "Impair Defenses: Disable or Modify System Firewall",
+                  "expected_alerts": ["Firewall", "advfirewall", "netsh", "Impair Defenses", "Disable"]},
+    "T1562.002": {"tactic": "Defense Evasion", "technique": "Impair Defenses: Disable Windows Event Logging",
+                  "expected_alerts": ["Event Log", "wevtutil", "Logging", "Channel", "Impair Defenses"]},
+    "T1222.001": {"tactic": "Defense Evasion", "technique": "File and Directory Permissions Modification: Windows File and Directory Permissions Modification",
+                  "expected_alerts": ["icacls", "Permission", "ACL", "Everyone", "File Permission"]},
+    "T1070.006": {"tactic": "Defense Evasion", "technique": "Indicator Removal: Timestomp",
+                  "expected_alerts": ["Timestomp", "Timestamp", "File Time", "Indicator Removal", "Anti-Forensic"]},
+    "T1564.004": {"tactic": "Defense Evasion", "technique": "Hide Artifacts: NTFS File Attributes",
+                  "expected_alerts": ["Alternate Data Stream", "ADS", "Hidden", "NTFS", "Stream"]},
+    "T1553.005": {"tactic": "Defense Evasion", "technique": "Subvert Trust Controls: Mark-of-the-Web Bypass",
+                  "expected_alerts": ["Mark-of-the-Web", "MOTW", "Zone.Identifier", "Unblock", "Trust"]},
+    "T1113":     {"tactic": "Collection", "technique": "Screen Capture",
+                  "expected_alerts": ["Screen Capture", "Screenshot", "Screen", "Capture", "Collection"]},
+    "T1046":     {"tactic": "Discovery", "technique": "Network Service Discovery",
+                  "expected_alerts": ["Port Scan", "Network Service", "Scan", "Discovery"]},
+    "T1187":     {"tactic": "Credential Access", "technique": "Forced Authentication",
+                  "expected_alerts": ["Forced Authentication", "NTLM", "SCF", "Responder", "Authentication"]},
+    "T1021.003": {"tactic": "Lateral Movement", "technique": "Remote Services: Distributed Component Object Model",
+                  "expected_alerts": ["DCOM", "MMC20", "Distributed COM", "Remote", "Lateral"]},
+    "T1090.001": {"tactic": "Command and Control", "technique": "Proxy: Internal Proxy",
+                  "expected_alerts": ["Portproxy", "Port Proxy", "netsh", "Proxy", "Tunnel"]},
+    "T1491.001": {"tactic": "Impact", "technique": "Defacement: Internal Defacement",
+                  "expected_alerts": ["Wallpaper", "Deface", "Impact", "Desktop"]},
 }
 
 
@@ -1085,6 +1139,167 @@ def load_yaml_stories(story_dir: str = STORY_DIR, *, verbose: bool = False) -> d
     return builders
 
 
+# ── Advanced activity stories (activities.py) ────────────────────────────────
+# These 25 steps are bespoke PowerShell payloads, not Atomic tests. Each is
+# reversible: cleanup removes its files/keys/services, and the actions that must
+# not linger (firewall, event channel, ACL, portproxy, wallpaper) are reverted
+# inside the payload itself. Mirroring the Atomic stories, every run starts with a
+# whoami orient step so the endpoint case has an identity anchor before the noisy
+# behaviour begins.
+#
+# Session note: builtins run under wsmprovhost in session 0. Files, registry, WMI,
+# DCOM, service and SMB telemetry behave normally; screen capture, the low-level
+# keyboard hook and the wallpaper change may record no visible output there. The
+# payload still makes the API call (that call is the telemetry) and the judge
+# counts a blocked or empty-visual result as an attempt, not a failure.
+
+def get_exec_lolbins_story() -> Story:
+    """Six proxy-execution paths the agent should see as a chain: cmstp INF, rundll32
+    ShellExec, wmic XSL, certutil decode-and-run, runtime C# compile, and cscript.
+    Every spawned child is a marker write; every artifact is removed after."""
+    return Story(
+        id="xdr_exec_lolbins",
+        name="XDR Execution: cmstp INF -> rundll32 ShellExec -> wmic XSL -> certutil -> csc -> cscript",
+        tactics=["Discovery", "Execution", "Defense Evasion"],
+        anchor_dhcp=True, anchor_logon=True,
+        steps=[
+            Step("Discovery - System Owner/User (whoami).", _wa("T1033")),
+            Step("Execution - cmstp.exe silently installs a local INF whose "
+                 "RunPreSetupCommands spawns cmd.exe.", _builtin("T1218.003", "cmstp_inf"),
+                 cleanup=True),
+            Step("Execution - rundll32 shell32.dll,ShellExec_RunDLL proxy-executes "
+                 "cmd.exe (ShellExecute path).", _builtin("T1218.011", "rundll32_shellexec"),
+                 cleanup=True),
+            Step("Execution - wmic /format: loads a local XSL whose embedded JScript "
+                 "spawns a child.", _builtin("T1220", "wmic_xsl"), cleanup=True),
+            Step("Defense Evasion - certutil -decode rebuilds a base64 script on disk, "
+                 "then the script is run.", _builtin("T1140", "certutil_decode"),
+                 cleanup=True),
+            Step("Defense Evasion - csc.exe compiles a C# program at runtime and runs "
+                 "the produced binary.", _builtin("T1027.004", "csc_compile"), cleanup=True),
+            Step("Execution - cscript //nologo runs a VBScript that spawns a child.",
+                 _builtin("T1059.005", "cscript_vbs"), cleanup=True, post_delay=2.0),
+        ],
+    )
+
+
+def get_cred_access_advanced_story() -> Story:
+    """Three credential-access behaviours beyond LSASS/SAM: remote-thread injection
+    into a benign process, Windows Credential Manager enumeration, and a low-level
+    keyboard hook. Injection and the hook are self-contained and undone in-process;
+    the enumeration is read-only."""
+    return Story(
+        id="xdr_cred_access",
+        name="XDR Credential Access: remote-thread injection -> cmdkey/vaultcmd -> keyboard hook",
+        tactics=["Discovery", "Credential Access", "Collection", "Defense Evasion"],
+        anchor_dhcp=True, anchor_logon=True,
+        steps=[
+            Step("Discovery - System Owner/User (whoami).", _wa("T1033")),
+            Step("Defense Evasion - Process Injection: OpenProcess + VirtualAllocEx + "
+                 "WriteProcessMemory + CreateRemoteThread into notepad, then exit it.",
+                 _builtin("T1055", "remote_thread_inject"), cleanup=True),
+            Step("Credential Access - enumerate Windows Credential Manager with "
+                 "cmdkey /list and vaultcmd /listcreds (read-only).",
+                 _builtin("T1555.004", "cred_store_enum")),
+            Step("Collection - Input Capture: install a WH_KEYBOARD_LL hook for 15 s, "
+                 "then unhook.", _builtin("T1056.001", "keyboard_hook"),
+                 cleanup=True, post_delay=2.0),
+        ],
+    )
+
+
+def get_persist_vectors_story() -> Story:
+    """Four autostart/trigger footholds that the existing sweep does not cover: IFEO
+    debugger, the accessibility (sethc) backdoor, Active Setup, and a COM hijack via
+    a scriptlet. Every key is removed in cleanup; an existing IFEO key keeps its
+    other values."""
+    return Story(
+        id="xdr_persist_vectors",
+        name="XDR Persistence: IFEO debugger -> sethc backdoor -> Active Setup -> COM hijack",
+        tactics=["Discovery", "Persistence", "Defense Evasion"],
+        anchor_dhcp=True, anchor_logon=True,
+        steps=[
+            Step("Discovery - System Owner/User (whoami).", _wa("T1033")),
+            Step("Persistence - Event Triggered Execution: set an IFEO Debugger on "
+                 "notepad.exe, then launch notepad so the hook fires.",
+                 _builtin("T1546.012", "ifeo_debugger"), cleanup=True),
+            Step("Persistence - Accessibility Features: set an IFEO Debugger on "
+                 "sethc.exe (sticky keys) and launch it.",
+                 _builtin("T1546.008", "accessibility_backdoor"), cleanup=True),
+            Step("Persistence - Active Setup: register an Installed Components "
+                 "StubPath under HKLM.", _builtin("T1547.014", "active_setup"),
+                 cleanup=True),
+            Step("Persistence - COM hijacking: point a fresh CLSID at scrobj.dll with "
+                 "a scriptlet, then instantiate it.", _builtin("T1546.015", "com_hijack"),
+                 cleanup=True, post_delay=2.0),
+        ],
+    )
+
+
+def get_evasion_advanced_story() -> Story:
+    """Six anti-forensic / impair-defenses behaviours the earlier evasion story did
+    not cover: firewall off-and-on, an event channel disabled then re-enabled,
+    Everyone:F ACLs granted then removed, timestomping, an alternate data stream,
+    and clearing a mark-of-the-web. Each action is reverted or its artifact deleted."""
+    return Story(
+        id="xdr_evasion2",
+        name="XDR Defense Evasion: firewall off -> channel disable -> Everyone:F -> timestomp -> ADS -> MOTW",
+        tactics=["Discovery", "Defense Evasion"],
+        anchor_dhcp=True, anchor_logon=True,
+        steps=[
+            Step("Discovery - System Owner/User (whoami).", _wa("T1033")),
+            Step("Defense Evasion - Impair Defenses: disable all three firewall "
+                 "profiles, then turn them back on.", _builtin("T1562.004", "firewall_disable")),
+            Step("Defense Evasion - Impair Defenses: disable the PowerShell/Operational "
+                 "event channel, then re-enable it.",
+                 _builtin("T1562.002", "event_channel_disable")),
+            Step("Defense Evasion - grant Everyone:(OI)(CI)F on a scratch directory via "
+                 "icacls, then remove the ACE.", _builtin("T1222.001", "acl_everyone_full"),
+                 cleanup=True),
+            Step("Defense Evasion - Indicator Removal: backdate a dropped file's "
+                 "timestamps to 2019.", _builtin("T1070.006", "timestomp"), cleanup=True),
+            Step("Defense Evasion - Hide Artifacts: write a hidden NTFS alternate data "
+                 "stream on a carrier file.", _builtin("T1564.004", "ads_hidden"),
+                 cleanup=True),
+            Step("Defense Evasion - Subvert Trust Controls: write a Zone.Identifier "
+                 "mark-of-the-web, then remove it with Unblock-File.",
+                 _builtin("T1553.005", "motw_remove"), cleanup=True, post_delay=2.0),
+        ],
+    )
+
+
+def get_collect_impact_story() -> Story:
+    """Six collection/impact behaviours: a GDI screen capture, an internal port scan,
+    an SCF forced-authentication file, DCOM MMC20.Application child execution, a
+    portproxy rule, and a wallpaper defacement. Capture/scan/DCOM leave a marker;
+    the portproxy rule and wallpaper are reverted and every file is cleaned up."""
+    return Story(
+        id="xdr_collect_impact",
+        name="XDR Collection & Impact: screen capture -> port scan -> SCF forced auth -> DCOM -> portproxy -> wallpaper",
+        tactics=["Discovery", "Collection", "Credential Access", "Lateral Movement",
+                 "Command and Control", "Impact"],
+        anchor_dhcp=True, anchor_logon=True,
+        steps=[
+            Step("Discovery - System Owner/User (whoami).", _wa("T1033")),
+            Step("Collection - Screen Capture: grab the desktop via GDI to a PNG.",
+                 _builtin("T1113", "screen_capture"), cleanup=True),
+            Step("Discovery - Network Service Discovery: connect-scan the /24 on "
+                 "445/3389/5985.", _builtin("T1046", "port_scan"), post_delay=3.0),
+            Step("Credential Access - Forced Authentication: drop a .scf whose icon "
+                 "points at a UNC path and render it.",
+                 _builtin("T1187", "forced_auth_scf"), cleanup=True),
+            Step("Lateral Movement - Remote Services: instantiate MMC20.Application "
+                 "and ExecuteShellCommand a child.", _builtin("T1021.003", "dcom_mmc20"),
+                 cleanup=True),
+            Step("Command and Control - Proxy: add and then remove a netsh portproxy "
+                 "v4tov4 rule.", _builtin("T1090.001", "portproxy")),
+            Step("Impact - Defacement: draw a defacement BMP, set it as wallpaper, "
+                 "then restore the previous one.",
+                 _builtin("T1491.001", "wallpaper_deface"), cleanup=True, post_delay=2.0),
+        ],
+    )
+
+
 # ── Registry ──────────────────────────────────────────────────────────────────
 
 _STORY_BUILDERS = {
@@ -1108,6 +1323,11 @@ _STORY_BUILDERS = {
     "xdr_persistence_sweep":  get_persistence_sweep_story,
     "xdr_privesc":            get_privesc_story,
     "xdr_lolbin":             get_lolbin_story,
+    "xdr_exec_lolbins":       get_exec_lolbins_story,
+    "xdr_cred_access":        get_cred_access_advanced_story,
+    "xdr_persist_vectors":    get_persist_vectors_story,
+    "xdr_evasion2":           get_evasion_advanced_story,
+    "xdr_collect_impact":     get_collect_impact_story,
 }
 # YAML stories add to / override the built-ins (user-authored canon lives in files).
 _STORY_BUILDERS.update(load_yaml_stories())

@@ -2,7 +2,7 @@
 
 **Type:** Coordinator / scenario (not a `generate_log` data-source module)
 **Transport:** WinRM to the target box (pywinrm) + LogSim's existing network transports
-**Status:** Phase 1 — foundation built and validated against a live box; executor / stories / orchestrator in progress
+**Status:** Phase 4 — 26 stories (25 Python + 1 YAML), 42 builtin payloads and 59 catalogued techniques, validated against a live Cortex-agent box
 
 Unlike every other module, this one does **not** fake telemetry. It triggers *real* [Atomic Red Team](https://github.com/redcanaryco/invoke-atomicredteam) techniques on a *real* Windows workstation running the **Cortex XDR agent** — so XSIAM's agent-bound **endpoint** behavioral analytics genuinely fire — while LogSim emits **synthetic network logs pinned to that same box's real host/user/IP** and timed around the real activity. XSIAM then stitches endpoint + network into one coherent incident. An XSIAM management-API key can flip the agent between alerting and blocking.
 
@@ -236,6 +236,28 @@ Non-destructive by design: `ransomware_sim` only rewrites files it creates in a 
 
 **Mimikatz and LaZagne** are staged by the Kickstarter (`EXTRA_TOOLS`, GitHub "latest" asset URLs) and run from the staged copy. The agent may quarantine them on download — that's itself a detection — in which case those steps report "not staged" and the LOLBin `sam_hive_dump` still fires. All P4 `expected_alerts` are **best-effort**; tune them against the tenant after the first run.
 
+### Advanced activity payloads (`activities.py`)
+
+Twenty-five further payloads live in `modules/xdr_orchestration/activities.py` and register into the same `PAYLOADS` registry as the ones above (the executor and validator cannot tell them apart). They exist because the agent's strongest detections are behavioural, and the earlier stories covered only a slice of the techniques Cortex keys on. Five dashboard stories group them by intent:
+
+| id | Category | Payloads (technique) |
+|---|---|---|
+| `xdr_exec_lolbins` | Execution | `cmstp_inf` (T1218.003), `rundll32_shellexec` (T1218.011), `wmic_xsl` (T1220), `certutil_decode` (T1140), `csc_compile` (T1027.004), `cscript_vbs` (T1059.005) |
+| `xdr_cred_access` | Credential Access | `remote_thread_inject` (T1055), `cred_store_enum` (T1555.004), `keyboard_hook` (T1056.001) |
+| `xdr_persist_vectors` | Persistence | `ifeo_debugger` (T1546.012), `accessibility_backdoor` (T1546.008), `active_setup` (T1547.014), `com_hijack` (T1546.015) |
+| `xdr_evasion2` | Defense Evasion | `firewall_disable` (T1562.004), `event_channel_disable` (T1562.002), `acl_everyone_full` (T1222.001), `timestomp` (T1070.006), `ads_hidden` (T1564.004), `motw_remove` (T1553.005) |
+| `xdr_collect_impact` | Collection / Impact | `screen_capture` (T1113), `port_scan` (T1046), `forced_auth_scf` (T1187), `dcom_mmc20` (T1021.003), `portproxy` (T1090.001), `wallpaper_deface` (T1491.001) |
+
+Each payload follows the same contract as the rest of `payloads.py`: `execute(params)` returns fixed PowerShell that prints one compact JSON line, `cleanup(params)` removes what it created, and `judge(rc, out)` treats a blocked attempt as success. The only input is the validated run tag; every interpolated value goes through a single-quote escaper.
+
+**Reversibility.** Actions that must not linger are reverted *inside* the payload, not just in cleanup: the firewall is switched back on, the event channel re-enabled, the Everyone ACE removed, the portproxy rule deleted, and the previous wallpaper (and `WallpaperStyle`) restored. Files, scratch directories and tag-derived registry keys are removed by cleanup. `accessibility_backdoor` and `ifeo_debugger` set an IFEO `Debugger` value and **only that value** is deleted — an IFEO key that already existed for the image keeps its other values. `com_hijack` uses the scriptlet/`scrobj.dll` route (no compiler) under `HKCU\Software\Classes\CLSID\{<tag-derived GUID>}`, so cleanup cannot collide with a real CLSID.
+
+**Two operational choices.** `cmstp` is started without `-Wait`: an unsigned INF can raise a consent prompt, and session 0 cannot answer one, so the payload fires it, waits 8 s, then ends the process. `portproxy` listens on `127.0.0.1:47099` because `47001` is the WinRM listener and would fail to bind.
+
+**Session-0 caveat.** Builtins run under `wsmprovhost.exe` in session 0. Files, registry, WMI, DCOM, services, compilers, LOLBins and SMB behave normally; **screen capture, the low-level keyboard hook and the wallpaper change** may produce no visible output there. Those payloads still make the API call — the call is the telemetry — and the judge counts an empty or blocked result as an attempt, not a failure. Do not read a missing screenshot alert as a product gap until the story has been run from an interactive session.
+
+All 25 `expected_alerts` lists are **best-effort** Cortex/BTP wording and must be tuned after the first run, exactly like the P4 names above. `wmic` is absent on Windows 11 24H2+; `wmic_xsl` reports "blocked" there rather than failing the step.
+
 ### Atomic-test-backed stages (vetted, by test number)
 
 For techniques better served by a community-reviewed test than a bespoke payload, a story step just references an **Atomic Red Team** test by pinned number (`_wa("T1548.002", "4")`); the executor runs `Invoke-AtomicTest` on the box. Nothing offensive is authored here — the technique content is Atomic's, installed by the Kickstarter, and prereqs resolve **only** for the pinned test number (so the heavier variants' downloads, e.g. the UACME/WinPwn tests under T1548.002, are never pulled).
@@ -259,7 +281,7 @@ Each pinned test was chosen because it is Windows, has Atomic cleanup, and needs
 
 The BITS job's download target is a benign public markdown; a failed fetch is non-fatal since the BITS **job creation** is the telemetry. `wmic` is present on this Windows 10 box (note: Microsoft deprecates it and disables it by default on Windows 11 24H2+).
 
-(A firewall-tamper stage, T1562.004, was considered but left out: its Atomic definition 404'd on both the raw and HTML paths at build time, so no test number is pinned rather than guess one.)
+(A firewall-tamper stage, T1562.004, was left out of the Atomic-backed set: its Atomic definition 404'd on both the raw and HTML paths at build time, so no test number is pinned rather than guess one. The `xdr_evasion2` story covers T1562.004 with the `firewall_disable` builtin instead.)
 
 ### Story check (offline)
 
@@ -352,6 +374,7 @@ Adding another lab tool is one entry in `EXTRA_TOOLS` (name, on-disk file, URL, 
 
 ## Roadmap
 
-- **Phase 1 (in progress):** `connection.py` ✅ → `executor.py` (WinRMAtomic + DryRun) → one reference story → `orchestrator.py`; `/api/v1/attack/*` routes.
+- **Phase 1 (done):** `connection.py` ✅ → `executor.py` (WinRMAtomic + DryRun) → one reference story → `orchestrator.py`; `/api/v1/attack/*` routes.
+- **Phase 4 (done):** 26 stories, 42 builtin payloads, 59 catalogued techniques. The 25 advanced activities in `activities.py` use only built-in Windows binaries and `Add-Type`, so the Kickstarter has nothing to stage for them; the manifest lists them like any other builtin.
 - **Phase 2:** data-driven story files, closed-loop incident pull-back, tighter time alignment, MCP tools, the Kickstarter installer.
 - **Phase 3:** more executors (Caldera, SSH/Kali), multi-host lateral-movement stories — see the design note [Two-Agent Lateral Movement](xdr-two-agent-lateral-design.md) for the seams a real A→B pivot between two differently-named Cortex-agent boxes would need.
