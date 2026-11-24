@@ -260,6 +260,19 @@ All 25 `expected_alerts` lists are **best-effort** Cortex/BTP wording and must b
 
 **Firing them.** They are dashboard stories: `GET /api/attack/stories` lists them and the Attack tab starts one (`run_story_id`). Fire **one category per run** — every story is endpoint-only apart from the logon identity anchor — then check the tenant's alerts for the box and tune that category's `expected_alerts` before running the next. Use `prevention_probe=True` for `xdr_evasion2` and `xdr_persist_vectors`; a prevented action still counts as the detection and the payloads are reverted either way.
 
+**First run, 2026-11-24 (`xdr_exec_lolbins`).** Preflight green, prevention probe clean, all seven steps executed and cleaned up, 44 alerts / 9 distinct names on `windows10-workstation1`. Attribution:
+
+| Payload | Alert observed |
+|---|---|
+| `cmstp_inf` (T1218.003) | LOW **"Microsoft Connection Manager Profile Installer loads a file from the users to temporary folder"** — description keys on `CMSTP.exe` + a `*users*`/`*temp*` target path |
+| `wmic_xsl` (T1220) | HIGH **"Script Activity - …"** — description says *"The WMIC utility attempts to execute script code via an XSL stylesheet"* |
+| `certutil_decode` (T1140) | MEDIUM **"Encoded information using Windows certificate management tool"** (twice) |
+| `csc_compile` (T1027.004) | MEDIUM **"Possible malicious .NET compilation started by a commonly abused process"** |
+| `cscript_vbs` (T1059.005) | HIGH **"Script Engine Activity - …"** (many, one per script environment) |
+| `rundll32_shellexec` (T1218.011) | **no distinct alert** in this run — the child ran, but only generic process telemetry was produced. Treat T1218.011 as a detection gap to re-check before promising an alert name. |
+
+Those exact names are now the leading `expected_alerts` entries for the five techniques that alerted. Two scoring cautions: the alert name carries a **variable numeric suffix** (`Script Engine Activity - 2648924857`), so match on the prefix; and a later read-only PowerShell inventory that spawned `whoami` raised **"Powershell Activity - … obfuscated command attempts to spawn a system reconnaissance utility"** two minutes after the run. That alert is *not* from the story — score by time window and command line, not host alone.
+
 ### Atomic-test-backed stages (vetted, by test number)
 
 For techniques better served by a community-reviewed test than a bespoke payload, a story step just references an **Atomic Red Team** test by pinned number (`_wa("T1548.002", "4")`); the executor runs `Invoke-AtomicTest` on the box. Nothing offensive is authored here — the technique content is Atomic's, installed by the Kickstarter, and prereqs resolve **only** for the pinned test number (so the heavier variants' downloads, e.g. the UACME/WinPwn tests under T1548.002, are never pulled).

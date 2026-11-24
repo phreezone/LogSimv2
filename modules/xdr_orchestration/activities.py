@@ -989,7 +989,7 @@ ACTIVITY_PAYLOADS = {
         "execute": _firewall_disable_execute, "cleanup": _noop_cleanup,
         "judge": _judge("firewall disable"), "needs": ()},
     "event_channel_disable": {
-        "description": "wevtutil sl Microsoft-Windows-PowerShell/Operational /e:false, then :true (T1562.006)",
+        "description": "wevtutil sl Microsoft-Windows-PowerShell/Operational /e:false, then :true (T1562.002)",
         "execute": _event_channel_disable_execute, "cleanup": _noop_cleanup,
         "judge": _judge("event-channel disable"), "needs": ()},
     "acl_everyone_full": {
