@@ -1250,9 +1250,6 @@ def get_evasion_advanced_story() -> Story:
             Step("Discovery - System Owner/User (whoami).", _wa("T1033")),
             Step("Defense Evasion - Impair Defenses: disable all three firewall "
                  "profiles, then turn them back on.", _builtin("T1562.004", "firewall_disable")),
-            Step("Defense Evasion - Impair Defenses: disable the PowerShell/Operational "
-                 "event channel, then re-enable it.",
-                 _builtin("T1562.002", "event_channel_disable")),
             Step("Defense Evasion - grant Everyone:(OI)(CI)F on a scratch directory via "
                  "icacls, then remove the ACE.", _builtin("T1222.001", "acl_everyone_full"),
                  cleanup=True),
@@ -1263,7 +1260,11 @@ def get_evasion_advanced_story() -> Story:
                  cleanup=True),
             Step("Defense Evasion - Subvert Trust Controls: write a Zone.Identifier "
                  "mark-of-the-web, then remove it with Unblock-File.",
-                 _builtin("T1553.005", "motw_remove"), cleanup=True, post_delay=2.0),
+                 _builtin("T1553.005", "motw_remove"), cleanup=True),
+            Step("Defense Evasion - Impair Defenses: disable the PowerShell/Operational "
+                 "event channel, then re-enable it (last, so a failed re-enable cannot "
+                 "blind later steps).", _builtin("T1562.002", "event_channel_disable"),
+                 post_delay=2.0),
         ],
     )
 
