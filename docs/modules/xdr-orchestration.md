@@ -302,10 +302,22 @@ A payload whose tool is **not staged** prints `{"missing":true}` and its judge r
 | `wmic_xsl` (T1220) | HIGH **"Script Activity - …"** — description says *"The WMIC utility attempts to execute script code via an XSL stylesheet"* |
 | `certutil_decode` (T1140) | MEDIUM **"Encoded information using Windows certificate management tool"** (twice) |
 | `csc_compile` (T1027.004) | MEDIUM **"Possible malicious .NET compilation started by a commonly abused process"** |
-| `cscript_vbs` (T1059.005) | HIGH **"Script Engine Activity - …"** (many, one per script environment) |
+| `cscript_vbs` (T1059.005) | **no distinct alert** — see the scoring note below |
 | `rundll32_shellexec` (T1218.011) | **no distinct alert** in this run — the child ran, but only generic process telemetry was produced. Treat T1218.011 as a detection gap to re-check before promising an alert name. |
 
-Those exact names are now the leading `expected_alerts` entries for the five techniques that alerted. Two scoring cautions: the alert name carries a **variable numeric suffix** (`Script Engine Activity - 2648924857`), so match on the prefix; and a later read-only PowerShell inventory that spawned `whoami` raised **"Powershell Activity - … obfuscated command attempts to spawn a system reconnaissance utility"** two minutes after the run. That alert is *not* from the story — score by time window and command line, not host alone.
+Those exact names are now the leading `expected_alerts` entries for the techniques that alerted. Two scoring cautions: the alert name carries a **variable numeric suffix** (`Script Engine Activity - 2648924857`), so match on the prefix; and — verified on the 2026-11-25 run — the **"Script Engine Activity"** alerts this box produces are the **executor's own wrapper**, `cmd /c powershell -NoProfile -File C:\Users\Public\xdr_<hash>.ps1` (technique `T1059.001`, `initiator_cmd` shows the `xdr_*.ps1` path), one or more per step. They are harness noise, **not** a cscript/T1059.005 detection: a 24-hour query for `mitre_attack_technique contains "T1059.005"` on this host returned zero rows. Score a story by its payload's own process/technique, not by host + time window.
+
+**Second run, 2026-11-25 (`xdr_exec_proxy2`).** Preflight green, prevention probe clean, all six steps executed and cleaned up (`wmic_process_create`, `mavinject_inject`, `installutil_proxy`, `regasm_proxy`, `masquerade_copy`). Attribution:
+
+| Payload | Alert observed |
+|---|---|
+| `mavinject_inject` (T1218.013) | HIGH **"Evasion Technique - 1720575843"** — says *"Process injection attempt by the Microsoft Application Virtualization utility (mavinject.exe) into another process"*; maps to `T1055` + `T1218.013` |
+| `masquerade_copy` (T1036.005) | MEDIUM **"Execution of significantly renamed lolbin"** — names `logsim-<tag>-svchost.exe`, same hash as `cmd.exe`; maps to `T1036.003` |
+| `wmic_process_create` (T1047) | **no alert on the story run** — the first version passed `cmd.exe /c "<bat>"` as one token with an embedded `/c`, which `wmic` read as a *verb switch* (`Invalid Verb Switch`, rc 44506) and never created the child. Fixed; a standalone confirmation run then produced LOW **"WmiPrvSe.exe Rare Child Command Line"** (from a `notepad.exe` child in the probe, not the final batch child). |
+| `installutil_proxy` (T1218.004) | **no distinct alert** |
+| `regasm_proxy` (T1218.009) | **no distinct alert** |
+
+So T1218.004 and T1218.009 are **detection gaps** on this tenant as configured — the payloads ran (InstallUtil/RegAsm invoked the assembly's install/register path) but no analytic scored them. Do not promise a name for those two without a prevention/analytics change or a higher-fidelity variant.
 
 ### Atomic-test-backed stages (vetted, by test number)
 

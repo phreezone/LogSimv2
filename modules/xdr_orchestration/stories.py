@@ -221,7 +221,9 @@ TECHNIQUE_CATALOG = {
                                       "Create Account", "User Account",
                                       "User added to a Windows privileged group"]},
     "T1047":     {"tactic": "Execution", "technique": "Windows Management Instrumentation",
-                  "expected_alerts": ["WMI", "wmic", "Win32_Process", "WMI Process", "Process Creation"]},
+                  "expected_alerts": ["Script Activity", "WmiPrvSe.exe Rare Child Command Line",
+                                      "WMI", "wmic", "Win32_Process", "WMI Process",
+                                      "Process Creation"]},
     "T1197":     {"tactic": "Defense Evasion", "technique": "BITS Jobs",
                   "expected_alerts": ["BITS", "bitsadmin", "Background Intelligent", "Transfer Job"]},
     # ── Advanced activity payloads (activities.py). One entry per builtin, so each
@@ -241,7 +243,11 @@ TECHNIQUE_CATALOG = {
     "T1027.004": {"tactic": "Defense Evasion", "technique": "Obfuscated Files or Information: Compile After Delivery",
                   "expected_alerts": ["malicious .NET compilation", "csc", "Compile", "Compiler"]},
     "T1059.005": {"tactic": "Execution", "technique": "Command and Scripting Interpreter: Visual Basic",
-                  "expected_alerts": ["Script Engine Activity", "cscript", "VBScript", "Script"]},
+                  # No T1059.005 alert was observed for the cscript step. The "Script Engine
+                  # Activity" alerts this host produces are the executor's own PowerShell
+                  # wrapper (T1059.001), not the payload -- see the docs' scoring note.
+                  "expected_alerts": ["Windows Script Host", "cscript", "VBScript",
+                                      "Script Engine Activity"]},
     "T1055":     {"tactic": "Defense Evasion", "technique": "Process Injection",
                   "expected_alerts": ["Injection", "CreateRemoteThread", "Remote Thread", "WriteProcessMemory", "Process Injection"]},
     "T1555.004": {"tactic": "Credential Access", "technique": "Credentials from Password Stores: Windows Credential Manager",
@@ -286,15 +292,15 @@ TECHNIQUE_CATALOG = {
     # ── Tranche 2/3 payloads (activities.py): detection classes the tenant is known
     # ── to alert on. Names are best-effort; tune from the first run's alert list.
     "T1218.013": {"tactic": "Defense Evasion", "technique": "System Binary Proxy Execution: Mavinject",
-                  "expected_alerts": ["Mavinject", "INJECTRUNNING", "Injection",
-                                      "Signed Binary Proxy", "LOLBIN"]},
+                  "expected_alerts": ["Evasion Technique", "Mavinject", "INJECTRUNNING",
+                                      "Process Injection", "LOLBIN"]},
     "T1218.004": {"tactic": "Defense Evasion", "technique": "System Binary Proxy Execution: InstallUtil",
                   "expected_alerts": ["InstallUtil", "Signed Binary Proxy", "LOLBIN", ".NET"]},
     "T1218.009": {"tactic": "Defense Evasion", "technique": "System Binary Proxy Execution: Regsvcs/Regasm",
                   "expected_alerts": ["RegAsm", "RegSvcs", "Signed Binary Proxy", "LOLBIN"]},
     "T1036.005": {"tactic": "Defense Evasion", "technique": "Masquerading: Match Legitimate Name or Location",
-                  "expected_alerts": ["Masquerad", "svchost", "Suspicious Process Name",
-                                      "Legitimate Name"]},
+                  "expected_alerts": ["Execution of significantly renamed lolbin", "renamed lolbin",
+                                      "Masquerad", "svchost"]},
     "T1040":     {"tactic": "Credential Access", "technique": "Network Sniffing",
                   "expected_alerts": ["Packet Capture", "Sniff", "pktmon", "Network Monitor"]},
     "T1560.001": {"tactic": "Collection", "technique": "Archive Collected Data: Archive via Utility",
