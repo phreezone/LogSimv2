@@ -330,6 +330,30 @@ So T1218.004 and T1218.009 are **detection gaps** on this tenant as configured �
 
 `local_account_add` is deliberately one step (create **and** add to `Administrators`) because that group-add is what this tenant scores; cleanup removes both. The `silent_process_exit` payload sets both `SilentProcessExit\MonitorProcess` and `GlobalFlag=0x200` — the analytic keys on the `MonitorProcess` value, so the `GlobalFlag` half is not required for the alert but is what makes the exit actually run the monitor.
 
+**Fourth run, 2026-11-25 (`xdr_file_evasion`).** All six steps OK; `auditpol` and `bcdedit` reverted inside their payload, `pktmon`/`certutil` cleanup removed their files, EICAR was left for analysis. One alert:
+
+| Payload | Alert observed |
+|---|---|
+| `eicar_drop` (T1204.002) | HIGH **"File Drop - 3732557733"** — the inert EICAR write; the agent did **not** quarantine it (Defender RTP is off on this box), so this is a file-write detection, not a malware verdict |
+| `auditpol_disable` (T1562.002) | **no alert** |
+| `bcdedit_recovery` (T1490) | **no alert** (recovery was disabled and re-enabled within ~2 s, then read back as `Yes`) |
+| `pktmon_capture` (T1040) | **no alert** |
+| `certutil_urlcache` (T1105) | **no alert** — `certutil -urlcache -f` did not score; the tenant's certutil analytic fires on `-decode`/`-encode` (see `certutil_decode`), not a plain download |
+
+So T1040/T1490/T1562.002(Logon-auditpol)/T1105 are **gaps on this tenant as configured**. A plain `certutil -urlcache` is not the same detection as `certutil -decode`; do not conflate them in a scorecard.
+
+**Fifth run, 2026-11-25 (`xdr_staged_tools`).** All five staged tools present in `C:\ProgramData\LogSim` and all five steps OK; `PSEXESVC`, the scratch dirs and the archive were removed in cleanup.
+
+| Payload | Alert observed |
+|---|---|
+| `psexec_local` (T1569.002) | LOW **"PsExec was executed with a suspicious command line by a LOLBIN"** (`target = PsExec64.exe` from `C:\ProgramData\LogSim`) and LOW **"Elevation to SYSTEM via service creation"** (says PsExec64 created `PSEXESVC`) |
+| `winpeas_recon` (T1082) | LOW **"Rare binary connected to a rare external host"** — winPEAS phoned home to `tools.hacktricks.wiki`; this is winPEAS-specific, so it is set on the **step**, not on the shared T1082 catalog row |
+| `nmap_scan` (T1046) | **no alert** — a localhost-only connect scan does not trip the network "Suspicious port scan" analytic; that needs a sweep across hosts/ports |
+| `archive_collected` (T1560.001) | **no alert** |
+| `plink_auth` (T1021.004) | **no alert** — `plink -batch` to `127.0.0.1:22` (nothing listening) produced no scored network event |
+
+Staging notes: `nmap` is staged as a portable **tree** at `C:\ProgramData\LogSim\nmap\nmap.exe` (a lone `nmap.exe` copied out of the zip fails to start with `STATUS_DLL_NOT_FOUND`, 0xC0000135); `PsExec64`, `7zr`, `plink` and `winPEASx64` are single files. The `Stage-ExtraTools` `dir` branch and the 7.92 zip URL are the fixes that came out of the first staging attempt (the 7.95 zip is 404 — nmap ships only a setup.exe after 7.92).
+
 ### Atomic-test-backed stages (vetted, by test number)
 
 For techniques better served by a community-reviewed test than a bespoke payload, a story step just references an **Atomic Red Team** test by pinned number (`_wa("T1548.002", "4")`); the executor runs `Invoke-AtomicTest` on the box. Nothing offensive is authored here — the technique content is Atomic's, installed by the Kickstarter, and prereqs resolve **only** for the pinned test number (so the heavier variants' downloads, e.g. the UACME/WinPwn tests under T1548.002, are never pulled).

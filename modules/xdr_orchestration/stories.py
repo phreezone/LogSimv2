@@ -179,7 +179,7 @@ TECHNIQUE_CATALOG = {
     # XDR Agent, high, action "Detected (Post Detected)", ~10 min after the run (the
     # file stays on disk so the agent can upload it for the verdict).
     "T1204.002": {"tactic": "Execution", "technique": "User Execution: Malicious File",
-                  "expected_alerts": ["WildFire Malware", "Local Analysis Malware",
+                  "expected_alerts": ["File Drop", "WildFire Malware", "Local Analysis Malware",
                                       "Malware", "Quarantine"]},
     # Builtin squiblydoo payload. Best-effort names (BTP / LOLBin regsvr32 abuse);
     # confirm against the tenant on the first run and tune these substrings.
@@ -309,7 +309,9 @@ TECHNIQUE_CATALOG = {
     "T1560.001": {"tactic": "Collection", "technique": "Archive Collected Data: Archive via Utility",
                   "expected_alerts": ["Archive", "7z", "Compressed", "Collected Data"]},
     "T1569.002": {"tactic": "Execution", "technique": "System Services: Service Execution",
-                  "expected_alerts": ["PsExec", "Service Execution", "PSEXESVC", "Remote Service"]},
+                  "expected_alerts": ["PsExec was executed with a suspicious command line by a LOLBIN",
+                                      "Elevation to SYSTEM via service creation",
+                                      "PsExec", "PSEXESVC", "Service Execution"]},
     "T1021.004": {"tactic": "Lateral Movement", "technique": "Remote Services: SSH",
                   "expected_alerts": ["SSH", "plink", "PuTTY", "Remote Service"]},
 }
@@ -1463,8 +1465,9 @@ def get_staged_tools_story() -> Story:
                  "to localhost.", _builtin("T1021.004", "plink_auth")),
             Step("Discovery - System Information Discovery: staged winPEAS runs its "
                  "systeminfo checks.", _builtin("T1082", "winpeas_recon"),
-                 expected_alerts=["Hacktool", "winPEAS", "winpeas", "Local Analysis Malware",
-                                  "Malware"],
+                 expected_alerts=["Rare binary connected to a rare external host",
+                                  "Hacktool", "winPEAS", "winPEASx64",
+                                  "Local Analysis Malware", "Malware"],
                  cleanup=True, post_delay=2.0),
         ],
     )
