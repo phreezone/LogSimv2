@@ -1073,7 +1073,10 @@ def _wmic_process_create_execute(params):
         "if (-not (Test-Path $wmic)) { $wmic = 'wmic.exe' }\n"
         "$r.wmic = $wmic\n"
         # Win32_Process.Create needs an executable, not a .cmd -- wrap it in cmd.exe.
-        "try { & $wmic process call create ('cmd.exe /c \"' + $bat + '\"') 2>&1 | Out-Null; "
+        # The whole command line must be ONE argument: a bare `/c` token is read by
+        # wmic as an (invalid) verb switch.
+        "$line = 'cmd.exe /c ' + $bat\n"
+        "try { & $wmic process call create $line 2>&1 | Out-Null; "
         "$r.rc = $LASTEXITCODE; $r.executed = $true } "
         "catch { $r.executed = $false; $r.exec_error = $_.Exception.Message }\n"
         "Start-Sleep -Seconds 4\n"
