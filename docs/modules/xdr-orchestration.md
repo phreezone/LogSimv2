@@ -287,7 +287,7 @@ Five payloads run tools the Kickstarter stages into `C:\ProgramData\LogSim\` (`E
 | id | Category | Payload (technique) | Staged tool |
 |---|---|---|---|
 | `xdr_staged_tools` | Execution / Lateral | `psexec_local` (T1569.002) | `PsExec64.exe` (PsTools.zip) |
-| | Discovery | `nmap_scan` (T1046) | `nmap.exe` (nmap-7.95-win32.zip) |
+| | Discovery | `nmap_scan` (T1046) | `nmap\nmap.exe` + its DLLs (nmap-7.92-win32.zip — the last Windows zip) |
 | | Collection | `archive_collected` (T1560.001) | `7zr.exe` |
 | | Lateral Movement | `plink_auth` (T1021.004) | `plink.exe` |
 | | Discovery | `winpeas_recon` (T1082) | `winPEASx64.exe` (GitHub release) |

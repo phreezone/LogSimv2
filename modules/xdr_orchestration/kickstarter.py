@@ -72,9 +72,13 @@ EXTRA_TOOLS = [
      "url": "https://download.sysinternals.com/files/PSTools.zip",
      "member": "PsExec64.exe"},
     {"name": "nmap",
-     "file": "nmap.exe",
-     "url": "https://nmap.org/dist/nmap-7.95-win32.zip",
-     "member": "nmap.exe"},
+     # nmap stopped shipping a Windows zip after 7.92 (later builds are setup.exe
+     # only). The zip is a portable tree (nmap.exe + OpenSSL DLLs + data files), so
+     # `dir` extracts the whole tree; a lone nmap.exe fails with STATUS_DLL_NOT_FOUND.
+     "file": "nmap\\nmap.exe",
+     "url": "https://nmap.org/dist/nmap-7.92-win32.zip",
+     "member": "",
+     "dir": "nmap"},
     {"name": "7zr",
      "file": "7zr.exe",
      "url": "https://www.7-zip.org/a/7zr.exe",
@@ -175,7 +179,7 @@ function Get-Manifest {
                  -Uri ("{0}/api/v1/attack/kickstarter/manifest" -f $ConsoleUrl.TrimEnd('/')) -Headers $h
             if ($m.atomic_tests)     { $res.tests    = @($m.atomic_tests | ForEach-Object { @{ id = $_.id; tests = $_.test_numbers } }) }
             if ($m.builtin_payloads) { $res.builtins = @($m.builtin_payloads) }
-            if ($m.extra_tools)      { $res.extra    = @($m.extra_tools | ForEach-Object { @{ name = $_.name; file = $_.file; url = $_.url; member = $_.member } }) }
+            if ($m.extra_tools)      { $res.extra    = @($m.extra_tools | ForEach-Object { @{ name = $_.name; file = $_.file; url = $_.url; member = $_.member; dir = $_.dir } }) }
             $res.source = 'console'
         } catch { Say ("   manifest fetch failed, using baked-in list: {0}" -f $_.Exception.Message) 'DarkGray' }
     }
@@ -238,7 +242,24 @@ function Stage-ExtraTools($tools) {
             New-Item -ItemType Directory -Force -Path $ToolsDir | Out-Null
             $dest = Join-Path $ToolsDir $t.file
             if (Test-Path $dest) { Say ("   {0} already staged." -f $t.name) 'DarkGray'; continue }
-            if ($t.member) {
+            if ($t.dir) {
+                # Portable tool tree (e.g. nmap: exe + DLLs + data files). Extract the
+                # archive and lift the single top-level folder's contents into $ToolsDir\$dir.
+                $tmp = Join-Path $env:TEMP ('logsim_' + [guid]::NewGuid().ToString('N') + '.zip')
+                $exd = Join-Path $env:TEMP ('logsim_' + [guid]::NewGuid().ToString('N'))
+                $destDir = Join-Path $ToolsDir $t.dir
+                try {
+                    Invoke-WebRequest -Uri $t.url -OutFile $tmp -UseBasicParsing -TimeoutSec 180
+                    Expand-Archive -Path $tmp -DestinationPath $exd -Force
+                    New-Item -ItemType Directory -Force -Path $destDir | Out-Null
+                    $top = @(Get-ChildItem -Path $exd -Directory -ErrorAction SilentlyContinue | Select-Object -First 1)
+                    $srcRoot = if ($top.Count -gt 0) { $top[0].FullName } else { $exd }
+                    Copy-Item -Path (Join-Path $srcRoot '*') -Destination $destDir -Recurse -Force
+                } finally {
+                    Remove-Item -Path $tmp -Force -ErrorAction SilentlyContinue
+                    Remove-Item -Path $exd -Recurse -Force -ErrorAction SilentlyContinue
+                }
+            } elseif ($t.member) {
                 $tmp = Join-Path $env:TEMP ('logsim_' + [guid]::NewGuid().ToString('N') + '.zip')
                 $exd = Join-Path $env:TEMP ('logsim_' + [guid]::NewGuid().ToString('N'))
                 try {

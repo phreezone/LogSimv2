@@ -34,7 +34,7 @@ DROP_DIR = r"C:\Users\Public\Downloads"
 # is absent: "not staged" is a setup gap, not a detection.
 TOOLS_DIR = r"C:\ProgramData\LogSim"
 PSEXEC = TOOLS_DIR + r"\PsExec64.exe"
-NMAP = TOOLS_DIR + r"\nmap.exe"
+NMAP = TOOLS_DIR + r"\nmap\nmap.exe"
 SEVENZR = TOOLS_DIR + r"\7zr.exe"
 PLINK = TOOLS_DIR + r"\plink.exe"
 WINPEAS = TOOLS_DIR + r"\winPEASx64.exe"
