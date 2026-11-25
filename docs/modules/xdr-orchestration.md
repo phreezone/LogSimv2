@@ -2,7 +2,7 @@
 
 **Type:** Coordinator / scenario (not a `generate_log` data-source module)
 **Transport:** WinRM to the target box (pywinrm) + LogSim's existing network transports
-**Status:** Phase 4 — 26 stories (25 Python + 1 YAML), 42 builtin payloads and 59 catalogued techniques, validated against a live Cortex-agent box
+**Status:** Phase 4 - 30 stories (29 Python + 1 YAML), 61 builtin payloads and 67 catalogued techniques, validated against a live Cortex-agent box
 
 Unlike every other module, this one does **not** fake telemetry. It triggers *real* [Atomic Red Team](https://github.com/redcanaryco/invoke-atomicredteam) techniques on a *real* Windows workstation running the **Cortex XDR agent** — so XSIAM's agent-bound **endpoint** behavioral analytics genuinely fire — while LogSim emits **synthetic network logs pinned to that same box's real host/user/IP** and timed around the real activity. XSIAM then stitches endpoint + network into one coherent incident. An XSIAM management-API key can flip the agent between alerting and blocking.
 
@@ -238,7 +238,7 @@ Non-destructive by design: `ransomware_sim` only rewrites files it creates in a 
 
 ### Advanced activity payloads (`activities.py`)
 
-Twenty-five further payloads live in `modules/xdr_orchestration/activities.py` and register into the same `PAYLOADS` registry as the ones above (the executor and validator cannot tell them apart). They exist because the agent's strongest detections are behavioural, and the earlier stories covered only a slice of the techniques Cortex keys on. Five dashboard stories group them by intent:
+Twenty-five further payloads live in `modules/xdr_orchestration/activities.py` and register into the same `PAYLOADS` registry as the ones above (the executor and validator cannot tell them apart). They exist because the agent's strongest detections are behavioural, and the earlier stories covered only a slice of the techniques Cortex keys on. Five dashboard stories group them by intent (Tranche 2 and 3 add four more, below):
 
 | id | Category | Payloads (technique) |
 |---|---|---|
@@ -256,9 +256,43 @@ Each payload follows the same contract as the rest of `payloads.py`: `execute(pa
 
 **Session-0 caveat.** Builtins run under `wsmprovhost.exe` in session 0. Files, registry, WMI, DCOM, services, compilers, LOLBins and SMB behave normally; **screen capture, the low-level keyboard hook and the wallpaper change** may produce no visible output there. Those payloads still make the API call — the call is the telemetry — and the judge counts an empty or blocked result as an attempt, not a failure. Do not read a missing screenshot alert as a product gap until the story has been run from an interactive session.
 
-All 25 `expected_alerts` lists are **best-effort** Cortex/BTP wording and must be tuned after the first run, exactly like the P4 names above. `wmic` is absent on Windows 11 24H2+; `wmic_xsl` reports "blocked" there rather than failing the step.
+All activity `expected_alerts` lists are **best-effort** Cortex/BTP wording and must be tuned after the first run, exactly like the P4 names above. `wmic` is absent on Windows 11 24H2+; `wmic_xsl` and `wmic_process_create` report "blocked" there rather than failing the step. The Tranche 2/3 lists were seeded from the tenant's 30-day alert inventory and still need the same first-run confirmation.
 
 **Firing them.** They are dashboard stories: `GET /api/attack/stories` lists them and the Attack tab starts one (`run_story_id`). Fire **one category per run** — every story is endpoint-only apart from the logon identity anchor — then check the tenant's alerts for the box and tune that category's `expected_alerts` before running the next. Use `prevention_probe=True` for `xdr_evasion2` and `xdr_persist_vectors`; a prevented action still counts as the detection and the payloads are reverted either way.
+
+### Tranche 2 — detection-class coverage (`activities.py`)
+
+Fourteen more payloads close the detector gaps the first live run exposed: the tenant alerts on scheduled tasks, privileged-group changes, file reputation, BITS and signed-binary proxy execution, and none of the original 25 payloads reached those analytics. All use only Windows binaries, so the Kickstarter stages nothing for them.
+
+| id | Category | Payloads (technique) |
+|---|---|---|
+| `xdr_exec_proxy2` | Execution / Evasion | `wmic_process_create` (T1047), `mavinject_inject` (T1218.013), `installutil_proxy` (T1218.004), `regasm_proxy` (T1218.009), `masquerade_copy` (T1036.005) |
+| `xdr_persist_events` | Persistence | `schtasks_persist` (T1053.005), `local_account_add` (T1136.001), `silent_process_exit` (T1546.012), `bits_job` (T1197) |
+| `xdr_file_evasion` | Evasion / C2 / Execution | `auditpol_disable` (T1562.002), `bcdedit_recovery` (T1490), `pktmon_capture` (T1040), `certutil_urlcache` (T1105), `eicar_drop` (T1204.002) |
+
+Notes that matter operationally:
+
+- `wmic_process_create` uses `wmic.exe` from `C:\Windows\System32\wbem` (a bare `Test-Path` of `System32\wmic.exe` misses it) and wraps the batch in `cmd.exe /c`, because `Win32_Process.Create` needs an executable.
+- `local_account_add` creates the account **and** adds it to `Administrators` in one step — the privileged-group add is the analytic the tenant runs ("User added to a Windows privileged group"). Cleanup removes both.
+- `silent_process_exit` sets an IFEO `SilentProcessExit\MonitorProcess` **and** `GlobalFlag=0x200`, saves any prior `GlobalFlag`, and restores it; the IFEO key is only deleted when the payload created it empty.
+- `installutil_proxy` / `regasm_proxy` compile with the .NET Framework v4 `csc.exe` and execute via the signed `InstallUtil.exe` / `RegAsm.exe`. If no compiler is present they report `compiled=false` with an explanation rather than scoring as a detector miss.
+- `eicar_drop` writes the canonical inert EICAR string and **leaves it** for the agent's local analysis (like the WildFire test PE); the next run deletes stale copies first.
+- `auditpol_disable` and `bcdedit_recovery` revert **inside** the payload; a failed revert sets `exec_error` so the step is visible.
+- `certutil_urlcache` and `pktmon_capture` clean up their output file; `bits_job` cancels its job.
+
+### Tranche 3 — staged hacktools (`activities.py`)
+
+Five payloads run tools the Kickstarter stages into `C:\ProgramData\LogSim\` (`EXTRA_TOOLS` → `Stage-ExtraTools`, mapped from the payload name inside `Stage-Tools`). The tool's arrival on disk is itself a detection class; running it adds the execution verdict.
+
+| id | Category | Payload (technique) | Staged tool |
+|---|---|---|---|
+| `xdr_staged_tools` | Execution / Lateral | `psexec_local` (T1569.002) | `PsExec64.exe` (PsTools.zip) |
+| | Discovery | `nmap_scan` (T1046) | `nmap.exe` (nmap-7.95-win32.zip) |
+| | Collection | `archive_collected` (T1560.001) | `7zr.exe` |
+| | Lateral Movement | `plink_auth` (T1021.004) | `plink.exe` |
+| | Discovery | `winpeas_recon` (T1082) | `winPEASx64.exe` (GitHub release) |
+
+A payload whose tool is **not staged** prints `{"missing":true}` and its judge returns **False** with a detail that says to run the Kickstarter. That is deliberate: a missing tool must never look like a detector miss. Tool downloads are non-fatal in the Kickstarter, so an offline box still completes provisioning. `psexec_local` deletes the `PSEXESVC` service in cleanup; the others remove their report/archive files.
 
 **First run, 2026-11-24 (`xdr_exec_lolbins`).** Preflight green, prevention probe clean, all seven steps executed and cleaned up, 44 alerts / 9 distinct names on `windows10-workstation1`. Attribution:
 
@@ -363,7 +397,7 @@ To turn it off, untick **Fresh C2 domain each run** in the console, or send `fre
 
 ## The Kickstarter (console-generated one-shot installer)
 
-`modules/xdr_orchestration/kickstarter.py` renders a self-contained PowerShell script from the running console's own values (its IP/URL, a scoped token, exactly the atomics the stories need, and the builtin-payload tooling they need). Download it from the tab's **Generate workstation installer** button or `GET /api/v1/attack/kickstarter`. Run it **elevated** on a bare box and it: enables WinRM (firewall scoped to the console IP + `LocalAccountTokenFilterPolicy`), installs Invoke-AtomicRedTeam + the story prereqs **unattended** (NuGet/PSGallery/powershell-yaml pre-satisfied), **stages builtin-payload tooling** (currently ProcDump → `C:\ProgramData\LogSim`, for the `procdump_lsass` stage), verifies the Cortex agent, self-checks (mirrors preflight), checks outbound connectivity for the run-time download stages, and phones home readiness to `/api/v1/attack/register`. Idempotent; ships with `-Uninstall` (which also removes the staged tools). Lab-only, watermarked.
+`modules/xdr_orchestration/kickstarter.py` renders a self-contained PowerShell script from the running console's own values (its IP/URL, a scoped token, exactly the atomics the stories need, and the builtin-payload tooling they need). Download it from the tab's **Generate workstation installer** button or `GET /api/v1/attack/kickstarter`. Run it **elevated** on a bare box and it: enables WinRM (firewall scoped to the console IP + `LocalAccountTokenFilterPolicy`), installs Invoke-AtomicRedTeam + the story prereqs **unattended** (NuGet/PSGallery/powershell-yaml pre-satisfied), **stages builtin-payload tooling** (currently ProcDump plus the Tranche-3 hacktools — `PsExec64`, `nmap`, `7zr`, `plink`, `winPEASx64` — into `C:\ProgramData\LogSim`, staged only when a story in the live manifest names the payload), verifies the Cortex agent, self-checks (mirrors preflight), checks outbound connectivity for the run-time download stages, and phones home readiness to `/api/v1/attack/register`. Idempotent; ships with `-Uninstall` (which also removes the staged tools). Lab-only, watermarked.
 
 **What the box needs for each stage, and who provides it:** the Atomic steps use Invoke-AtomicRedTeam + `-GetPrereqs` (installed). `procdump_lsass` needs ProcDump — **staged** by the Kickstarter (`all_builtin_payloads()` tells it which tools to stage), and the payload copies the staged copy at run time, falling back to a live download from `live.sysinternals.com` if the box was not kickstarted. `squiblydoo` (regsvr32 + scrobj.dll) and `vss_shadow_delete` (vssadmin) use **built-in Windows binaries** — nothing to download. The admin's full token for LSASS access (SeDebugPrivilege) comes from `LocalAccountTokenFilterPolicy=1`. The only stage that cannot be pre-staged is `wildfire_pe`: it must download a **fresh-hash** test PE from `wildfire.paloaltonetworks.com` (plain HTTP) every run, so the Kickstarter instead verifies that host is reachable (warn-only — not every run uses it).
 
@@ -390,6 +424,6 @@ Adding another lab tool is one entry in `EXTRA_TOOLS` (name, on-disk file, URL, 
 ## Roadmap
 
 - **Phase 1 (done):** `connection.py` ✅ → `executor.py` (WinRMAtomic + DryRun) → one reference story → `orchestrator.py`; `/api/v1/attack/*` routes.
-- **Phase 4 (done):** 26 stories, 42 builtin payloads, 59 catalogued techniques. The 25 advanced activities in `activities.py` use only built-in Windows binaries and `Add-Type`, so the Kickstarter has nothing to stage for them; the manifest lists them like any other builtin.
+- **Phase 4 (done):** 30 stories, 61 builtin payloads, 67 catalogued techniques. The 25 original advanced activities plus the 19 Tranche 2/3 payloads in `activities.py` use only built-in Windows binaries apart from the five Tranche-3 hacktools, which the Kickstarter stages into `C:\ProgramData\LogSim`; the manifest lists every payload like any other builtin.
 - **Phase 2:** data-driven story files, closed-loop incident pull-back, tighter time alignment, MCP tools, the Kickstarter installer.
 - **Phase 3:** more executors (Caldera, SSH/Kali), multi-host lateral-movement stories — see the design note [Two-Agent Lateral Movement](xdr-two-agent-lateral-design.md) for the seams a real A→B pivot between two differently-named Cortex-agent boxes would need.

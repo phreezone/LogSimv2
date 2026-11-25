@@ -965,8 +965,9 @@ PAYLOADS.update({
         "judge": _startup_judge, "needs": ("tag",)},
 })
 
-# The 25 advanced-behaviour activities live in their own module so this file stays
-# readable; they register into the SAME registry the executor and validator read.
+# The advanced-behaviour activities (44: the original 25 plus Tranche 2/3) live in
+# their own module so this file stays readable; they register into the SAME registry
+# the executor and validator read.
 from .activities import ACTIVITY_PAYLOADS  # noqa: E402  (registry lives above)
 
 PAYLOADS.update(ACTIVITY_PAYLOADS)

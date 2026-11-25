@@ -64,6 +64,29 @@ EXTRA_TOOLS = [
      "file": "LaZagne.exe",
      "url": "https://github.com/AlessandroZ/LaZagne/releases/latest/download/LaZagne.exe",
      "member": ""},
+    # Tranche-3 staged hacktools (activities.py payloads psexec_local, nmap_scan,
+    # archive_collected, plink_auth, winpeas_recon). Each tool's arrival on disk is
+    # itself a detection on this agent, so a quarantine is a result, not a failure.
+    {"name": "psexec",
+     "file": "PsExec64.exe",
+     "url": "https://download.sysinternals.com/files/PSTools.zip",
+     "member": "PsExec64.exe"},
+    {"name": "nmap",
+     "file": "nmap.exe",
+     "url": "https://nmap.org/dist/nmap-7.95-win32.zip",
+     "member": "nmap.exe"},
+    {"name": "7zr",
+     "file": "7zr.exe",
+     "url": "https://www.7-zip.org/a/7zr.exe",
+     "member": ""},
+    {"name": "plink",
+     "file": "plink.exe",
+     "url": "https://the.earth.li/~sgtatham/putty/latest/w64/plink.exe",
+     "member": ""},
+    {"name": "winpeas",
+     "file": "winPEASx64.exe",
+     "url": "https://github.com/carlospolop/PEASS-ng/releases/latest/download/winPEASx64.exe",
+     "member": ""},
 ]
 
 # Token substitution (NOT str.format -- PowerShell is full of { } and $).
@@ -189,6 +212,20 @@ function Stage-Tools($builtins) {
             else { Say '   ProcDump not staged (the stage will download at run time).' 'DarkGray' }
         } catch { Say ("   ProcDump staging failed (non-fatal): {0}" -f $_.Exception.Message) 'DarkGray' }
     }
+    # Payloads whose tool is an EXTRA_TOOLS entry: one source of truth for the
+    # URL/member, staged only when a story in the manifest names the payload.
+    $payloadTools = @{
+        'psexec_local'      = 'psexec'
+        'nmap_scan'         = 'nmap'
+        'archive_collected' = '7zr'
+        'plink_auth'        = 'plink'
+        'winpeas_recon'     = 'winpeas'
+    }
+    $want = @()
+    foreach ($b in $builtins) { if ($payloadTools.ContainsKey($b)) { $want += $payloadTools[$b] } }
+    if ($want.Count -gt 0) {
+        Stage-ExtraTools @($ExtraTools | Where-Object { $want -contains $_.name })
+    }
 }
 
 function Stage-ExtraTools($tools) {
@@ -233,7 +270,9 @@ function Test-DownloadConnectivity {
     # test PE needs a fresh hash every run). Does not gate readiness.
     foreach ($h in @(
             @{ host='wildfire.paloaltonetworks.com'; port=80;  why='WildFire stage test PE (fresh each run, plain HTTP)' },
-            @{ host='live.sysinternals.com';         port=443; why='ProcDump download fallback (HTTPS)' })) {
+            @{ host='live.sysinternals.com';         port=443; why='ProcDump download fallback (HTTPS)' },
+            @{ host='nmap.org';                      port=443; why='staged nmap (tranche-3 hacktool)' },
+            @{ host='github.com';                    port=443; why='staged winPEAS / LaZagne releases' })) {
         $ok = $false
         try { $ok = (Test-NetConnection -ComputerName $h.host -Port $h.port -WarningAction SilentlyContinue -InformationLevel Quiet) } catch {}
         if ($ok) { Say ("   {0}:{1}: reachable" -f $h.host, $h.port) 'Green' }
