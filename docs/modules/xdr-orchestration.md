@@ -319,6 +319,17 @@ Those exact names are now the leading `expected_alerts` entries for the techniqu
 
 So T1218.004 and T1218.009 are **detection gaps** on this tenant as configured — the payloads ran (InstallUtil/RegAsm invoked the assembly's install/register path) but no analytic scored them. Do not promise a name for those two without a prevention/analytics change or a higher-fidelity variant.
 
+**Third run, 2026-11-25 (`xdr_persist_events`).** All five steps OK and cleaned up. Every Tranche-2 persistence payload scored, each with a distinct analytic:
+
+| Payload | Alert observed |
+|---|---|
+| `schtasks_persist` (T1053.005) | LOW **"Uncommon local scheduled task created"** |
+| `local_account_add` (T1136.001) | LOW **"Uncommon net localgroup administrators command execution"** — the privileged-group add, not the `net user /add` |
+| `silent_process_exit` (T1546.012) | MEDIUM **"Manipulation of the MonitorProcess Registry key"** |
+| `bits_job` (T1197) | MEDIUM **"Bitsadmin.exe persistence using command-line callback"** |
+
+`local_account_add` is deliberately one step (create **and** add to `Administrators`) because that group-add is what this tenant scores; cleanup removes both. The `silent_process_exit` payload sets both `SilentProcessExit\MonitorProcess` and `GlobalFlag=0x200` — the analytic keys on the `MonitorProcess` value, so the `GlobalFlag` half is not required for the alert but is what makes the exit actually run the monitor.
+
 ### Atomic-test-backed stages (vetted, by test number)
 
 For techniques better served by a community-reviewed test than a bespoke payload, a story step just references an **Atomic Red Team** test by pinned number (`_wa("T1548.002", "4")`); the executor runs `Invoke-AtomicTest` on the box. Nothing offensive is authored here — the technique content is Atomic's, installed by the Kickstarter, and prereqs resolve **only** for the pinned test number (so the heavier variants' downloads, e.g. the UACME/WinPwn tests under T1548.002, are never pulled).

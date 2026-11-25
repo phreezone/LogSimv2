@@ -171,11 +171,10 @@ TECHNIQUE_CATALOG = {
     "T1074.001": {"tactic": "Collection", "technique": "Data Staged: Local Data Staging", "expected_alerts": ["Data Staged", "Staging", "Archive"]},
     "T1048.003": {"tactic": "Exfiltration", "technique": "Exfiltration Over Unencrypted Non-C2 Protocol", "expected_alerts": ["Exfiltration", "Exfil"]},
     "T1547.001": {"tactic": "Persistence", "technique": "Boot/Logon Autostart: Registry Run Keys", "expected_alerts": ["Run Key", "Registry Run", "Autostart"]},
-    # Matches the analytics alerts "Highly rare scheduled task created" and "Uncommon
-    # local scheduled task created" (tenant inventory, 30d).
+    # Matches the analytics alert "Uncommon local scheduled task created" (2026-11-25).
     "T1053.005": {"tactic": "Persistence", "technique": "Scheduled Task/Job: Scheduled Task",
-                  "expected_alerts": ["Scheduled Task", "Highly rare scheduled task",
-                                      "Uncommon local scheduled task"]},
+                  "expected_alerts": ["Uncommon local scheduled task created",
+                                      "Highly rare scheduled task", "Scheduled Task"]},
     # Builtin wildfire_pe payload. Confirmed 2026-11-18: "WildFire Malware", source
     # XDR Agent, high, action "Detected (Post Detected)", ~10 min after the run (the
     # file stays on disk so the agent can upload it for the verdict).
@@ -217,7 +216,8 @@ TECHNIQUE_CATALOG = {
     "T1036.003": {"tactic": "Defense Evasion", "technique": "Masquerading: Rename System Utilities",
                   "expected_alerts": ["Masquerad", "Rename", "svchost", "LOLBIN", "Suspicious Process Name"]},
     "T1136.001": {"tactic": "Persistence", "technique": "Create Account: Local Account",
-                  "expected_alerts": ["Account Creation", "New Local Account", "net user",
+                  "expected_alerts": ["Uncommon net localgroup administrators command execution",
+                                      "Account Creation", "New Local Account", "net user",
                                       "Create Account", "User Account",
                                       "User added to a Windows privileged group"]},
     "T1047":     {"tactic": "Execution", "technique": "Windows Management Instrumentation",
@@ -225,7 +225,9 @@ TECHNIQUE_CATALOG = {
                                       "WMI", "wmic", "Win32_Process", "WMI Process",
                                       "Process Creation"]},
     "T1197":     {"tactic": "Defense Evasion", "technique": "BITS Jobs",
-                  "expected_alerts": ["BITS", "bitsadmin", "Background Intelligent", "Transfer Job"]},
+                  "expected_alerts": ["Bitsadmin.exe persistence using command-line callback",
+                                      "BITS", "bitsadmin", "Background Intelligent",
+                                      "Transfer Job"]},
     # ── Advanced activity payloads (activities.py). One entry per builtin, so each
     # ── step gets its ATT&CK row and an endpoint expectation on the scorecard.
     # ── Alert names are best-effort Cortex/BTP wording: confirm on the first run and
@@ -255,8 +257,9 @@ TECHNIQUE_CATALOG = {
     "T1056.001": {"tactic": "Collection", "technique": "Input Capture: Keylogging",
                   "expected_alerts": ["Keyboard", "Keylog", "Hook", "SetWindowsHookEx", "Input Capture"]},
     "T1546.012": {"tactic": "Persistence", "technique": "Event Triggered Execution: Image File Execution Options Injection",
-                  "expected_alerts": ["IFEO", "Image File Execution", "Debugger", "Persistence",
-                                      "SilentProcessExit", "MonitorProcess"]},
+                  "expected_alerts": ["Manipulation of the MonitorProcess Registry key",
+                                      "IFEO", "Image File Execution", "Debugger",
+                                      "Persistence", "SilentProcessExit", "MonitorProcess"]},
     "T1546.008": {"tactic": "Persistence", "technique": "Event Triggered Execution: Accessibility Features",
                   "expected_alerts": ["Accessibility", "sethc", "Sticky Key", "IFEO", "Image File Execution"]},
     "T1547.014": {"tactic": "Persistence", "technique": "Boot or Logon Autostart Execution: Active Setup",
