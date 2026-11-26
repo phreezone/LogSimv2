@@ -1267,6 +1267,8 @@ def _installutil_cleanup(params):
     return _rm_cleanup(lambda p: [_p(p["tag"], "installutil.cs"),
                                   _p(p["tag"], "installutil.dll"),
                                   _p(p["tag"], "installutil.pdb"),
+                                  # InstallUtil writes <assembly>.InstallState next to the DLL.
+                                  _p(p["tag"], "installutil.InstallState"),
                                   _p(p["tag"], "installutil.marker")])(params)
 
 
