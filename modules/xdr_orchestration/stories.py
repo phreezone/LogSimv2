@@ -195,6 +195,9 @@ TECHNIQUE_CATALOG = {
                   "expected_alerts": ["Ransomware", "Encrypt", "Mass", "File Modification", "Behavioral Threat"]},
     "T1003.002": {"tactic": "Credential Access", "technique": "OS Credential Dumping: Security Account Manager",
                   "expected_alerts": ["SAM", "Registry Hive", "reg save", "Credential Gathering", "Credential Dump"]},
+    "T1003.003": {"tactic": "Credential Access", "technique": "OS Credential Dumping: NTDS",
+                  "expected_alerts": ["esentutl", "NTDS", "Credential Gathering", "Credential Dump",
+                                      "Shadow Copy"]},
     "T1555":     {"tactic": "Credential Access", "technique": "Credentials from Password Stores",
                   "expected_alerts": ["LaZagne", "Credential", "Password Store", "Hacktool", "Credential Gathering"]},
     "T1218.005": {"tactic": "Defense Evasion", "technique": "System Binary Proxy Execution: Mshta",
@@ -314,6 +317,15 @@ TECHNIQUE_CATALOG = {
                                       "PsExec", "PSEXESVC", "Service Execution"]},
     "T1021.004": {"tactic": "Lateral Movement", "technique": "Remote Services: SSH",
                   "expected_alerts": ["SSH", "plink", "PuTTY", "Remote Service"]},
+
+    # ── Tranche 4: credential access / indirect execution (activities.py). MSDT has no
+    # ── dedicated T1218 sub-technique (T1218.007 is Msiexec), so it maps to the parent.
+    "T1218":     {"tactic": "Defense Evasion", "technique": "System Binary Proxy Execution",
+                  "expected_alerts": ["msdt", "MSDT", "Signed Binary Proxy", "LOLBIN",
+                                      "Diagnostic"]},
+    "T1202":     {"tactic": "Defense Evasion", "technique": "Indirect Command Execution",
+                  "expected_alerts": ["pcalua", "forfiles", "Indirect Command", "LOLBIN",
+                                      "Suspicious Command"]},
 }
 
 
@@ -1473,6 +1485,37 @@ def get_staged_tools_story() -> Story:
     )
 
 
+# ── Tranche 4: credential access / indirect execution ─────────────────────────
+
+def get_cred_proxy_story() -> Story:
+    """The tenant's Credential Gathering and signed-binary-proxy analytics that no
+    earlier story reached: a reg.exe hive save (the existing sam_hive_dump builtin),
+    an esentutl /y /vss database copy (the NTDS-dump code path, exercised on a scratch
+    file because this box is not a DC), an msdt diagnostic launch, and the two indirect
+    command executors pcalua and forfiles. Every artifact is removed in cleanup."""
+    return Story(
+        id="xdr_cred_proxy",
+        name="XDR Credential & Proxy: reg save hives -> esentutl /vss -> msdt -> pcalua/forfiles",
+        tactics=["Discovery", "Credential Access", "Defense Evasion"],
+        anchor_dhcp=True, anchor_logon=True,
+        steps=[
+            Step("Discovery - System Owner/User (whoami).", _wa("T1033")),
+            Step("Credential Access - OS Credential Dumping: reg.exe saves the SAM, "
+                 "SYSTEM and SECURITY hives, then deletes them.",
+                 _builtin("T1003.002", "sam_hive_dump"), cleanup=True),
+            Step("Credential Access - OS Credential Dumping: esentutl /y /vss copies a "
+                 "database file (the ntds.dit path).",
+                 _builtin("T1003.003", "esentutl_copy"), cleanup=True),
+            Step("Defense Evasion - System Binary Proxy Execution: msdt.exe runs a "
+                 "diagnostic package.", _builtin("T1218", "msdt_diag"),
+                 cleanup=True, post_delay=2.0),
+            Step("Defense Evasion - Indirect Command Execution: pcalua.exe -a and "
+                 "forfiles /c each run a cmd child.",
+                 _builtin("T1202", "pcalua_forfiles"), cleanup=True, post_delay=2.0),
+        ],
+    )
+
+
 # ── Registry ──────────────────────────────────────────────────────────────────
 
 _STORY_BUILDERS = {
@@ -1505,6 +1548,7 @@ _STORY_BUILDERS = {
     "xdr_persist_events":     get_persist_events_story,
     "xdr_file_evasion":       get_file_evasion_story,
     "xdr_staged_tools":       get_staged_tools_story,
+    "xdr_cred_proxy":         get_cred_proxy_story,
 }
 # YAML stories add to / override the built-ins (user-authored canon lives in files).
 _STORY_BUILDERS.update(load_yaml_stories())

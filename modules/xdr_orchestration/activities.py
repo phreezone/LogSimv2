@@ -1796,6 +1796,101 @@ def _winpeas_cleanup(params):
                                   _p(p["tag"], "winpeas.err")])(params)
 
 
+# ══════════════════════════════════════════════════════════════════════════════
+# Tranche 4 -- credential-access and indirect/proxy execution
+#
+# Four gaps aimed at detectors the tenant runs (Credential Gathering, signed-binary
+# proxy) that no earlier story reached. T1003.002 is already covered by the
+# `sam_hive_dump` builtin in payloads.py (reg.exe saves SAM/SYSTEM/SECURITY and
+# deletes them), so the new story reuses it rather than shipping a duplicate.
+# ══════════════════════════════════════════════════════════════════════════════
+
+def _esentutl_copy_execute(params):
+    tag = params["tag"]
+    src, dst = _p(tag, "esent-src.edb"), _p(tag, "esent-ntds.dit")
+    return (
+        _h() +
+        "$src = " + _q(src) + "\n"
+        "$dst = " + _q(dst) + "\n"
+        "$r = [ordered]@{ technique = 'esentutl_copy'; source = $src; dest = $dst }\n"
+        "New-Item -ItemType Directory -Force -Path (Split-Path $src) | Out-Null\n"
+        "if (Test-Path $dst) { Remove-Item -Force $dst -ErrorAction SilentlyContinue }\n"
+        "Set-Content -Path $src -Value ('logsim-esent-' + " + _q(tag) + ") -Encoding ASCII\n"
+        # ntds.dit only exists on a domain controller; the scratch .edb exercises the
+        # same esentutl /y /vss code path (and the analytic keys on the command line).
+        "try {\n"
+        "  & esentutl.exe /y /vss $src /d $dst 2>&1 | Out-Null\n"
+        "  $r.rc = $LASTEXITCODE\n"
+        "} catch { $r.exec_error = $_.Exception.Message }\n"
+        "Start-Sleep -Seconds 2\n"
+        "$r.copied = Test-Path $dst\n"
+        "if ($r.copied) { $r.bytes = (Get-Item $dst).Length; "
+        "$r.result = 'esentutl /y /vss copied a database file' }\n"
+        "elseif (-not $r.exec_error) { $r.exec_error = 'esentutl did not write the destination file' }\n"
+        "$r | ConvertTo-Json -Compress\n"
+    )
+
+
+def _esentutl_cleanup(params):
+    return _rm_cleanup(lambda p: [_p(p["tag"], "esent-src.edb"),
+                                  _p(p["tag"], "esent-ntds.dit")])(params)
+
+
+def _msdt_diag_execute(params):
+    return (
+        _h() +
+        "$msdt = Join-Path $env:SystemRoot 'System32\\msdt.exe'\n"
+        "$r = [ordered]@{ technique = 'msdt_diag'; exe = $msdt; package = 'PCWDiagnostic' }\n"
+        "try {\n"
+        "  $p = Start-Process -FilePath $msdt "
+        "-ArgumentList '-id','PCWDiagnostic','-skip','yes' "
+        "-PassThru -WindowStyle Hidden -ErrorAction Stop\n"
+        "  $r.started = $true; $r.pid = $p.Id\n"
+        "  Start-Sleep -Seconds 8\n"
+        "  $r.exited = $p.HasExited\n"
+        "  if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }\n"
+        "} catch { $r.started = $false; $r.exec_error = $_.Exception.Message }\n"
+        "if ($r.started) { $r.result = 'msdt.exe launched a diagnostic package' }\n"
+        "$r | ConvertTo-Json -Compress\n"
+    )
+
+
+def _pcalua_forfiles_execute(params):
+    tag = params["tag"]
+    m1, m2 = _p(tag, "pcalua.marker"), _p(tag, "forfiles.marker")
+    return (
+        _h() +
+        "$m1 = " + _q(m1) + "\n"
+        "$m2 = " + _q(m2) + "\n"
+        "$pcalua = Join-Path $env:SystemRoot 'System32\\pcalua.exe'\n"
+        "$forfiles = Join-Path $env:SystemRoot 'System32\\forfiles.exe'\n"
+        "$cmd = Join-Path $env:SystemRoot 'System32\\cmd.exe'\n"
+        "$r = [ordered]@{ technique = 'pcalua_forfiles' }\n"
+        "foreach ($m in @($m1,$m2)) { if (Test-Path $m) { Remove-Item -Force $m -ErrorAction SilentlyContinue } }\n"
+        "try {\n"
+        "  $c1 = '/c echo pcalua-" + tag + ">' + $m1\n"
+        "  & $pcalua -a $cmd -c $c1 2>&1 | Out-Null\n"
+        "  $r.pcalua_rc = $LASTEXITCODE\n"
+        "} catch { $r.exec_error = 'pcalua: ' + $_.Exception.Message }\n"
+        "try {\n"
+        "  $c2 = 'cmd /c echo forfiles-" + tag + ">' + $m2\n"
+        "  & $forfiles /p (Join-Path $env:SystemRoot 'System32') /m notepad.exe /c $c2 2>&1 | Out-Null\n"
+        "  $r.forfiles_rc = $LASTEXITCODE\n"
+        "} catch { $r.exec_error = 'forfiles: ' + $_.Exception.Message }\n"
+        "Start-Sleep -Seconds 3\n"
+        "$r.pcalua_ran = Test-Path $m1\n"
+        "$r.forfiles_ran = Test-Path $m2\n"
+        "if ($r.pcalua_ran -or $r.forfiles_ran) { "
+        "$r.result = 'pcalua/forfiles indirect command execution ran a child' }\n"
+        "$r | ConvertTo-Json -Compress\n"
+    )
+
+
+def _pcalua_forfiles_cleanup(params):
+    return _rm_cleanup(lambda p: [_p(p["tag"], "pcalua.marker"),
+                                  _p(p["tag"], "forfiles.marker")])(params)
+
+
 # ── Registration ──────────────────────────────────────────────────────────────
 
 ACTIVITY_PAYLOADS.update({
@@ -1878,4 +1973,18 @@ ACTIVITY_PAYLOADS.update({
         "description": "staged winPEAS runs its systeminfo checks, output deleted in cleanup (T1082)",
         "execute": _winpeas_recon_execute, "cleanup": _winpeas_cleanup,
         "judge": _tool_judge("winPEAS recon", "winPEASx64.exe"), "needs": ("tag",)},
+
+    # Tranche 4 -- credential access / indirect execution
+    "esentutl_copy": {
+        "description": "esentutl /y /vss copies a database file (NTDS-dump path, T1003.003)",
+        "execute": _esentutl_copy_execute, "cleanup": _esentutl_cleanup,
+        "judge": _judge("esentutl /y /vss copy"), "needs": ("tag",)},
+    "msdt_diag": {
+        "description": "msdt.exe runs a diagnostic package (signed-binary proxy, T1218)",
+        "execute": _msdt_diag_execute, "cleanup": _noop_cleanup,
+        "judge": _judge("MSDT diagnostic launch"), "needs": ()},
+    "pcalua_forfiles": {
+        "description": "pcalua.exe -a and forfiles /c both run a cmd child (indirect execution, T1202)",
+        "execute": _pcalua_forfiles_execute, "cleanup": _pcalua_forfiles_cleanup,
+        "judge": _judge("pcalua/forfiles indirect execution"), "needs": ("tag",)},
 })

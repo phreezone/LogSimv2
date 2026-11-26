@@ -2,7 +2,7 @@
 
 **Type:** Coordinator / scenario (not a `generate_log` data-source module)
 **Transport:** WinRM to the target box (pywinrm) + LogSim's existing network transports
-**Status:** Phase 4 - 30 stories (29 Python + 1 YAML), 61 builtin payloads and 67 catalogued techniques, validated against a live Cortex-agent box
+**Status:** Phase 4 - 31 stories (30 Python + 1 YAML), 64 builtin payloads and 70 catalogued techniques, validated against a live Cortex-agent box
 
 Unlike every other module, this one does **not** fake telemetry. It triggers *real* [Atomic Red Team](https://github.com/redcanaryco/invoke-atomicredteam) techniques on a *real* Windows workstation running the **Cortex XDR agent** — so XSIAM's agent-bound **endpoint** behavioral analytics genuinely fire — while LogSim emits **synthetic network logs pinned to that same box's real host/user/IP** and timed around the real activity. XSIAM then stitches endpoint + network into one coherent incident. An XSIAM management-API key can flip the agent between alerting and blocking.
 
@@ -238,7 +238,7 @@ Non-destructive by design: `ransomware_sim` only rewrites files it creates in a 
 
 ### Advanced activity payloads (`activities.py`)
 
-Twenty-five further payloads live in `modules/xdr_orchestration/activities.py` and register into the same `PAYLOADS` registry as the ones above (the executor and validator cannot tell them apart). They exist because the agent's strongest detections are behavioural, and the earlier stories covered only a slice of the techniques Cortex keys on. Five dashboard stories group them by intent (Tranche 2 and 3 add four more, below):
+Twenty-five further payloads live in `modules/xdr_orchestration/activities.py` and register into the same `PAYLOADS` registry as the ones above (the executor and validator cannot tell them apart). They exist because the agent's strongest detections are behavioural, and the earlier stories covered only a slice of the techniques Cortex keys on. Five dashboard stories group them by intent (Tranches 2-4 add five more, below):
 
 | id | Category | Payloads (technique) |
 |---|---|---|
@@ -353,6 +353,26 @@ So T1040/T1490/T1562.002(Logon-auditpol)/T1105 are **gaps on this tenant as conf
 | `plink_auth` (T1021.004) | **no alert** — `plink -batch` to `127.0.0.1:22` (nothing listening) produced no scored network event |
 
 Staging notes: `nmap` is staged as a portable **tree** at `C:\ProgramData\LogSim\nmap\nmap.exe` (a lone `nmap.exe` copied out of the zip fails to start with `STATUS_DLL_NOT_FOUND`, 0xC0000135); `PsExec64`, `7zr`, `plink` and `winPEASx64` are single files. The `Stage-ExtraTools` `dir` branch and the 7.92 zip URL are the fixes that came out of the first staging attempt (the 7.95 zip is 404 — nmap ships only a setup.exe after 7.92).
+
+### Tranche 4 — credential access and indirect execution (`activities.py`)
+
+Four detector gaps that no earlier story reached, run as the `xdr_cred_proxy` story:
+
+| Payload | Technique | What it does |
+|---|---|---|
+| `sam_hive_dump` *(existing builtin)* | T1003.002 | `reg.exe save` of SAM/SYSTEM/SECURITY, deleted immediately |
+| `esentutl_copy` | T1003.003 | `esentutl /y /vss` copies a database file — the `ntds.dit` code path, run on a scratch `.edb` because this box is not a domain controller |
+| `msdt_diag` | T1218 | `msdt.exe -id PCWDiagnostic -skip yes` launches a diagnostic package (signed-binary proxy) |
+| `pcalua_forfiles` | T1202 | `pcalua.exe -a cmd.exe -c …` and `forfiles /c "cmd /c …"` each run a child |
+
+Notes:
+
+- T1003.002 already existed as `sam_hive_dump` in `payloads.py` (`xdr_cred_theft`); Tranche 4 **reuses** it rather than shipping a second `reg save` payload that would trip the same analytic.
+- **MSDT has no dedicated ATT&CK sub-technique** — `T1218.007` is Msiexec, not MSDT. The step maps to the parent `T1218` (System Binary Proxy Execution) to stay accurate.
+- `esentutl /y /vss` succeeds on the scratch file and reports `copied:true` (verified live); on a domain controller the same payload could point at `C:\Windows\NTDS\ntds.dit`.
+- `forfiles` requires the whole child command (`cmd /c …`) inside its `/c` string; a bare `/c …` is executed as a program name and fails ("The system cannot find the file specified").
+- `msdt` may stay running (a diagnostic UI); the payload waits 8 s, records `exited`, then kills it. No artifacts are left, so its cleanup is a no-op.
+- Box instrumentation applied 2026-11-26 for event-driven attribution: Security log **1 GB**, **Process Creation (4688) success+failure with command line**, and **PowerShell script-block logging** enabled. These are persistent lab settings, not per-run artifacts.
 
 ### Atomic-test-backed stages (vetted, by test number)
 
@@ -471,6 +491,6 @@ Adding another lab tool is one entry in `EXTRA_TOOLS` (name, on-disk file, URL, 
 ## Roadmap
 
 - **Phase 1 (done):** `connection.py` ✅ → `executor.py` (WinRMAtomic + DryRun) → one reference story → `orchestrator.py`; `/api/v1/attack/*` routes.
-- **Phase 4 (done):** 30 stories, 61 builtin payloads, 67 catalogued techniques. The 25 original advanced activities plus the 19 Tranche 2/3 payloads in `activities.py` use only built-in Windows binaries apart from the five Tranche-3 hacktools, which the Kickstarter stages into `C:\ProgramData\LogSim`; the manifest lists every payload like any other builtin.
+- **Phase 4 (done):** 31 stories, 64 builtin payloads, 70 catalogued techniques. The 25 original advanced activities plus the 22 Tranche 2/3/4 payloads in `activities.py` use only built-in Windows binaries apart from the five Tranche-3 hacktools, which the Kickstarter stages into `C:\ProgramData\LogSim`; the manifest lists every payload like any other builtin.
 - **Phase 2:** data-driven story files, closed-loop incident pull-back, tighter time alignment, MCP tools, the Kickstarter installer.
 - **Phase 3:** more executors (Caldera, SSH/Kali), multi-host lateral-movement stories — see the design note [Two-Agent Lateral Movement](xdr-two-agent-lateral-design.md) for the seams a real A→B pivot between two differently-named Cortex-agent boxes would need.
