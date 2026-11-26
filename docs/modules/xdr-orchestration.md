@@ -314,10 +314,10 @@ Those exact names are now the leading `expected_alerts` entries for the techniqu
 | `mavinject_inject` (T1218.013) | HIGH **"Evasion Technique - 1720575843"** — says *"Process injection attempt by the Microsoft Application Virtualization utility (mavinject.exe) into another process"*; maps to `T1055` + `T1218.013` |
 | `masquerade_copy` (T1036.005) | MEDIUM **"Execution of significantly renamed lolbin"** — names `logsim-<tag>-svchost.exe`, same hash as `cmd.exe`; maps to `T1036.003` |
 | `wmic_process_create` (T1047) | **no alert on the story run** — the first version passed `cmd.exe /c "<bat>"` as one token with an embedded `/c`, which `wmic` read as a *verb switch* (`Invalid Verb Switch`, rc 44506) and never created the child. Fixed; a standalone confirmation run then produced LOW **"WmiPrvSe.exe Rare Child Command Line"** (from a `notepad.exe` child in the probe, not the final batch child). |
-| `installutil_proxy` (T1218.004) | **no distinct alert** |
-| `regasm_proxy` (T1218.009) | **no distinct alert** |
+| `installutil_proxy` (T1218.004) | **no alert — but the payload had not run.** Follow-up with the agent out of the way (2026-11-26) showed `compiled=false`: csc was invoked with `/target:exe` on a class with no `Main` (CS5001). Fixed to `/target:library`; it now compiles, runs and creates its marker. Re-run with the agent enabled to get the real verdict. |
+| `regasm_proxy` (T1218.009) | **no alert — and the payload had not run either.** `[Guid("{…}")]` is rejected by csc (CS0647, braces not allowed); the source now gets the brace-less form while the registry key keeps the braces. Compiles and invokes `ComRegisterFunction` now. Re-run needed. |
 
-So T1218.004 and T1218.009 are **detection gaps** on this tenant as configured — the payloads ran (InstallUtil/RegAsm invoked the assembly's install/register path) but no analytic scored them. Do not promise a name for those two without a prevention/analytics change or a higher-fidelity variant.
+So the earlier "detection gap" call for T1218.004/T1218.009 was **wrong**: nothing executed. This is exactly why the payload reports `compiled`/`marker_created` and not just `executed` — a silent compile failure must not be scored as a detector miss. `silent_process_exit` is a partial case: the registry half is real and scored ("Manipulation of the MonitorProcess Registry key"), but the kernel never raised the silent-exit notification on this Win10 19045 box even for a self-exiting child (`whoami`, `ping`), so the monitor-process launch is unverified and the payload now says "configured", not "ran".
 
 **Third run, 2026-11-25 (`xdr_persist_events`).** All five steps OK and cleaned up. Every Tranche-2 persistence payload scored, each with a distinct analytic:
 

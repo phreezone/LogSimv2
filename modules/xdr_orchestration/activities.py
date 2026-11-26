@@ -1225,15 +1225,15 @@ public class LogSimInstaller : Installer {
 
 def _installutil_proxy_execute(params):
     tag = params["tag"]
-    src, exe, marker = (_p(tag, "installutil.cs"), _p(tag, "installutil.exe"),
+    src, dll, marker = (_p(tag, "installutil.cs"), _p(tag, "installutil.dll"),
                         _p(tag, "installutil.marker"))
     source = _INSTALLUTIL_CS.replace("__MARKER__", marker).replace("__TAG__", tag)
     return (
         _h() +
         "$src = " + _q(src) + "\n"
-        "$exe = " + _q(exe) + "\n"
+        "$dll = " + _q(dll) + "\n"
         "$marker = " + _q(marker) + "\n"
-        "$r = [ordered]@{ technique = 'installutil_proxy'; source = $src; exe = $exe }\n"
+        "$r = [ordered]@{ technique = 'installutil_proxy'; source = $src; dll = $dll }\n"
         "New-Item -ItemType Directory -Force -Path (Split-Path $src) | Out-Null\n"
         "if (Test-Path $marker) { Remove-Item -Force $marker -ErrorAction SilentlyContinue }\n"
         "Set-Content -Path $src -Value " + _q(source) + " -Encoding ASCII\n"
@@ -1245,11 +1245,13 @@ def _installutil_proxy_execute(params):
         "if ((Test-Path $csc) -and (Test-Path $iu)) {\n"
         "  try {\n"
         "    $sci = Join-Path $fw 'System.Configuration.Install.dll'\n"
-        "    & $csc /nologo /target:exe ('/out:' + $exe) ('/r:' + $sci) $src 2>&1 | Out-Null\n"
-        "    $r.compiled = ((Test-Path $exe) -and ($LASTEXITCODE -eq 0))\n"
+        # A RunInstaller class is a library: /target:exe needs a Main and fails CS5001.
+        "    $cout = & $csc /nologo /target:library ('/out:' + $dll) ('/r:' + $sci) $src 2>&1 | Out-String\n"
+        "    $r.compiled = ((Test-Path $dll) -and ($LASTEXITCODE -eq 0))\n"
+        "    if (-not $r.compiled) { $r.compile_error = ($cout -replace \"`r?`n\", ' ').Trim() }\n"
         "  } catch { $r.compiled = $false; $r.exec_error = $_.Exception.Message }\n"
         "  if ($r.compiled) {\n"
-        "    try { & $iu /logfile= /LogToConsole=false $exe 2>&1 | Out-Null; "
+        "    try { & $iu /logfile= /LogToConsole=false $dll 2>&1 | Out-Null; "
         "$r.installutil_rc = $LASTEXITCODE; $r.executed = $true } "
         "catch { $r.executed = $false; $r.exec_error = $_.Exception.Message }\n"
         "  }\n"
@@ -1263,7 +1265,7 @@ def _installutil_proxy_execute(params):
 
 def _installutil_cleanup(params):
     return _rm_cleanup(lambda p: [_p(p["tag"], "installutil.cs"),
-                                  _p(p["tag"], "installutil.exe"),
+                                  _p(p["tag"], "installutil.dll"),
                                   _p(p["tag"], "installutil.pdb"),
                                   _p(p["tag"], "installutil.marker")])(params)
 
@@ -1292,7 +1294,8 @@ def _regasm_proxy_execute(params):
     src, dll, marker = (_p(tag, "regasm.cs"), _p(tag, "regasm.dll"),
                         _p(tag, "regasm.marker"))
     source = (_REGASM_CS.replace("__MARKER__", marker).replace("__TAG__", tag)
-              .replace("__GUID__", guid))
+              # [Guid] takes the brace-less "D" form; csc rejects {…} with CS0647.
+              .replace("__GUID__", guid.strip("{}")))
     return (
         _h() +
         "$src = " + _q(src) + "\n"
@@ -1368,10 +1371,14 @@ def _silent_process_exit_execute(params):
         "  $old = (Get-ItemProperty -Path $key -Name GlobalFlag -ErrorAction SilentlyContinue).GlobalFlag\n"
         "  if ($null -ne $old) { Set-Content -Path $prevfile -Value $old -Encoding ASCII }\n"
         "  New-Item -Path $sub -Force | Out-Null\n"
-        "  Set-ItemProperty -Path $sub -Name MonitorProcess -Value ('cmd.exe /c ' + $bat)\n"
+        "  Set-ItemProperty -Path $sub -Name MonitorProcess -Value ('\"C:\\Windows\\System32\\cmd.exe\" /c \"' + $bat + '\"')\n"
+        "  Set-ItemProperty -Path $sub -Name ReportingMode -Value 0 -Type DWord\n"
         "  Set-ItemProperty -Path $key -Name GlobalFlag -Value 0x200 -Type DWord\n"
         "  $r.key_set = $true\n"
         "} catch { $r.key_set = $false; $r.exec_error = $_.Exception.Message }\n"
+        # The analytic is the key write. On this Win10 19045 build the kernel does not
+        # raise the silent-exit notification even for a process that exits on its own,
+        # so the monitor launch is reported as configured, not as executed.
         "if ($r.key_set) {\n"
         "  $np = Start-Process -FilePath 'notepad.exe' -PassThru -WindowStyle Hidden -ErrorAction SilentlyContinue\n"
         "  Start-Sleep -Seconds 3\n"
@@ -1379,7 +1386,8 @@ def _silent_process_exit_execute(params):
         "}\n"
         "Start-Sleep -Seconds 5\n"
         "$r.marker_created = Test-Path $marker\n"
-        "if ($r.marker_created) { $r.result = 'SilentProcessExit monitor ran when notepad exited' }\n"
+        "if ($r.marker_created) { $r.result = 'SilentProcessExit monitor ran on process exit' }\n"
+        "elseif ($r.key_set) { $r.result = 'SilentProcessExit MonitorProcess + GlobalFlag configured (monitor did not launch)' }\n"
         "$r | ConvertTo-Json -Compress\n"
     )
 
