@@ -1,6 +1,6 @@
 ## Getting Started
 
-Follow these steps to get the simulator up and running.
+> This page is being replaced by the [setup guide](setup/README.md). Use that instead.
 
 ### Prerequisites
 

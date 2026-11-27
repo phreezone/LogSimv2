@@ -20,13 +20,9 @@ A modular, high-fidelity log simulation tool for **Palo Alto Networks Cortex XSI
 
 ## Quick Start
 
-1. [Install dependencies and create your `.env` file](docs/getting-started.md)
-2. Run: `python log_simulator.py`
-   - **Mode 1** — continuous background + threats
-   - **Mode 2** — single attack scenario
-   - **Mode 3** — specific named threat
-   - **Mode 4** — Flask Web Dashboard (opens at `http://localhost:5000`)
-     - Start/stop modules, adjust rates and threat levels, fire individual threats, schedule jobs, monitor health
+Follow the [setup guide](docs/setup/README.md): choose Docker or Python, fill in `.env`,
+connect your tenant, and check data is arriving. The dashboard opens at
+`http://localhost:5000` as soon as LogSim starts.
 
 > `config.json` ships pre-configured and does not need to be edited. All environment-specific values (project IDs, account IDs) are read from `.env` automatically at startup. See [Configuration](docs/configuration.md) for the full reference.
 
@@ -292,7 +288,7 @@ Events appear in XSIAM under the `microsoft_windows_raw` dataset, indexed by the
 
 | Topic | File |
 |---|---|
-| Installation & `.env` setup | [docs/getting-started.md](docs/getting-started.md) |
+| Setup guide (Docker or Python, `.env`, connecting your tenant) | [docs/setup/README.md](docs/setup/README.md) |
 | `config.json` reference (all sections) | [docs/configuration.md](docs/configuration.md) |
 | Transports — native pipes and the Cribl fallback | [docs/transports.md](docs/transports.md) |
 | Running modes & available modules | [docs/how-to-run.md](docs/how-to-run.md) |
