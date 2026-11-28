@@ -51,7 +51,7 @@ The following scenarios can be run using **Mode 2**. Scenarios 2 and 3 include o
 | 2b *(if Infoblox loaded)* | Infoblox | `infoblox_dns_raw` | DNS A query for phishing domain | `xdm.source.ip` = victim; `xdm.target.hostname` = phishing domain |
 | 3 | Zscaler or Check Point | `zscaler` / `check_point_url_filtering_raw` | Threat block or allowed web request | `xdm.source.ip` = victim; phishing URL |
 | 4 | **All loaded firewalls** (Firepower, ASA, Checkpoint, Fortinet, Zscaler) | respective datasets | Large outbound egress (C2 callback) | `xdm.source.sent_bytes` = large |
-| 5 | Okta | `okta_raw` | Login success from external IP | `xdm.source.ip` = attacker |
+| 5 | Okta | `okta_sso_raw` | Login success from external IP | `xdm.source.ip` = attacker |
 
 *Hunt:* Correlate `shared_guid` across Proofpoint events. Find victim `xdm.source.ip` appearing in Proofpoint click → Infoblox DNS query → firewall egress events within same session window.
 
@@ -65,7 +65,7 @@ The following scenarios can be run using **Mode 2**. Scenarios 2 and 3 include o
 
 | Step | Module | Dataset | Event | Key Hunt Fields |
 |---|---|---|---|---|
-| 1 | Okta | `okta_raw` | Normal login from office IP | `xdm.event.outcome` = Success |
+| 1 | Okta | `okta_sso_raw` | Normal login from office IP | `xdm.event.outcome` = Success |
 | 2 | AWS CloudTrail | `amazon_aws_raw` | GetSecretValue on credential path | `xdm.target.resource.name` contains "credential" |
 | 3 | AWS CloudTrail | `amazon_aws_raw` | DisableSecurityHub | Defense evasion |
 | 4 | AWS CloudTrail | `amazon_aws_raw` | StopConfigurationRecorder | Defense evasion |
@@ -130,9 +130,9 @@ The following scenarios can be run using **Mode 2**. Scenarios 2 and 3 include o
 | 2 | Cisco ASA | `cisco_asa_raw` | Impossible travel — VPN login from distant IP | Same username; different country in short time window |
 | 3 | **All loaded firewalls** | respective datasets | SMB share enumeration from VPN-assigned IP | `xdm.source.ip` = VPN-assigned; `xdm.network.application_protocol` = SMB |
 | 4 | **All loaded firewalls** | respective datasets | SMB lateral movement — new host target | `xdm.target.ip` = new internal host; SMB port 445 |
-| 5 | Okta | `okta_raw` | Impossible travel — SSO login from attacker IP | `xdm.source.ip` = attacker; `xdm.auth.auth_username` = victim |
+| 5 | Okta | `okta_sso_raw` | Impossible travel — SSO login from attacker IP | `xdm.source.ip` = attacker; `xdm.auth.auth_username` = victim |
 
-*Hunt:* Find `xdm.auth.auth_username` in both `cisco_asa_raw` (vpn_bruteforce → vpn_impossible_travel) and `okta_raw` (impossible_travel) within 30 min. Pivot on VPN-assigned IP across firewall SMB lateral events.
+*Hunt:* Find `xdm.auth.auth_username` in both `cisco_asa_raw` (vpn_bruteforce → vpn_impossible_travel) and `okta_sso_raw` (impossible_travel) within 30 min. Pivot on VPN-assigned IP across firewall SMB lateral events.
 
 *OOB Detections:* Okta impossible travel may fire (Step 5). All other steps require custom correlation rules.
 
@@ -145,9 +145,9 @@ The following scenarios can be run using **Mode 2**. Scenarios 2 and 3 include o
 | Step | Module | Dataset | Event | Key Hunt Fields |
 |---|---|---|---|---|
 | 1 | Proofpoint | `proofpoint_tap_raw` | QR-code phishing delivered — bypasses link scan | `xdm.email.recipients`; attachment type = image |
-| 2 | Okta | `okta_raw` | AiTM phishing — victim auth through reverse proxy | Session anomaly; `xdm.source.ip` = proxy IP |
-| 3 | Okta | `okta_raw` | Token reuse — stolen session cookie replayed | New IP; same session token |
-| 4 | Okta | `okta_raw` | Session roaming — hijacked session on new device | IP/device mismatch |
+| 2 | Okta | `okta_sso_raw` | AiTM phishing — victim auth through reverse proxy | Session anomaly; `xdm.source.ip` = proxy IP |
+| 3 | Okta | `okta_sso_raw` | Token reuse — stolen session cookie replayed | New IP; same session token |
+| 4 | Okta | `okta_sso_raw` | Session roaming — hijacked session on new device | IP/device mismatch |
 | 5 | AWS CloudTrail | `amazon_aws_raw` | AssumeRole — cross-account pivot with hijacked creds | `xdm.auth.auth_username` = victim; source = attacker IP |
 | 6 | AWS CloudTrail | `amazon_aws_raw` | DisableSecurityHub — suppress GuardDuty findings | Defense evasion |
 
@@ -166,8 +166,8 @@ The following scenarios can be run using **Mode 2**. Scenarios 2 and 3 include o
 | Step | Module | Dataset | Event | Key Hunt Fields |
 |---|---|---|---|---|
 | 1 | Proofpoint | `proofpoint_tap_raw` | Malware attachment delivered to victim mailbox | `xdm.email.attachments`; `xdm.event.outcome` = delivered |
-| 2 | Okta | `okta_raw` | Credential brute-force — attacker cycling harvested passwords | High-volume auth failures; `xdm.source.ip` = attacker |
-| 3 | Okta | `okta_raw` | MFA bypass — second factor bypassed after credential success | `xdm.event.type` = MFA bypass |
+| 2 | Okta | `okta_sso_raw` | Credential brute-force — attacker cycling harvested passwords | High-volume auth failures; `xdm.source.ip` = attacker |
+| 3 | Okta | `okta_sso_raw` | MFA bypass — second factor bypassed after credential success | `xdm.event.type` = MFA bypass |
 | 4 | **All loaded firewalls** | respective datasets | SMB share enumeration — discovering accessible file shares | Port 445; many short connections to diverse internal hosts |
 | 5 | **All loaded firewalls** | respective datasets | SMB rare file transfer — bulk staging of sensitive data | Large `xdm.source.sent_bytes`; unusual file paths |
 | 6 | AWS CloudTrail | `amazon_aws_raw` | StopConfigurationRecorder — halt AWS Config change tracking | Defense evasion before encryption |

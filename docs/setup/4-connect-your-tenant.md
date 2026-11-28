@@ -84,8 +84,13 @@ These use XSIAM **HTTP collectors**, one per product.
 
 1. In XSIAM, go to **Settings → Data Sources → Add Data Source → Custom - HTTP based
    Collector**.
-2. Create one collector for Okta and one for Proofpoint.
-   TODO: confirm the Vendor and Product values for each collector.
+2. Create one collector for each product, with these values:
+
+   | Collector | Vendor | Product |
+   |---|---|---|
+   | Okta | `okta` | `sso` |
+   | Proofpoint | `proofpoint` | `tap` |
+
 3. Each collector shows an API key once. Copy it, and copy the collector URL.
 
    ![TODO: screenshot — HTTP collector created, with URL and key](../images/xsiam-http-collector.png)

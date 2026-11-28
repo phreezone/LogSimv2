@@ -1,10 +1,10 @@
 # Okta SSO
 
-**Dataset:** `okta_raw`
+**Dataset:** `okta_sso_raw`
 **Transport:** HTTP Collector
 **Format:** Okta System Log REST API JSON (`/api/v1/logs` response format)
 
-Simulates Okta Identity Engine (OIE) system log events for the XSIAM `okta_raw` dataset. The XSIAM built-in Okta parser maps the System Log event schema to XDM. Each event is a complete Okta `LogEvent` JSON object matching the `/api/v1/logs` API response format, including `actor`, `client`, `authenticationContext`, `securityContext`, `debugContext`, `target`, and `outcome` sub-objects.
+Simulates Okta Identity Engine (OIE) system log events for the XSIAM `okta_sso_raw` dataset. The XSIAM built-in Okta parser maps the System Log event schema to XDM. Each event is a complete Okta `LogEvent` JSON object matching the `/api/v1/logs` API response format, including `actor`, `client`, `authenticationContext`, `securityContext`, `debugContext`, `target`, and `outcome` sub-objects.
 
 - **XIF:** XSIAM built-in Okta parser
 - **Key XDM fields:** `actor.displayName`, `actor.alternateId` (email), `client.ipAddress`, `client.geographicalContext`, `eventType`, `outcome.result`, `authenticationContext.authenticationProvider`, `securityContext.domain`

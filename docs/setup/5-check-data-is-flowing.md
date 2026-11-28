@@ -39,7 +39,7 @@ Swap in the dataset for the module you started:
 | Apache httpd | `apache_httpd_raw` |
 | Infoblox | `infoblox_infoblox_raw` |
 | VMware ESXi | `vmware_esxi_raw` |
-| Okta | `okta_raw` |
+| Okta | `okta_sso_raw` |
 | Proofpoint | `proofpoint_tap_raw` |
 | Windows | `microsoft_windows_raw` |
 | AWS | `amazon_aws_raw` |
