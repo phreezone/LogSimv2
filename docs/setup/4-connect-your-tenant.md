@@ -5,6 +5,7 @@ tenant. Once data is arriving you can move any source to its own native connecti
 using the sections further down.
 
 - [The quick route: one token for everything](#the-quick-route-one-token-for-everything)
+- [Install the content packs](#install-the-content-packs)
 - [Syslog sources](#syslog-sources) — firewalls, proxy, DNS, web server, ESXi
 - [Okta and Proofpoint](#okta-and-proofpoint)
 - [Windows events](#windows-events)
@@ -35,16 +36,41 @@ a Cribl Stream instance or a Microsoft tenant.
    CRIBL_TOKEN=<the token>
    ```
 
-6. Install the content packs for the sources you want parsed. Without them, the data
-   arrives but is not mapped to XDM fields. Go to **Marketplace** and install:
-
-   | Content pack | Needed for |
-   |---|---|
-   | Office 365 | Exchange, SharePoint/OneDrive, DLP, O365 audit |
-   | Azure AD / Microsoft Entra ID | Entra sign-ins and directory audit |
-   | TODO: list the remaining packs | the other modules |
-
+6. [Install the content packs](#install-the-content-packs) for the modules you run.
 7. Restart LogSim, then go to [Step 5](5-check-data-is-flowing.md).
+
+---
+
+## Install the content packs
+
+Content packs turn the raw logs into XDM fields that analytics and rules read. Without a
+pack, a module's logs still arrive but are not parsed. Do this whichever route you use.
+
+1. Go to **Settings → Configurations → Marketplace → Browse**.
+2. Search for each pack below, click it, and click **Install**.
+3. When the cart is ready, click **Install**, then **Refresh content**.
+
+| Content pack | Modules |
+|---|---|
+| Azure Logs | Entra ID sign-ins, directory audit, Identity Protection |
+| Office 365 | Exchange Online, SharePoint/OneDrive, DLP, O365 General |
+| Microsoft Windows Event Logs | Windows |
+| Okta | Okta |
+| Proofpoint TAP | Proofpoint |
+| Cisco ASA | Cisco ASA |
+| Cisco Firepower | Cisco Firepower |
+| Check Point Firewall | Check Point |
+| FortiGate | Fortinet FortiGate |
+| Zscaler Internet Access | Zscaler |
+| Apache Web Server | Apache httpd |
+| Infoblox NIOS | Infoblox |
+| VMware ESXi | VMware ESXi |
+| AWS - CloudTrail | AWS |
+| Google Cloud Logging | Google Cloud |
+
+Palo Alto NGFW needs no pack; XSIAM parses it natively.
+
+![TODO: screenshot — Marketplace search with a pack selected](../images/xsiam-marketplace.png)
 
 ---
 

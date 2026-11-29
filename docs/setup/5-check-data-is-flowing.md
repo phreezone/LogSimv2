@@ -58,7 +58,7 @@ Rows here mean LogSim is connected. You are done with setup.
 | What you see | What to check |
 |---|---|
 | Health check red for a source | The `.env` values for that source, then restart LogSim |
-| Health green, but no rows after 10 minutes | The data source in XSIAM is turned on, and the content pack is installed |
+| Health green, but no rows after 10 minutes | The data source in XSIAM is turned on, and the [content pack](4-connect-your-tenant.md#install-the-content-packs) is installed |
 | Syslog sources only: no rows | The Broker VM listener port matches the table in [Step 4](4-connect-your-tenant.md#syslog-sources), and the port is open from the LogSim machine |
 | Dashboard does not open | LogSim is still running, and nothing else uses port 5000 |
 
