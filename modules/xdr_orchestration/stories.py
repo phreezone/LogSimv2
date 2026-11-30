@@ -194,7 +194,11 @@ TECHNIQUE_CATALOG = {
     "T1486":     {"tactic": "Impact", "technique": "Data Encrypted for Impact",
                   "expected_alerts": ["Ransomware", "Encrypt", "Mass", "File Modification", "Behavioral Threat"]},
     "T1003.002": {"tactic": "Credential Access", "technique": "OS Credential Dumping: Security Account Manager",
-                  "expected_alerts": ["SAM", "Registry Hive", "reg save", "Credential Gathering", "Credential Dump"]},
+                  # Confirmed 2026-11-30: five alerts across three analytics for one reg-save step.
+                  "expected_alerts": ["Uncommon sensitive registry hive dump",
+                                      "Dumping Registry hives with passwords",
+                                      "Credential Gathering",
+                                      "SAM", "Registry Hive", "reg save", "Credential Dump"]},
     "T1003.003": {"tactic": "Credential Access", "technique": "OS Credential Dumping: NTDS",
                   "expected_alerts": ["esentutl", "NTDS", "Credential Gathering", "Credential Dump",
                                       "Shadow Copy"]},
@@ -321,11 +325,13 @@ TECHNIQUE_CATALOG = {
     # ── Tranche 4: credential access / indirect execution (activities.py). MSDT has no
     # ── dedicated T1218 sub-technique (T1218.007 is Msiexec), so it maps to the parent.
     "T1218":     {"tactic": "Defense Evasion", "technique": "System Binary Proxy Execution",
+                  # No alert was observed for msdt.exe on 2026-11-30 -- unconfirmed.
                   "expected_alerts": ["msdt", "MSDT", "Signed Binary Proxy", "LOLBIN",
                                       "Diagnostic"]},
     "T1202":     {"tactic": "Defense Evasion", "technique": "Indirect Command Execution",
-                  "expected_alerts": ["pcalua", "forfiles", "Indirect Command", "LOLBIN",
-                                      "Suspicious Command"]},
+                  # Confirmed for pcalua on 2026-11-30; forfiles produced no distinct alert.
+                  "expected_alerts": ["Indirect command execution using the Program Compatibility Assistant",
+                                      "pcalua", "forfiles", "Indirect Command", "LOLBIN"]},
 }
 
 

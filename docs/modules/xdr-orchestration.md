@@ -314,8 +314,8 @@ Those exact names are now the leading `expected_alerts` entries for the techniqu
 | `mavinject_inject` (T1218.013) | HIGH **"Evasion Technique - 1720575843"** — says *"Process injection attempt by the Microsoft Application Virtualization utility (mavinject.exe) into another process"*; maps to `T1055` + `T1218.013` |
 | `masquerade_copy` (T1036.005) | MEDIUM **"Execution of significantly renamed lolbin"** — names `logsim-<tag>-svchost.exe`, same hash as `cmd.exe`; maps to `T1036.003` |
 | `wmic_process_create` (T1047) | **no alert on the story run** — the first version passed `cmd.exe /c "<bat>"` as one token with an embedded `/c`, which `wmic` read as a *verb switch* (`Invalid Verb Switch`, rc 44506) and never created the child. Fixed; a standalone confirmation run then produced LOW **"WmiPrvSe.exe Rare Child Command Line"** (from a `notepad.exe` child in the probe, not the final batch child). |
-| `installutil_proxy` (T1218.004) | **no alert — but the payload had not run.** Follow-up with the agent out of the way (2026-11-26) showed `compiled=false`: csc was invoked with `/target:exe` on a class with no `Main` (CS5001). Fixed to `/target:library`; it now compiles, runs and creates its marker. Re-run with the agent enabled to get the real verdict. |
-| `regasm_proxy` (T1218.009) | **no alert — and the payload had not run either.** `[Guid("{…}")]` is rejected by csc (CS0647, braces not allowed); the source now gets the brace-less form while the registry key keeps the braces. Compiles and invokes `ComRegisterFunction` now. Re-run needed. |
+| `installutil_proxy` (T1218.004) | **no alert — but the payload had not run.** Follow-up with the agent out of the way (2026-11-26) showed `compiled=false`: csc was invoked with `/target:exe` on a class with no `Main` (CS5001). Fixed to `/target:library`; it now compiles, runs and creates its marker. **Re-run 2026-11-30 with the agent on:** it compiles and executes, but still produces no InstallUtil-specific analytic — treat T1218.004 as a gap. |
+| `regasm_proxy` (T1218.009) | **no alert — and the payload had not run either.** `[Guid("{…}")]` is rejected by csc (CS0647, braces not allowed); the source now gets the brace-less form while the registry key keeps the braces. Compiles and invokes `ComRegisterFunction` now. **Re-run 2026-11-30:** executes, no RegAsm-specific analytic — treat T1218.009 as a gap. |
 
 So the earlier "detection gap" call for T1218.004/T1218.009 was **wrong**: nothing executed. This is exactly why the payload reports `compiled`/`marker_created` and not just `executed` — a silent compile failure must not be scored as a detector miss. `silent_process_exit` is a partial case: the registry half is real and scored ("Manipulation of the MonitorProcess Registry key"), but the kernel never raised the silent-exit notification on this Win10 19045 box even for a self-exiting child (`whoami`, `ping`), so the monitor-process launch is unverified and the payload now says "configured", not "ran".
 
@@ -354,6 +354,18 @@ So T1040/T1490/T1562.002(Logon-auditpol)/T1105 are **gaps on this tenant as conf
 
 Staging notes: `nmap` is staged as a portable **tree** at `C:\ProgramData\LogSim\nmap\nmap.exe` (a lone `nmap.exe` copied out of the zip fails to start with `STATUS_DLL_NOT_FOUND`, 0xC0000135); `PsExec64`, `7zr`, `plink` and `winPEASx64` are single files. The `Stage-ExtraTools` `dir` branch and the 7.92 zip URL are the fixes that came out of the first staging attempt (the 7.95 zip is 404 — nmap ships only a setup.exe after 7.92).
 
+**Sixth run, 2026-11-30 (`xdr_exec_proxy2`, agent re-enabled).** All six steps OK and cleaned up. The re-run confirms the .NET payloads execute and settles their verdicts:
+
+| Payload | Alert observed |
+|---|---|
+| `mavinject_inject` (T1218.013) | HIGH **"Evasion Technique - 1720575843"** — same analytic as the second run |
+| `masquerade_copy` (T1036.005) | MEDIUM **"Execution of significantly renamed lolbin"** — same as the second run |
+| `wmic_process_create` (T1047) | **no alert on the story run** again; the child ran. The `WmiPrvSe.exe Rare Child Command Line` analytic seen earlier needs a different child/context. |
+| `installutil_proxy` (T1218.004) | **no InstallUtil-specific alert** — compiled and ran (`compiled:true`, marker), but the only analytic near it was the shared MEDIUM **"Possible malicious .NET compilation started by a commonly abused process"** (T1027.004) from the `csc` half |
+| `regasm_proxy` (T1218.009) | **no RegAsm-specific alert** — same shared compilation analytic |
+
+**Harness-noise caveat (second confirmed source).** The executor stages each built-in step with its own `cmd /c certutil -f -decode C:\Users\Public\xdr_<hash>.b64 C:\Users\Public\xdr_<hash>.ps1`. That can raise MEDIUM **"Encoded information using Windows certificate management tool"** (T1140/T1027.013) even when the step has nothing to do with `certutil`. Attribute it by `initiator_cmd`: a `xdr_*.b64` source is the harness; a `logsim-*.b64` source is the `certutil_decode` payload. Score a story by its payload's own process/technique, not by host + time window.
+
 ### Tranche 4 — credential access and indirect execution (`activities.py`)
 
 Four detector gaps that no earlier story reached, run as the `xdr_cred_proxy` story:
@@ -373,6 +385,17 @@ Notes:
 - `forfiles` requires the whole child command (`cmd /c …`) inside its `/c` string; a bare `/c …` is executed as a program name and fails ("The system cannot find the file specified").
 - `msdt` may stay running (a diagnostic UI); the payload waits 8 s, records `exited`, then kills it. No artifacts are left, so its cleanup is a no-op.
 - Box instrumentation applied 2026-11-26 for event-driven attribution: Security log **1 GB**, **Process Creation (4688) success+failure with command line**, and **PowerShell script-block logging** enabled. These are persistent lab settings, not per-run artifacts.
+
+**Live run, 2026-11-30 (`xdr_cred_proxy`).** All five steps OK, cleanup rc=0. The hive dump is the strongest detector in the whole module so far:
+
+| Payload | Alert observed |
+|---|---|
+| `sam_hive_dump` (T1003.002) | LOW **"Dumping Registry hives with passwords"** (T1003); HIGH **"Uncommon sensitive registry hive dump by reg.exe lolbin process which was executed by rare causality process"** (once each for SAM and SECURITY); HIGH **"Credential Gathering - 238881747"**; HIGH **"SYNC - Credential Gathering - 1082701410"** (twice) |
+| `pcalua_forfiles` (T1202) | MEDIUM **"Indirect command execution using the Program Compatibility Assistant"** (`target = pcalua.exe`); `forfiles` produced no distinct alert |
+| `esentutl_copy` (T1003.003) | **no alert** — the scratch `.edb` copy ran; the analytic may require `ntds.dit`/DC context, so treat T1003.003 as unconfirmed |
+| `msdt_diag` (T1218) | **no alert** — `msdt.exe` launched (PID recorded), no analytic |
+
+The five observed names now lead the T1003.002 `expected_alerts`; T1202 leads with the pcalua analytic. Keep T1003.003/T1218 as documented gaps rather than promising a name.
 
 ### Atomic-test-backed stages (vetted, by test number)
 
