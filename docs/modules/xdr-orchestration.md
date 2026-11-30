@@ -2,7 +2,6 @@
 
 **Type:** Coordinator / scenario (not a `generate_log` data-source module)
 **Transport:** WinRM to the target box (pywinrm) + LogSim's existing network transports
-**Status:** Phase 1 — foundation built and validated against a live box; executor / stories / orchestrator in progress
 
 Unlike every other module, this one does **not** fake telemetry. It triggers *real* [Atomic Red Team](https://github.com/redcanaryco/invoke-atomicredteam) techniques on a *real* Windows workstation running the **Cortex XDR agent** — so XSIAM's agent-bound **endpoint** behavioral analytics genuinely fire — while LogSim emits **synthetic network logs pinned to that same box's real host/user/IP** and timed around the real activity. XSIAM then stitches endpoint + network into one coherent incident. An XSIAM management-API key can flip the agent between alerting and blocking.
 

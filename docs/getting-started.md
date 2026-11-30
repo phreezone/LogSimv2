@@ -145,7 +145,7 @@ CRIBL_TOKEN=your-cribl-integration-token-here
 # =============================================================================
 # TRANSPORT — WEC (Windows Event Collector)
 # Required for the Windows module (transport "wec", the default).
-# See "WEC Transport Setup" in the README for exporting the PFX.
+# See "Windows events" in docs/setup/4-connect-your-tenant.md for the PFX.
 # =============================================================================
 
 # Subscription Manager URL up to /wsman (everything before /SubscriptionManager)

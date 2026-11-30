@@ -1033,7 +1033,7 @@ Multi-event generators (process trees, some threats) return a Python **list** of
 
 ## Transport Setup
 
-WEC broker configuration (certificate export, subscription URL, subscription filter) is documented in **WEC Transport Setup** in the [README](../../README.md#wec-transport-setup). In brief: the Broker VM's Windows Event Collector must be activated, and LogSim's `.env` must supply `WEC_BROKER_URL`, `WEC_PFX_PATH`, and `WEC_PFX_PASSWORD`.
+WEC broker configuration (certificate export, subscription URL, subscription filter) is in [Windows events](../setup/4-connect-your-tenant.md#windows-events) in the setup guide. In brief: the Broker VM's Windows Event Collector must be activated, and LogSim's `.env` must supply `WEC_BROKER_URL`, `WEC_PFX_PATH`, and `WEC_PFX_PASSWORD`.
 
 ## Delivery and Volume
 
