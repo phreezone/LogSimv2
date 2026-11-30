@@ -26,7 +26,7 @@ connect your tenant, and check data is arriving. The dashboard opens at
 
 > `config.json` ships pre-configured and does not need to be edited. All environment-specific values (project IDs, account IDs) are read from `.env` automatically at startup. See [Configuration](docs/configuration.md) for the full reference.
 
-See [How to Run](docs/how-to-run.md) for full details.
+Then see [Use LogSim](docs/using/README.md) to run modules, fire threats and run scenarios.
 
 ## Flask Dashboard
 
@@ -289,6 +289,7 @@ Events appear in XSIAM under the `microsoft_windows_raw` dataset, indexed by the
 | Topic | File |
 |---|---|
 | Setup guide (Docker or Python, `.env`, connecting your tenant) | [docs/setup/README.md](docs/setup/README.md) |
+| Using LogSim (dashboard, modules, threats, scenarios, Bad User, training) | [docs/using/README.md](docs/using/README.md) |
 | `config.json` reference (all sections) | [docs/configuration.md](docs/configuration.md) |
 | Transports — native pipes and the Cribl fallback | [docs/transports.md](docs/transports.md) |
 | Running modes & available modules | [docs/how-to-run.md](docs/how-to-run.md) |

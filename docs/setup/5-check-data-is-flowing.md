@@ -62,4 +62,4 @@ Rows here mean LogSim is connected. You are done with setup.
 | Syslog sources only: no rows | The Broker VM listener port matches the table in [Step 4](4-connect-your-tenant.md#syslog-sources), and the port is open from the LogSim machine |
 | Dashboard does not open | LogSim is still running, and nothing else uses port 5000 |
 
-**Next:** [How to run LogSim](../how-to-run.md)
+**Next:** [Use LogSim](../using/README.md)
