@@ -32,7 +32,7 @@ To see which expected alerts fired after a run, also set the XSIAM API settings
 3. Under **Network logs**, tick the firewall and DNS products you have connected.
 4. Click **Run story**.
 
-![TODO: screenshot — XDR Attack tab with a story picked](../images/dashboard-xdr.png)
+![XDR Attack with preflight green and a story picked](../images/dashboard-xdr.png)
 
 When **Scorecard** is ticked, the run result lists which expected alerts fired. Detections
 can take several minutes to appear. Click **Re-score** later to check again without

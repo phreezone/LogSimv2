@@ -89,7 +89,7 @@ Leave the terminal open: closing it stops LogSim.
 
 Go to **http://localhost:5000**.
 
-![TODO: screenshot — dashboard with all modules stopped](../images/dashboard-modules-stopped.png)
+![The dashboard with all modules stopped](../images/dashboard-overview.jpg)
 
 **Next:** [Step 3 — Create your .env](3-create-your-env.md)
 

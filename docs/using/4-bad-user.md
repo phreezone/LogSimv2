@@ -12,7 +12,7 @@ only stands out if everyone else looks normal.
 5. Tick the **Modules** to include.
 6. Click **Start Bad User Mode**.
 
-![TODO: screenshot — Bad User form filled in](../images/dashboard-bad-user.png)
+![Bad User with a user and use case picked](../images/dashboard-bad-user.png)
 
 While Bad User mode runs, a banner shows at the top of every tab, and the **Bad User** tab
 lists each step of the use case as it fires. The run stops on its own when the time is up.

@@ -10,7 +10,7 @@ always sends normal background traffic, and mixes in threats at the threat level
 
 To run everything, click **Start All** in the header.
 
-![TODO: screenshot — a module card with threat level, Start and rate slider](../images/dashboard-module-card.png)
+![A module card: threat level, Start and event rate](../images/dashboard-module-card.png)
 
 ## Set the threat level
 

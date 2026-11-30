@@ -1,6 +1,6 @@
 # Tour the dashboard
 
-![TODO: screenshot — the dashboard on the Modules tab](../images/dashboard-overview.png)
+![The dashboard on the Modules tab](../images/dashboard-overview.jpg)
 
 ## The header
 

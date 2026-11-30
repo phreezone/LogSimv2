@@ -12,7 +12,7 @@ the threat level to produce one.
 
 The module does not need to be running.
 
-![TODO: screenshot — Fire Individual Threat with a module and threat picked](../images/dashboard-fire-threat.png)
+![Fire Individual Threat with Okta SSO and a threat picked](../images/dashboard-fire-threat.png)
 
 ## Run an attack scenario
 
@@ -29,7 +29,7 @@ uses and what to look for in XSIAM.
 Scenarios marked **requires target box** are the XDR Attack stories. They need the setup on
 [Run a real endpoint attack](7-xdr-attack.md).
 
-![TODO: screenshot — the scenario list](../images/dashboard-scenarios.png)
+![The attack scenario list](../images/dashboard-scenarios.png)
 
 ## Random identity campaigns
 

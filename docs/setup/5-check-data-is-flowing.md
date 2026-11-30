@@ -5,7 +5,7 @@
 Open the dashboard and click the **Health** tab. Each connection you set up in `.env`
 shows a result. Fix anything red before going on; the message says what is wrong.
 
-![TODO: screenshot — Health tab with all checks green](../images/dashboard-health.png)
+![Health checks for syslog and AWS](../images/dashboard-health.png)
 
 ## 2. Start one module
 

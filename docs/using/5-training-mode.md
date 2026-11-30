@@ -17,7 +17,7 @@ Stop all modules before you start. A training run can't share LogSim with runnin
      fire while it happens.
 5. Click **Stop** to end a run early.
 
-![TODO: screenshot — Training Mode panel with a pack selected](../images/dashboard-training.png)
+![Training Mode with a pack picked](../images/dashboard-training.png)
 
 Students are named `EXAMPLECORP\student1`, `EXAMPLECORP\student2` and so on. See
 [Training mode](../training-mode.md) to write your own packs.
