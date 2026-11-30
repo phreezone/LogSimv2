@@ -75,7 +75,7 @@ A file on a POST/PUT is an upload (`flexString2`); otherwise it is a download
 
 **Why labelled slots and not the Zscaler names.** Cortex creates a column only for
 keys in the CEF dictionary or in its own template. Any other `key=value` is folded
-into the value of the key before it, corrupting that field. Live tests (2026-11-14/15)
+into the value of the key before it, corrupting that field. Live tests
 showed this for `filename=`, `upload_filename=`, `ZscalerNSSWeblogFileName=` and
 `ZscalerNSSWeblogUploadFileName=`. The modeling rule maps no file name either. So
 nothing outside this table is emitted on the web feed.

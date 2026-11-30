@@ -118,9 +118,7 @@ benign records as a warmup so a baseline exists before any threat.
 | Insane | 6.0 | ~1,000 a day |
 
 These are the same six levels as every other module (`threat_generation_levels` in
-`config.json`); only the pacing differs. Before 2026-10-20 this table also had two private
-levels (Low, Medium) that nothing could select, and lacked Elevated and Extreme, which fell
-back to the Realistic rate.
+`config.json`); only the pacing differs.
 
 The Microsoft threats are not offered on the dashboard's **Fire Individual Threat** panel,
 because no module maps them to a named analytic (`ANALYTIC_ALERTS`). They run in
@@ -138,7 +136,7 @@ and error codes are drawn from what dominates a real Entra tenant.
 `azure_common` is announced by the ISP the record names and located by GeoLite in the
 city it names. This covers the 10 office NAT pools, the home ISPs and mobile carriers in
 each office's metro, the Azure daemon pool and the hosting networks attackers come from.
-Each was checked against RIPEstat (origin ASN, MaxMind GeoLite) plus ipinfo on 2026-10-22.
+Each was checked against RIPEstat (origin ASN, MaxMind GeoLite) plus ipinfo.
 A home day or a phone sign-in stays in the user's metro and country, so it never looks
 like travel. Attacker egress comes from about 20M addresses across 13 hosting providers,
 each prefix sitting in a single country. Re-verify any block you change.
@@ -193,7 +191,7 @@ Scenarios with a standalone analytic, as named in `ANALYTIC_ALERTS`:
 | `first_sso_resource_org` (sign-ins) | Abnormal first access to a resource via SSO in the organization | Low |
 
 Every directory/sign-in record shape in this module was diffed field-by-field against real
-`*.onmicrosoft.com` tenant rows (2026-10-30) and matches. Scenarios whose records are
+`*.onmicrosoft.com` tenant rows and matches. Scenarios whose records are
 field-correct but do not raise a standalone alert from a synthetic one-shot are labelled
 in the code with the reason: **Informational** severity (no standalone alert), **14-day activation
 + 30-day training**, **Identity Analytics + Cloud Identity Engine + baseline** (brute force /
@@ -202,7 +200,7 @@ a **real tenant DLP policy** (DlpRuleMatch), or a **cross-tenant activation base
 brute-force coverage comes from the Okta / Cisco-ASA correlation rules; the standalone
 spray/brute analytics are VPN/host-based rather than Azure AD SSO.
 
-**App-lifecycle calibration (2026-10-30).** The ten `ApplicationManagement` activities the
+**App-lifecycle calibration.** The ten `ApplicationManagement` activities the
 Entra portal actually emits — `Add application`, `Add service principal`,
 `Update service principal`, `Update application`, `Update application – Certificates and
 secrets management `, `Create application – Certificates and secrets management `,

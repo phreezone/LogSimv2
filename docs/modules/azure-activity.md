@@ -15,7 +15,7 @@ the Cloud analytics.
 
 ## Record shape
 
-Microsoft's "schema from storage account and event hubs" (Activity log schema, 2026-10-13):
+Microsoft's "schema from storage account and event hubs" (Activity log schema):
 `time`, `resourceId` and `operationName` (upper-cased, as streamed), `category`, `resultType`
 (`Start` / `Accept` / `Success` / `Failure`), `resultSignature` (`Started.`, `Succeeded.OK`,
 `Succeeded.Created`, `Failed.Forbidden`, ...), `durationMs` (always 0), `callerIpAddress`,
@@ -135,7 +135,7 @@ resource id, operation, outcome). All three reach
 "AI/ML Audit". Caller IP comes through. Azure OpenAI Entra identity is represented by
 `properties.objectId` in published samples, rather than a top-level identity object.
 
-## Schema review (2026-10-23)
+## Schema conformance
 
 The review compared Event Hub wire records with Microsoft's service-specific schemas, rather than
 using normalized XSIAM column types as a proxy for the original JSON. The following corrections are
@@ -175,16 +175,6 @@ Coverage spans:
 The only index entry without a scenario mapping is **“A New Server was Added to an Azure Active Directory Hybrid Health ADFS Environment.”** It describes Azure AD Hybrid Health/AD FS server telemetry; the current Azure Activity and Entra audit generators do not have a documented event shape for that source. The inventory marks this row as blocked rather than substituting an unrelated ARM or directory event. Other source-specific detectors such as Exchange mailbox telemetry are mapped only where the existing Graph request logs can express the operation; detector query or profile behavior may still require additional sources.
 
 ## Validation
-
-Local validation covers record generation: the module imports, scenario functions return
-records, and every registered scenario-to-alert path across Azure Activity, Entra Audit, Entra
-SignIn, and SharePoint/Graph runs with transport routing stubbed.
-
-The 2026-10-23 schema pass additionally passed `py_compile`, the 45-scenario/10-case AKS shape
-check, the 143 Azure on-demand catalog checks, training determinism (60/70/963/1,376 events),
-threat-level alignment across all 20 modules, the 49-case API contract, and cardinality-pool
-guards. The detection compatibility scan still reports its three documented Cisco-only baseline
-failures; it reports no Azure rule as unsatisfiable.
 
 The benign Activity Log category mix now includes all eight documented categories: Administrative, Security, ServiceHealth, ResourceHealth, Alert, Autoscale, Recommendation, and Policy. The Security builder follows Microsoft’s Defender for Cloud Activity Log example fields (Security category, Activate Alert operation, active status, severity, compromised entity, and remediation steps); it is a schema fixture, not a claim that Defender generated the alert.
 

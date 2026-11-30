@@ -65,7 +65,7 @@ Degradation is soft. With no network the curated zone falls back to a determinis
 inside each domain's configured CIDR, so **the join still holds** — the addresses simply
 stop being real. `/api/health` reports which mode is in effect.
 
-### All five network modules now agree with Infoblox (2026-09-22)
+### All five network modules agree with Infoblox
 
 At first only FortiGate used the resolver. ASA, Firepower, Check Point and Zscaler
 still picked a random host in each destination's CIDR, and **every** module sent benign
@@ -158,7 +158,7 @@ Infoblox NIOS produces four distinct syslog formats. Each is identified by its *
 The CEF events derive theirs from the rule severity: `<26>` crit (sev 8), `<27>` err
 (sev 7), `<28>` warning (sev 6), `<30>` info (sev 4).
 
-#### CEF conformance rewrite (2026-09-18)
+#### CEF conformance
 
 Infoblox publishes its CEF samples as the appliance renders them to its **local log
 file** — ISO timestamp, the facility as a word, no PRI:
@@ -201,7 +201,7 @@ Also corrected in the same pass:
 > CEF events carry no network fields — a collector setting, not a generator defect. The PRI
 > header is kept because it is the correct on-the-wire form.
 
-#### Content-pack routing (checked 2026-09-21)
+#### Content-pack routing
 
 Each raw line becomes one XDM row per modeling-rule section it matches. Checking every
 generated line against the pack's section filters found:
@@ -220,25 +220,7 @@ generated line against the pack's section filters found:
   admin username. The pack's audit regexes look for `ip=` and `… - -`, which appear only
   in login-style lines. The documented object-change format has neither.
 
-#### Realism pass (2026-09-21)
-
-| Area | Was | Now |
-|---|---|---|
-| Process IDs | a new random pid on every line | one pid per appliance per daemon for the run (`xdm.source.process.pid`) |
-| Appliance | hostname and addressed server picked independently per line; a DHCP exchange hopped between members | each client is pinned to one grid member (`hostnames[i]` ↔ `dns_server_ips[i]`), keyed by IP for DNS and by MAC for DHCP |
-| Response flags | `-A` for UDP, `+A` for TCP: "recursion unavailable" and authoritative on every answer | `+` (recursion available); `A` only for the AD zone and the internal reverse zones; `E`/`D` mirror the query (NIOS flag definitions) |
-| RR terminator | none | `;` after every record, as in the documented sample |
-| AAAA | every domain answered `2001:4860:4860::8888` (Google's resolver) | a stable per-domain address in `2001:db8::/32`; internal names answer NODATA |
-| CNAME / TXT | random CDN alias per query; one SPF for every domain | stable per domain |
-| PTR | invented `host-a-b-c-d.internal` | real session hostnames on `examplecorp.local`, else authoritative NXDOMAIN; the PTR sweep walks the attacker's own /24 |
-| Zone transfer | query flags `+ED` | `-T`, plus BIND's `security: … zone transfer … denied` line |
-| MAC | every host `00:50:56` (VMware) | `session_utils.host_mac()`: Apple, Dell/Lenovo, Dell/HP or VMware by device; stable per host |
-| Lease | OFFER and ACK drew independently | one lease time per scope |
-| Admin source | a random address per event; login and change by different admins | one workstation per admin; audit only from the Grid Master; a WAPI login and its change share one account |
-| Threat victims | a random address in a random subnet | a real session host, so threat DNS joins to that user's DHCP, logons and firewall sessions |
-| Event mix | DNS 66%, DHCP 16%, audit 18% (≈12,000 admin actions a day) | DNS 96.4%, named ops 0.8%, DHCP 2.8%, audit 0.05% (≈80 a day at 1 event/s) |
-
-#### New events for data-model coverage (2026-09-21)
+#### Events for data-model coverage
 
 Every event family the content pack models is now emitted, so every XDM field it maps is
 reachable.
@@ -300,10 +282,9 @@ Each fix follows a published Infoblox sample.
 
 ### Benign Events (25 Types)
 
-> **Weights changed 2026-09-21.** The per-event weights in the tables below are the
-> retired mix. The current defaults are `_DEFAULT_BENIGN_MIX` in `modules/infoblox_dns.py`
+> **Weights.** The per-event weights in the tables below are an older mix. The current defaults are `_DEFAULT_BENIGN_MIX` in `modules/infoblox_dns.py`
 > (per 10,000 events, mirrored in `config.json`), and the ten new event types are described
-> under *New events for data-model coverage* above.
+> under *Events for data-model coverage* above.
 
 Generated continuously in Mode 1 as background noise. Weights are tunable in `infoblox_config.event_mix.benign` in `config.json`. Default weights are calibrated to match real enterprise DNS/DHCP traffic ratios (Vercara/UltraDNS 2024 global data).
 

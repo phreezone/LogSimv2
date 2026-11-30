@@ -37,7 +37,7 @@ not FQDNs, and Zscaler Web did the same in `http.domain`.
 `domain` FQDN, and both benign generators emit it.
 ² Zscaler Web attributes `xdm.source.ipv4` to the egress/translated address. The internal client is only in `xdm.source.host.ipv4_addresses`.
 
-## 2. Root causes fixed on 2026-09-17 (cross-module)
+## 2. Root causes behind silent analytics (cross-module)
 
 | # | Defect | Effect | Fix |
 |---|---|---|---|
@@ -134,7 +134,7 @@ un-pollutes the rare-domain baselines for both vendors.
 
 ### 5b. Data fixes that unblocked existing generators
 
-Applied across FP / FG / CP / ZS (ASA was done 2026-09-17):
+Applied across all five firewall modules:
 
 - **Rarity generators repointed from the ambient pool to the rare pool** — `rare_external_rdp`,
   `rare_ssh`, `reverse_ssh_tunnel`, `dns_c2_beacon` (resolver), `server_outbound_http`,
@@ -182,21 +182,20 @@ matching analytic — no generator change can make them fire:
 - **Non-VPN auth brute force** (`brute_force`, `auth_brute_force`) — no Third-Party
   Firewall analytic exists for it.
 - **`large_download`, `dns_tunneling`, `ldap_recon`** — no matching Third-Party Firewall
-  analytic (see 5b). ASA's `ldap_recon` joined its `_NON_ANALYTIC_EVENTS` on 2026-09-29;
+  analytic (see 5b). ASA's `ldap_recon` is in its `_NON_ANALYTIC_EVENTS` too;
   LDAP enumeration is an XDR-agent detection.
 - **`ddns_connection` (FP/CP)** — no domain reaches XDM.
 - **Zscaler `vpn_*`** — NSS FW logs carry no VPN auth semantics.
 - **ASA volume/failure/SMTP events** — bytes, teardown reason, and application never
   reach ASA's XDM (documented in [modules/cisco-asa.md](modules/cisco-asa.md)).
 
-`ftp_large_exfil` was on this list until 2026-09-29. It is an outbound upload, not a New
+`ftp_large_exfil` is not on this list. It is an outbound upload, not a New
 FTP Server, but *Large Upload (FTP)* is a real analytic missing from the published
-Third-Party Firewalls list, so it is analytic
-again on Firepower, Check Point and FortiGate.
+Third-Party Firewalls list, so it is analytic on Firepower, Check Point and FortiGate.
 
-Everything in this section runs only in long-running sessions. Since 2026-09-29 the
+Everything in this section runs only in long-running sessions. The
 dashboard, MCP and CLI offer on demand only the threats marked analytic
-(`modules/threat_catalog.py`); the old `[Non-Analytic] ` display prefix is retired.
+(`modules/threat_catalog.py`).
 
 ### 5e. Still open
 

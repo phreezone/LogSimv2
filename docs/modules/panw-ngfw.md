@@ -86,7 +86,7 @@ value the body carries, so the two can never disagree. The URL log's body
 
 Every documented traffic-log field this simulator has a real source for is emitted, plus the
 dataset columns the modeling rule reads. Checked against the official Traffic Log Fields
-page on 2026-10-27:
+page:
 
 | Documented key | Emitted as |
 |---|---|
@@ -634,7 +634,7 @@ variation, the variation is the target (Port Scan fires as *Suspicious port scan
 The classic fixed weights made event rarity independent of runtime: at the Realistic gate
 (one threat event per 2 h) a 30-day month has ~360 threat slots, so `port_scan` fired ~18×
 and `rare_rdp`-class events ~9× — nothing was rare in the "at most once per month" sense a
-UEBA rollout needs, no matter how broad the address pools are. Budgeting (added 2026-10-27)
+UEBA rollout needs, no matter how broad the address pools are. Budgeting
 re-allocates the same pie: every analytic event **not** in `_HIGH_VOLUME_EVENTS`
 (`port_scan`, `port_sweep`, `failed_connections`, large-upload https/smtp/ftp, `spam_bot`,
 `crypto_miner`, `torrent`) is capped so its **expected count ≤ 1 per

@@ -107,23 +107,3 @@ Structurally correct and richly populated. Notes: forward/ssl carry TLS fields
 (`FTNTFGTcipher/tlsver/scertcname/scertissuer`) ✅; vpn carries `FTNTFGTtunnelip/assignip/xauthuser/vpntunnel` ✅; system carries `FTNTFGTmethod`, `duser`, `sproc` ✅.
 
 ---
-
-## Correctness issues — FIXED 2026-07-22
-
-1. ✅ **`_generate_antivirus_allow` invented CEF keys** — now `fname`/`fsize`/`request`, virus-specific keys dropped for the clean verdict (eventtype `analytics`, `FTNTFGTanalyticscksum`/`analyticssubmit`).
-2. ✅ **Antivirus subtype/eventtype** — both generators now `subtype=virus`; block=`eventtype=infected` (+`FTNTFGTdtype`/`quarskip`/`crscore`), clean=`analytics`. logid `0211008192`.
-3. ✅ **DNS type/subtype** — all 4 DNS generators now emit `type=dns subtype=dns-query`.
-4. ✅ **`FTNTFGTsessduration`** — removed from `_base_traffic_fields`.
-5. ✅ **app-ctrl** — added `FTNTFGTeventtype=app-ctrl-all` + `FTNTFGTincidentserialno`.
-6. ✅ **CEF Name field** — `_format_fortinet_cef` now emits `{type}:{subtype} {eventtype} {action}`.
-7. ✅ **`utm:anomaly` (DoS) generator added** — `_simulate_dos_anomaly` (icmp/syn/udp/session floods with `attack`/`attackid`/`severity`/`policytype=DoS-policy`/`cnt`/icmp fields).
-8. ✅ **`utm:dlp` generator added** — `_simulate_dlp_block` returns a **3-log exfil chain** `[dns:dns-query, traffic:forward accept, utm:dlp block]` sharing one `externalId` (session): host resolves the file-sharing domain, opens an outbound HTTPS upload, then the DLP sensor blocks it (`dlpextra`/`filtertype`/`filtercat`/`severity`/`epoch`/`eventid`/`filetype`/`fname`/`fsize`, logid `0954024576`). Scenario-ready via `forced_event='dlp_block'`. Uses `config.exfiltration_destinations`.
-
-Both new events registered in `_DEFAULT_THREAT_EVENTS` **and** `config.json` → `fortinet_config.event_mix.threat` (weight 4 each) so they appear in normal rotation — note the config's threat list overrides the module defaults, so new events must be added in both places.
-
-**Deliberately left (hunt-only raw columns, pending genuine-CEF verification, non-breaking):**
-`FTNTFGTservice` (genuine maps service→`app`), `FTNTFGTremotegw`, `FTNTFGTtunneltype`, `FTNTFGTtz`.
-These are dropped by XSIAM's modeling (not in schema) but harmless; revisit if exact FortiOS CEF key names are confirmed.
-
-Genuine-but-not-XDM-mapped hunt fields the module correctly emits (keep): `FTNTFGTsrcintfrole`,
-`FTNTFGTdstintfrole`, `FTNTFGTpolicytype`, `FTNTFGTpoluuid`, `FTNTFGTdtype`, `FTNTFGTconstraint`.

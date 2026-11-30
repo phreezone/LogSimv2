@@ -1,6 +1,6 @@
 # Cortex Azure Audit Log detector inventory and event map
 
-Source index: [Cortex Azure Audit Log](https://cortex-docs.paloaltonetworks.com/analytics-alerts/alerts-by-data-source/azure-audit-log); all 186 linked pages were fetched individually on 2026-10-23. “Required data” and detector metadata are from each synopsis. Event families are mapped from the description and required sources; public Cortex pages do not expose the full detector query, so exact operation predicates remain unconfirmed where noted. Activation/training periods require profile history; a one-shot emission alone cannot satisfy them.
+Source index: [Cortex Azure Audit Log](https://cortex-docs.paloaltonetworks.com/analytics-alerts/alerts-by-data-source/azure-audit-log); all 186 linked pages were fetched individually. “Required data” and detector metadata are from each synopsis. Event families are mapped from the description and required sources; public Cortex pages do not expose the full detector query, so exact operation predicates remain unconfirmed where noted. Activation/training periods require profile history; a one-shot emission alone cannot satisfy them.
 
 | # | Cortex detector | Required data | Activation | Training | Test period | Severity | Event family to generate | Prerequisite / coverage status | Synopsis |
 |---:|---|---|---|---|---|---|---|---|---|

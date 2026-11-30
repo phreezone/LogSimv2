@@ -303,11 +303,6 @@ is **counted** in the health check rather than lost silently.
 | `SEND_WORKERS` | env | `8` | Shared sender threads. |
 | `HTTP_POOL_SIZE` | env | `32` | Reused HTTP connections. Not a cap: extra requests open new connections. |
 
-Until 2026-10-06 Windows had a hidden ceiling of 50 events per second (one 50-event drain
-per call). The workers were configured for ~476/s, so ~90% of what they generated was
-discarded, threats included. The ceiling is gone and Windows now runs at its production
-pacing.
-
 **Measured capacity** (real chain, broker stubbed at the measured 28 ms per POST):
 
 | Pacing | Delivered | CPU (one core) |

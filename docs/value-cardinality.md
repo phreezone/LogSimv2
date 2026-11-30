@@ -209,7 +209,7 @@ Two things stay fixed on purpose:
 * **S3 canned ACLs.** `put-bucket-acl --acl public-read` logs `x-amz-acl` with no
   `AccessControlPolicy`; the `--grant-read uri=...AllUsers` form logs the grant URI.
   CloudTrail carries one or the other, never both, so 25% of events take the canned
-  form. The grant-URI form stays dominant deliberately: per the 2026-08-02 note in
+  form. The grant-URI form stays dominant deliberately: per the note in
   `aws.py`, only that form fires the built-in BIOC (65s, versus a policy form silent
   for 20 minutes and 0 alerts in 180 days).
 * **`roles/iam.serviceAccountUser`**, added to GCP's `_ADMIN_ROLES`. It is the classic
@@ -226,7 +226,7 @@ Two things stay fixed on purpose:
 ### Deliberately not done
 
 * **`PublicReadGetObject`** is a bucket-*policy* Sid. The only place to put it would
-  be a `PutBucketPolicy` event, which was removed on 2026-08-02 with evidence, and
+  be a `PutBucketPolicy` event, which was removed with evidence, and
   putting a policy Sid inside an ACL event would fabricate a field shape CloudTrail
   never emits. The rule fires on `AllUsers` regardless.
 * **`iam:*`** needs an inline policy document, i.e. a `PutUserPolicy` event this

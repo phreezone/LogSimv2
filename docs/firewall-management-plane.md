@@ -1,7 +1,7 @@
 # Firewall & VPN management plane
 
-Until 2026-10-19 the firewall modules emitted only data-plane traffic and VPN sessions.
-Management-plane attacks (admin access to the device itself, config and route edits,
+Besides data-plane traffic and VPN sessions, the firewall modules model the management
+plane. Management-plane attacks (admin access to the device itself, config and route edits,
 turning logging off, harvesting configs, SNMP abuse) are a large share of the
 gocortexio advisory corpus (`network.firewall` 73 patterns, `vpn_gateway` 58). This
 adds a coherent admin baseline and five threats, taken from the corpus's MANAGEMENT
