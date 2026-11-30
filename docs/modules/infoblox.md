@@ -65,13 +65,9 @@ Degradation is soft. With no network the curated zone falls back to a determinis
 inside each domain's configured CIDR, so **the join still holds** — the addresses simply
 stop being real. `/api/health` reports which mode is in effect.
 
-Guarded by [`_local_validation/resolver_check.py`](../../_local_validation/resolver_check.py), which asserts the
-join across both feeds, answer stability, zone rules, offline determinism, reload safety
-and one-MAC-per-host.
-
 ### All five network modules now agree with Infoblox (2026-09-22)
 
-Phase 1 wired only FortiGate to the resolver. ASA, Firepower, Check Point and Zscaler
+At first only FortiGate used the resolver. ASA, Firepower, Check Point and Zscaler
 still picked a random host in each destination's CIDR, and **every** module sent benign
 client DNS straight to `8.8.8.8`/`1.1.1.1`/`9.9.9.9`. In an Infoblox estate that is a
 resolver bypass, and it meant no firewall DNS flow ever lined up with an Infoblox query.
@@ -92,13 +88,6 @@ longer do it. Also fixed in passing: Zscaler web events claimed two hosts in one
 (`https://www.teams.microsoft.com/` against `ehost=teams.microsoft.com`), and the resolver's
 reverse table named domain controllers after the zone apex (`examplecorp.local`) instead
 of `dc01`.
-
-Guarded by [`_local_validation/network_alignment_check.py`](../../_local_validation/network_alignment_check.py)
-(32 checks): each client asks its own grid member; recursion goes to the forwarders; the
-name and address of every benign connection agree with the grid (ASA 1,647 flows,
-Firepower 1,139/1,139, Check Point 1,550/1,550, FortiGate 2,038/2,038, plus Zscaler); no
-internal host is named on the public zone; and FortiGate MACs equal the Infoblox DHCP
-lease for 349 shared hosts.
 
 ---
 
@@ -214,9 +203,8 @@ Also corrected in the same pass:
 
 #### Content-pack routing (checked 2026-09-21)
 
-Each raw line becomes one XDM row per modeling-rule section it matches, so
-`_local_validation/infoblox_format_check.py` now replays every generated line through the pack's
-section filters:
+Each raw line becomes one XDM row per modeling-rule section it matches. Checking every
+generated line against the pack's section filters found:
 
 - **`DHCPRange` audit objects were modeled as DHCP.** The DHCP section claims any line
   matching `DHCP\w+`, so those audit rows lost their admin username. NIOS calls the object
@@ -253,7 +241,7 @@ section filters:
 #### New events for data-model coverage (2026-09-21)
 
 Every event family the content pack models is now emitted, so every XDM field it maps is
-reachable. `coverage()` in `_local_validation/infoblox_format_check.py` probes each one.
+reachable.
 
 | Event | Example | Fields it reaches |
 |---|---|---|
@@ -299,8 +287,7 @@ found no published Infoblox sample for either.
 | Query ↔ response | every pair rolled its own port, pid and appliance: `#61934` asked, `#60856` answered, on a different server | one transaction (verified 1,968 pairs, 0 mismatches) |
 | BIND client pointer | `hex(random.randint(0, 2**48))` — 11–12 digit values no BIND build emits | a 12-digit `0x7f…` heap address, stable per client |
 
-`_local_validation/infoblox_format_check.py` (46 checks) pins every one of these to the published
-Infoblox sample it came from.
+Each fix follows a published Infoblox sample.
 
 > **Deliberately not changed yet:** real NIOS also prints a high-precision body timestamp
 > (`03-May-2018 16:30:50.385`) after `named[pid]:` and a `view N:` segment before the

@@ -147,28 +147,6 @@ Agents should discover values rather than guess them: `list_modules` for module 
 `list_module_threats` for a module's firable events, `list_threat_levels` for levels, and
 `list_users` for Bad User targets.
 
-### Tests
-
-Two suites, neither of which needs an XSIAM tenant and neither of which emits log traffic
-(`run_scenario`, `fire_event`, module start and `start_bad_user` are never called):
-
-```bash
-python _local_validation/api_contract.py        # in-process, offline, ~seconds
-python _local_validation/mcp_server_smoke.py    # spawns a dashboard + the MCP server over real stdio
-```
-
-`api_contract.py` is the drift guard. `_register_v1_aliases()` resolves view functions **by
-name** and only prints a warning when one is missing, so renaming a view would otherwise drop
-a `/api/v1` route silently. The test diffs the registered routes against `openapi.yaml` in
-both directions (paths *and* methods), confirms every declared alias registered, confirms each
-alias still has its legacy `/api/*` twin, and confirms every path `mcp_server.py` calls really
-exists. **Run it after touching the route table, the spec, or the MCP server.** If the
-inventory has drifted it stops there and names the cause rather than emitting a cascade of 404s.
-
-`mcp_server_smoke.py` covers the path an agent actually takes — separate dashboard process,
-auth-gated HTTP, MCP server as a stdio child — and skips with exit 0 if the optional MCP SDK
-isn't installed.
-
 ### Register with Claude Code
 
 ```json

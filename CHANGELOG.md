@@ -24,8 +24,6 @@ belong to the same person. Details: [Entra](docs/modules/microsoft-entra.md) and
 - **Identity Threat Campaigns** (Threats & Scenarios → Run Attack Scenario): 21 cross-feed kill chains (BEC, ransomware,
   OAuth abuse, golden SAML, AiTM token theft, hybrid on-prem→cloud, and more) that span
   the Graph, O365 and Windows datasets. They're sent over Cribl and WEC together.
-- **Validation:** `_local_validation/threat_harness.py` fires a threat, confirms
-  ingestion and polls for the alert.
 
 ## Firewall Management Plane — Device Administration on All Four Firewalls
 
@@ -74,9 +72,6 @@ inside their window. Rates were also corrected:
 - FortiGate's legacy admin login: from ~3,500 to ~40 a day.
 - Windows software-install registrations: from ~1,300 to a few a month per host.
 
-Guarded by `_local_validation/mgmt_timing_cardinality_audit.py` and
-`_local_validation/windows_smoke.py`.
-
 ## Okta — Break-Glass Account Use
 
 `break_glass_login`: an emergency-access account (`okta_config.break_glass_accounts`)
@@ -114,9 +109,7 @@ keeps running in long-running module sessions, just not on demand.
   *Large Upload (FTP)*. ASA `ldap_recon` is background-only,
   matching Firepower and Check Point: LDAP enumeration is an XDR-agent detection.
 
-Coverage: 310 of 457 threats are offered on demand. Guarded by
-`_local_validation/on_demand_catalog_check.py`, which fires every one of them through its
-module (nothing is sent) and checks that each produces logs.
+Coverage: 310 of 457 threats are offered on demand.
 
 ## Value Cardinality — Generated Domains, Files, Cloud IDs and User-Agents
 
@@ -165,8 +158,6 @@ list, only from cardinality. Details and the full rationale in
 - **Correctness fixes found while auditing** — `Windows NT 11.0` does not exist (Windows 11
   reports `NT 10.0`); Safari and macOS versions are now paired (Sequoia ships Safari 18,
   not 17); and a benign business sender can no longer be an adult or gambling domain.
-- **Validation harnesses moved** to `_local_validation/`, so they can be excluded from a
-  sync or release. Run them as `python _local_validation/<name>.py`.
 
 ## Correlation Rules — Replacements in `XSIAM imports/`
 

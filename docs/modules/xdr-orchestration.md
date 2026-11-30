@@ -59,7 +59,7 @@ The variable *names* are defined once as `ENV_*` constants on `WorkstationConnec
 
 ## Preflight (fail-closed health gate)
 
-The orchestrator refuses to fire any technique unless `WorkstationConnection.preflight()` passes. Phase-1 checks:
+The orchestrator refuses to fire any technique unless `WorkstationConnection.preflight()` passes. Checks:
 
 | Check | What it verifies |
 |---|---|
@@ -70,31 +70,6 @@ The orchestrator refuses to fire any technique unless `WorkstationConnection.pre
 | **Atomic present** | `Invoke-AtomicTest` is importable on the target |
 | **Cortex agent healthy** | The `cyserver` service is installed and Running (else no endpoint telemetry) |
 | **XSIAM API reachable** | Only when policy control is requested for the run (needs `XSIAM_API_*`; the read-back scorecard uses the same key) |
-
-### Run it
-
-```bash
-# Live box (reads .env):
-python _local_validation/xdr_preflight_check.py
-
-# No-box dev (uses config.json stub_identity):
-python _local_validation/xdr_preflight_check.py --stub
-
-# Machine-readable:
-python _local_validation/xdr_preflight_check.py --json
-```
-
-Exit code is `0` only when preflight is GREEN, so the harness doubles as a gate. Example live output:
-
-```
-Preflight: RED — orchestrator will refuse to fire
-  ✓ WinRM reachable + auth: PASS — authenticated as lab-wks01\labuser
-  ✓ Identity discovery: PASS — user=labuser host=lab-wks01 ip=192.0.2.44
-  ✗ Atomic present: FAIL — Invoke-AtomicTest not importable — install Invoke-AtomicRedTeam
-  ✓ Cortex agent healthy: PASS — cyserver service Running
-```
-
----
 
 ## Preparing a box
 
@@ -312,8 +287,6 @@ Beyond the tools a stage needs, the Kickstarter stages a short list of **extra l
 
 Adding another lab tool is one entry in `EXTRA_TOOLS` (name, on-disk file, URL, and — for a `.zip` — the member to extract); kickstarted boxes stage it on their next refresh with no regenerate.
 
-## Roadmap
+## Not built yet
 
-- **Phase 1 (in progress):** `connection.py` ✅ → `executor.py` (WinRMAtomic + DryRun) → one reference story → `orchestrator.py`; `/api/v1/attack/*` routes.
-- **Phase 2:** data-driven story files, closed-loop incident pull-back, tighter time alignment, MCP tools, the Kickstarter installer.
-- **Phase 3:** more executors (Caldera, SSH/Kali), multi-host lateral-movement stories — see the design note [Two-Agent Lateral Movement](xdr-two-agent-lateral-design.md) for the seams a real A→B pivot between two differently-named Cortex-agent boxes would need.
+More executors (Caldera, SSH/Kali) and multi-host lateral-movement stories. See the design note [Two-Agent Lateral Movement](xdr-two-agent-lateral-design.md) for what a real A→B pivot between two differently-named Cortex-agent boxes would need.

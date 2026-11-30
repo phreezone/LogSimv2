@@ -197,8 +197,7 @@ producer. Each emits a real CloudTrail call with AWS-API-accurate
 detector is the published analytic description.
 
 The primary name in `ANALYTIC_ALERTS` is the published base analytic; sibling Low+
-variation names live in `ANALYTIC_ALERTS_SECONDARY`. Whether a shape matches the exact
-discriminator an analytic keys on is checked with `_local_validation/aws_detector_sweep.py`.
+variation names live in `ANALYTIC_ALERTS_SECONDARY`.
 
 ### Shape audit (2026-11-05)
 

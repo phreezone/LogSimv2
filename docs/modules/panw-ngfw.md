@@ -93,9 +93,9 @@ page on 2026-10-27:
 | `__firewall_type` `log_type` `subtype` | `firewall.traffic` / `firewall.url`; `log_type` lowercase as in the live rows; `subtype` **and** `sub_type` (the column the modeling rule reads) |
 | `__timestamp=$start`, `__tz=$high_res_timestamp` | session start; high-res timestamp (`…ss.mmm+00:00`), also as `time_generated_high_res` |
 | documented aliases | `src`/`dst`/`sport`/`dport`/`proto`/`rule`/`from`/`to`/`sessionid`/`srcuser`/`dstuser`/`bytes`/`start`/`elapsed`/`category`/`srcloc`/`dstloc` and the Device-ID `src_*`/`dst_*` keys are added next to the dataset columns (`_PAN_ALIASES`) |
-| `log_time`, `time_generated` | PAN's native `Nov 16 2026 18:46:43 GMT`, as the live pa440 Syslog rows write them; `session_start_time` stays ISO-8601 |
-| `log_type` / header type | uppercase (`TRAFFIC`, `THREAT`), as the live pa440 Syslog rows |
-| `nat_source`, `nat_dest`, `nat_*_port` | always sent; `0.0.0.0` / `0` when no NAT applied (as the pa440 does) |
+| `log_time`, `time_generated` | PAN's native `Nov 16 2026 18:46:43 GMT`, as a real PA-440's Syslog rows write them; `session_start_time` stays ISO-8601 |
+| `log_type` / header type | uppercase (`TRAFFIC`, `THREAT`), as a real PA-440's Syslog rows |
+| `nat_source`, `nat_dest`, `nat_*_port` | always sent; `0.0.0.0` / `0` when no NAT applied (as a real PA-440 does) |
 | `sequence_no` | a rising per-device counter shared by every log type |
 | `log_source_id` / `log_source_name` / `sequence_no` / `vsys` / `vsys_name` | from `panw_ngfw_config` |
 | `source_ip/port`, `dest_ip/port`, `nat_source/dest(_port)`, `protocol`, `action` | as documented; NAT only toward the internet |
@@ -144,9 +144,9 @@ header or response-code logging (the docs note they are populated only then).
 | `url_category` | `xdm.network.http.url_category` |
 | `log_type` / `sub_type` | `xdm.event.type` / `operation_sub_type` |
 
-## What the real tenant feed taught (read-only CLCS query of `panw_ngfw_traffic_raw`)
+## What a real PA-440 feed looks like
 
-A single PA-440 (`pa440`) in TAP mode, ~640k rows/day, every row `sub_type=end`,
+A single PA-440 in TAP mode, ~640k rows/day, every row `sub_type=end`,
 `action=allow`. Session end reasons observed (used as the generator's weights):
 `tcp-rst-from-server`, `aged-out`, `tcp-fin`, `tcp-rst-from-client`, plus a ~1% `threat`
 tail. `risk_of_app` is a word (`High`/`Medium`/`Low`/`Informational`); categories are
@@ -186,7 +186,7 @@ zero bytes, `packets_sent=1`, `packets_received=0`, `session_end_reason=policy-d
 carries `http_method`, `user_agent`, `referer` and `content_type`; an undecrypted TLS
 session (`app=ssl`) exposes only the SNI host, so its URL log carries `url_domain` with
 `http_method=unknown` and **no** User-Agent, referer or content type — PAN-OS cannot see
-those without decryption. Reproducing case 68482's rare-User-Agent/HTTP-Server evidence
+those without decryption. Reproducing rare-User-Agent/HTTP-Server evidence
 therefore needs cleartext or decrypted HTTP (or the EAL logs), not an encrypted session.
 
 ## Benign mix
@@ -238,7 +238,7 @@ CEF:0|PANW|NGFW_CEF|<sw>|<threatid>|threat|<number-of-severity>| __firewall_type
 
 The header's signature slot is **`Name(ID)`** (traffic and URL logs put the subtype there), and
 `threat_name` and `threat_id` are the same `Name(ID)` string: that is what the
-pa440's own CEF rows carry (`$threatid` expands to name and ID). A bare
+a real PA-440's own CEF rows carry (`$threatid` expands to name and ID). A bare
 numeric `threat_id` is silently dropped by the tenant, whereas `Name(ID)` is stored as the numeric `threat_id` column
 that the native PAN NGFW alerts need; they are named `Name(ID)` too, and the registry's alert targets use that form. `severity` is the numeric `$number-of-severity` (1 informational … 5 critical). The live
 CLCS rows spell several of these differently, so the module also sends the column names the
@@ -247,7 +247,7 @@ tenant's own rows use: `file_name` (holds `$misc`), `direction_of_attack`, `vend
 (`number` default, or `word`) chooses whether `severity` itself carries the number or the word;
 the number is what the documented format sends.
 
-**What the real feed carries** (the pa440's own rows in `panw_ngfw_threat_raw`): every row is subtype `vulnerability`;
+**What the real feed carries** (a real PA-440's own rows in `panw_ngfw_threat_raw`): every row is subtype `vulnerability`;
 severity Critical / High / Medium; actions `drop`, `reset-server` and `alert`. The first
 eight catalog signatures are exactly the ones seen there, with the Threat IDs, names,
 severities and categories as the tenant records them:
@@ -314,21 +314,21 @@ client's User-Agent in `user_agent`.
 | `threat_moxa_tn5900_injection` | threat logs only: an internet attacker, 1–4 command-injection requests at a DMZ web server, reset-server |
 | `threat_trendnet_tew432brp_injection` | threat logs only: an internet attacker, 1–4 command-injection requests at a DMZ web server, reset-server |
 | `threat_php_memory_corruption` | threat logs only: an internet attacker, 2–5 crafted HTTP requests at a DMZ web server, reset-server |
-| `threat_scanner_campaign` | one internal host: port scan → failed connections → Nmap NSE, OpenVAS and portmapper hits on the same server within the hour. The firewall's own threat alerts and the XDR analytics on the traffic land on one host, the shape of case 68482's "Multiple network-related alerts…" roll-up |
+| `threat_scanner_campaign` | one internal host: port scan → failed connections → Nmap NSE, OpenVAS and portmapper hits on the same server within the hour. The firewall's own threat alerts and the XDR analytics on the traffic land on one host, the shape of XSIAM's "Multiple network-related alerts…" roll-up |
 
-**More from the pa440's native CSV feed.** The same device also writes its plain PAN-OS CSV syslog into
+**More from a real PA-440's native CSV feed.** The same device also writes its plain PAN-OS CSV syslog into
 `unknown_unknown_raw` (unparsed `_raw_log`). Its vulnerability rows supplied ten further signatures (30514, 33338,
 38531, 37008, 55358, 58435, 96441, 95922, 37765, 56480), added with the category, action and `$misc` the real rows
 carry. Two more (97356 Adobe ColdFusion Path Traversal, 97710 Atlassian Web Resource Download Path Traversal) came from
-the pa440's own CEF rows.
+a real PA-440's own CEF rows.
 
-**Signatures from vulnerability-scanner runs.** A scanner pointed at the pa440 adds signatures the catalog did not
-have; 22 were added from the pa440's own CEF rows (request paths only, never the scanned host): 17 web signatures
+**Signatures from vulnerability-scanner runs.** A scanner pointed at a real PA-440 adds signatures the catalog did not
+have; 22 were added from a real PA-440's own CEF rows (request paths only, never the scanned host): 17 web signatures
 and 5 legacy services (TFTP `drop`, telnet, FTP `alert`, LPD, SMTP). The catalog holds 220 tenant signatures; the
-family counts below include them. A signature the pa440 hits is delivered by two routes, the CEF row with `(ID)` in
+family counts below include them. A signature the firewall hits is delivered by two routes, the CEF row with `(ID)` in
 the name and the older row without, so alert names appear in both forms.
 
-**Tenant-confirmed signature catalog.** Read from the pa440's own `panw_ngfw_threat_raw` rows (id, name, severity,
+**Signature catalog from real traffic.** Read from a real PA-440's own `panw_ngfw_threat_raw` rows (id, name, severity,
 category and `sub_type` exactly as the tenant records them; the action, App-ID and `$misc` are each signature's own
 dominant values, with host names and IPs stripped from `$misc`). Almost all are subtype `vulnerability`; one is
 `spyware` (18011 Western Digital My Cloud Backdoor, backdoor, reset-server). No other subtype (virus, wildfire,
@@ -580,21 +580,21 @@ smtp-base 25); everything web rides 80/8080.
 
 Their targets are the signature names, because the firewall's own signature raises a native
 `PAN_NGFW` alert named after the threat (the tenant already shows Log4j, Nmap, OpenVAS, portmapper
-and NFS alerts from the real pa440). The ambient benign mix deliberately carries **no** threat
+and NFS alerts from a real PA-440). The ambient benign mix deliberately carries **no** threat
 logs: each one is self-alerting, and the lesson from the Entra baseline is that a benign draw
 that raises alerts pollutes every later test. Threats fire only through the threat gate or on demand.
 
 **File Data logs (`firewall.filedata`).** The documented File Data format (header signature slot, `threat_id` and
-`threat_name` all `Name(ID)` as the pa440's own File Data rows carry them; type THREAT, severity number) is built as three background-only events (`analytic: False`, severity low,
+`threat_name` all `Name(ID)` as a real PA-440's own File Data rows carry them; type THREAT, severity number) is built as three background-only events (`analytic: False`, severity low,
 action alert, direction server-to-client, threat category N/A): `file_data_web` (a user fetching a file over
 cleartext HTTP from an Internet server), `file_data_internal` (a host fetching from an internal web app on
 8080/9080/80) and `file_data_ocsp` (an OCSP lookup returning a DER X509 certificate, App-ID `ocsp`, tcp/80).
 Each fires traffic + file (+ URL) logs on one `session_id`. Names, IDs and the file-name distribution come
-from the pa440's native CSV feed: 52081 Unknown Binary File, 52256 PHP,
+from a real PA-440's native CSV feed: 52081 Unknown Binary File, 52256 PHP,
 52384 XML, 52255 JSP, 52239 ASP, 52257 ASPX, 52380 JSON, 52021 PDF, 52209 DER X509, 52390 X509 file, 52017
 Perl, 52193 Python, 52418 DAT. **Assumed:** the `filetype` token (extension), `file_url` (host + path) and the
 empty `filedigest` (only a WildFire verdict carries one); the CSV has none of these three. How XSIAM parses
-the CEF File Data route's parsing is taken from the pa440's own CEF rows.
+the CEF File Data route's parsing is taken from a real PA-440's own CEF rows.
 
 **Not built yet, and what is needed.** Virus, wildfire-virus, wildfire, data, scan and flood logs
 have not appeared in the tenant feed (only `vulnerability`, `file`, `url` and `spyware` rows have), so no
@@ -775,7 +775,7 @@ Enhanced-Application-Logging (EAL) decoded protocol fields, process data or an X
 
 ## Zones
 
-The firewall is modelled inline with six security zones, not the pa440's single `Tap` zone. An address
+The firewall is modelled inline with six security zones, not a TAP-mode firewall's single `Tap` zone. An address
 belongs to the zone of the role it plays (`modules/panw_ngfw.py`, `_zone_of`), checked in this order:
 
 1. not RFC1918 -> `untrust`

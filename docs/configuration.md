@@ -318,8 +318,7 @@ pacing.
 
 The remaining ceiling, ~2,500 events/s, is physical: the simulator is one Python process
 and its threads share one core. Going beyond it (the WEC broker scales to ~25,000
-production workstations) would need generation split across processes. Re-measure with
-`python _local_validation/windows_throughput_check.py --mult <x>`.
+production workstations) would need generation split across processes.
 
 ## C. Module-Specific Configuration
 

@@ -194,8 +194,8 @@ Scenarios with a standalone analytic, as named in `ANALYTIC_ALERTS`:
 
 Every directory/sign-in record shape in this module was diffed field-by-field against real
 `*.onmicrosoft.com` tenant rows (2026-10-30) and matches. Scenarios whose records are
-field-correct but do not raise a standalone alert from a synthetic one-shot are marked WIP
-in-code with the reason: **Informational** severity (no standalone alert), **14-day activation
+field-correct but do not raise a standalone alert from a synthetic one-shot are labelled
+in the code with the reason: **Informational** severity (no standalone alert), **14-day activation
 + 30-day training**, **Identity Analytics + Cloud Identity Engine + baseline** (brute force /
 spray / lockout / impossible travel, disabled / honey / service / machine / dormant accounts),
 a **real tenant DLP policy** (DlpRuleMatch), or a **cross-tenant activation baseline**. Login
@@ -295,23 +295,7 @@ doesn't attach. To turn it on, point `LOGSIM_CIE_IDENTITY_MAP` (or `cie_identity
 in `config.json`) at an identity map exported from Cloud Identity Engine. The default
 path, used when present, is `state/cie_identity_map.json`.
 
-## Validation
+## Baseline
 
-`_local_validation/threat_harness.py` fires a threat through the real transport,
-confirms ingestion by counting new rows in the target dataset, and polls analytics alerts
-for a match.
-
-```bash
-python _local_validation/threat_harness.py list
-```
-```bash
-python _local_validation/threat_harness.py fire admin_role_add
-```
-```bash
-python _local_validation/threat_harness.py detect-all 180
-```
-
-Key prefixes: plain names are `azuread_audit`, `si:` sign-ins, `o365:` O365 Azure AD,
-`seq:` campaigns. Run with LogSim stopped so the window holds only what the harness fired.
 Behavioural analytics need the source's 14-day activation and 30-day training period
 before they can fire. The correlation and BIOC rules fire without a baseline.

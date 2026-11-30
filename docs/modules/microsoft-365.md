@@ -89,15 +89,3 @@ The catch-all workloads. The Copilot field set (`CopilotEventData`, `CopilotLogV
 **Baseline:** Copilot interactions, plus Power BI report and dashboard views.
 
 **Threats (2):** Power BI mass report export, Power BI bulk print.
-
-## Validation
-
-Same harness as the Entra feeds. The key prefixes are `ex:` for Exchange and `sp:` for
-SharePoint:
-
-```bash
-python _local_validation/threat_harness.py fire ex:inbox_forwarding_rule
-```
-```bash
-python _local_validation/threat_harness.py fire sp:mass_download
-```

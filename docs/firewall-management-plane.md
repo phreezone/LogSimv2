@@ -72,8 +72,3 @@ Checked against the official content packs (demisto/content, `*_2_11.xif`):
   only FireWall-1, URL Filtering, SmartDefense, Application Control and Identity
   Awareness, so the audit records are raw-only (useful for hunts and correlation
   rules). SNMP stays in FW-1 and is modeled.
-
-Tenant verification: `_local_validation/mgmt_plane_probe.py send|read` drives every
-generator with a marker admin account and marker SNMP device IPs, then reports the
-dataset, the parsed `_json` and the XDM fields each event produced. End-to-end:
-`_local_validation/threat_harness.py fire net:<asa|fgt|cp|ftd>:<threat>`.

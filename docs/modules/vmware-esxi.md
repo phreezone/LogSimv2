@@ -90,7 +90,7 @@ Only the **analytic** event is offered on demand (dashboard Fire panel / MCP `fi
 
 The `uncommon_host_command` rare pool mirrors the ESXi-ransomware command catalog SIEM vendors detect on: `esxcli system account add` / `permission set … role Admin`, `network firewall set --enabled false` / `unload`, `vim-cmd hostsvc/lockdown_disable`, `system auditrecords remote|local disable`, `software acceptance set --level CommunitySupported`, `software vib install --force --no-sig-check`, `system settings encryption set --require-secure-boot=false` / `--require-exec-installed-only=false`, `syslog config set --loghost=''`, SSH-key and crontab **persistence** implants (`authorized_keys`, `/var/spool/cron/crontabs/root`), `software vib remove`, plus downloaded-tooling and encryptor staging. `ssh_service_enabled` also emits "Administrator access to the host has been enabled".
 
-> `uncommon_host_command` targets the real catalog analytic and emits the command line the modeling rule reads. The rarity model needs the baseline to have trained (30 days of the common commands) before it can alert; `_local_validation/threat_harness.py` runs the fire → ingest → detect pass.
+> `uncommon_host_command` targets the real catalog analytic and emits the command line the modeling rule reads. The rarity model needs the baseline to have trained (30 days of the common commands) before it can alert.
 
 ### Custom-rule targets (top tier)
 

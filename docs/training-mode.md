@@ -154,17 +154,3 @@ except timestamps — immune to the modules' clock-dependent RNG that made regen
 some scenarios — and (b) is the natural way to produce isolated per-student copies. The one
 subtlety: shifting timestamps is stricter than blanking them, so epoch shifts are guarded to only
 move values near the anchor (a bare 10–19 digit ID is left alone).
-
-### Verifying
-
-`python _local_validation/training_multistudent.py` proves isolation/leak-freedom, **cross-day
-reproducibility** (Mon == Thu), backfill-window correctness, and per-student AM/PM alignment —
-no XSIAM tenant needed. `python _local_validation/training_determinism.py` covers the single-tenant checks.
-
-### Verifying determinism
-
-`python _local_validation/training_determinism.py` proves, with no XSIAM tenant or network:
-
-- **Determinism** — two runs of a pack produce byte-identical content (timestamps stripped).
-- **Bulk↔Stream parity** — Bulk and Stream produce the same content, order, and transport.
-- **Backfill bounds** — a Bulk run stamps baseline events inside `[now−4h, now]`.

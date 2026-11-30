@@ -130,8 +130,7 @@ Three follow-on workstreams, each checked by generating and re-parsing events lo
 Every `benign_egress_destinations` entry (top-level and `zscaler_config`) gained a real
 `domain`. Check Point's benign `dhost` and Zscaler's benign `ehost` now emit it, so
 `xdm.target.host.hostname` / `xdm.network.http.domain` carry `zoom.us`, not `zoom`. This
-un-pollutes the rare-domain baselines for both vendors. `_local_validation/domain_corpus_check.py`
-was updated to detect curated sites by `domain` rather than the slugified name.
+un-pollutes the rare-domain baselines for both vendors.
 
 ### 5b. Data fixes that unblocked existing generators
 

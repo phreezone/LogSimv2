@@ -1,9 +1,7 @@
 # Bad User identity map — what to link in an XSIAM unified user profile
 
 Every identifier a LogSim user appears under, which feeds and fields carry it, and the
-rule that derives it from the AD account. Built 2026-11-05 from a full Bad User run
-(39,038 records, every feed, most of the allowed threats) with
-`_local_validation/baduser_identity_inventory.py`; example values are for `k.zhang`.
+rule that derives it from the AD account. Example values are for `k.zhang`.
 
 The anchor is the AD `sAMAccountName` — the key of `config.json` → `user_profiles`.
 Everything below is either a fixed format of it, a value stored in that profile, or a
