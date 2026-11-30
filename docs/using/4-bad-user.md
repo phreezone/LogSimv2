@@ -15,8 +15,8 @@ only stands out if everyone else looks normal.
 ![TODO: screenshot — Bad User form filled in](../images/dashboard-bad-user.png)
 
 While Bad User mode runs, a banner shows at the top of every tab, and the **Bad User** tab
-lists each step of the use case as it fires. The run stops on its own when the time is up,
-or you can stop it early from the tab.
+lists each step of the use case as it fires. The run stops on its own when the time is up.
+To end it early, click **Stop Bad User Mode**.
 
 A step is skipped if it needs a module you did not tick, or one that doesn't fit the user,
 such as AWS for a user with no AWS account. The tab shows which steps will be skipped

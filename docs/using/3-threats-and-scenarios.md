@@ -26,6 +26,9 @@ The scenario runs once in the background. Each scenario needs the modules it use
 connected. See [Attack scenarios](../attack-scenarios.md) for which modules each scenario
 uses and what to look for in XSIAM.
 
+Scenarios marked **requires target box** are the XDR Attack stories. They need the setup on
+[Run a real endpoint attack](7-xdr-attack.md).
+
 ![TODO: screenshot — the scenario list](../images/dashboard-scenarios.png)
 
 ## Random identity campaigns
