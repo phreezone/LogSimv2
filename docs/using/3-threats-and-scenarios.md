@@ -14,6 +14,8 @@ The module does not need to be running.
 
 ![Fire Individual Threat with Okta SSO and a threat picked](../images/dashboard-fire-threat.png)
 
+[Detections](../detections.md) lists every threat you can fire and the XSIAM detection it targets.
+
 ## Run an attack scenario
 
 A scenario is an attack in several steps across several products. Every step uses the same

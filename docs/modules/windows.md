@@ -114,34 +114,9 @@ The relayed ticket is modelled as the target's *machine-local* Administrator
 attribute-change analytics above, and `multiple_service_tickets` now lists
 "A user requested multiple service tickets" alongside its weak-encryption primary.
 
-### What each detection needs
+### Detection requirements
 
-Several analytics only fire on a specific shape. The generators already send it; this is
-what to keep if you change them.
-
-| Generator | What the analytic needs |
-|---|---|
-| `shadow_credentials` | The 5136 `msDS-KeyCredentialLink` value must be 828 hex characters long for the Medium alert. Any other length raises the Low "Key credential attribute addition". |
-| `suspicious_sam_change` | The 4781 rename record, not the 4742 alone. |
-| `dnshostname_spoofing` | A 4742 that changes only `dNSHostName`, to the FQDN of a domain controller XSIAM already knows. |
-| `priv_cert_request` | The **requester** is the privileged account. The template is read from `CertificateTemplate:<name>` in the 4886/4887 `Attributes` string. |
-| `default_account_masquerade` | A **local** 4720 on a member server (machine-local SID). A creator with no recent account creations raises Medium; a busy one raises Low. |
-| `suspicious_account_lockout` | The locked users must be accounts XSIAM treats as commonly targeted, such as privileged accounts. Set them in `windows_events_config.targeted_lockout_accounts`. Lockouts must land within a few seconds of each other. |
-| `password_never_expires` | The target must be in a sensitive built-in group in XSIAM's identity inventory. |
-
-**Known not to fire from Windows Event Collector data:**
-
-- The generic "Member added to a Windows local security group" analytics.
-- New machine delegation, the AdminSDHolder ACL change, and the System Management
-  container read.
-- AD CS detectors other than the privileged certificate request. AD CS events only reach
-  XSIAM at all when the CA has `CA\AuditFilter` set (`certutil -setreg CA\AuditFilter 127`,
-  then restart `CertSvc`).
-- `pkinit_auth`, `spn_cleared` and `kerberos_relay`.
-
-Some of these analytics read agent-collected events only. XSIAM tags every Windows Event
-Collector record `EVENT_LOG_DOMAIN_CONTROLLER`, even when it names a workstation, so an
-analytic that needs `EVENT_LOG_AGENT_EVENT_LOG` never sees it.
+What some of these analytics need to fire is in [Detections](../detections.md#windows).
 
 The renderer writes real CRLF line endings into the event message, because analytics such
 as "Possible Kerberos relay attack" parse `action_evtlog_message` with patterns anchored on CRLF.
