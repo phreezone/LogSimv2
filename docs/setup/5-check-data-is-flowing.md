@@ -13,7 +13,7 @@ shows a result. Fix anything red before going on; the message says what is wrong
 2. Pick one module you connected, for example **Cisco ASA**, and click **Start**.
 3. Its log count should start climbing within a few seconds.
 
-![Cisco ASA running, with its log count]((../images/dashboard-module-running.png)
+![Cisco ASA running, with its log count](../images/dashboard-module-running.png)
 
 ## 3. Find the logs in XSIAM
 
