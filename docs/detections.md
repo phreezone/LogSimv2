@@ -14,7 +14,7 @@ Apache httpd have no published XSIAM analytics; their threats are aimed at corre
 rules and threat intel.
 
 Which firewall analytics each vendor's logs can reach, and why the rest cannot, is in
-[Firewall analytics](firewall-analytics.md).
+[Firewall and VPN](#firewall-and-vpn).
 
 | Product | On-demand threats | Details |
 |---|---|---|
@@ -619,6 +619,70 @@ RDP lateral movement sends **3 to 8 blocked attempts, then 1 successful connecti
 
 - **Cisco Firepower:** Block events, then Allow under the `Allow_Internal_Admin` rule.
 - **Zscaler:** Blocked events, then Allowed under the `Allow_Internal_Admin` rule.
+
+### Firewall and VPN
+
+This covers Cisco ASA, Cisco Firepower, FortiGate, Check Point and Zscaler against XSIAM's
+**Third-Party Firewalls** and **Third-Party VPNs** analytics. These detectors need 14 days
+to activate and 30 days of training. Device administration events are covered in
+[Firewall management plane](firewall-management-plane.md); no shipped analytic uses them.
+
+#### What each dataset carries
+
+A detector can only fire on fields that reach the data model. This decides what each
+vendor's logs can trigger:
+
+| Dataset | Internal source | Dest port | App ID | Bytes | Domain / URL | User | Outcome |
+|---|---|---|---|---|---|---|---|
+| `cisco_asa_raw` | yes | yes | no | VPN only | no | VPN only | no |
+| `cisco_firepower_raw` | yes | yes | yes | yes | no | yes | yes |
+| `fortinet_fortigate_raw` | yes | yes | yes | yes | yes | yes | yes |
+| `check_point_vpn_1_firewall_1_raw` | yes | yes | yes | yes | yes | yes | no |
+| `zscaler_nssfwlog_raw` | yes | yes | yes | yes | no | yes | no |
+| `zscaler_nssweblog_raw` | egress IP only | yes | no | yes | yes | yes | no |
+
+The application ID comes from FortiGate `app`, Firepower `app`, Check Point `app` and
+Zscaler firewall `cs3`. ASA has none.
+
+Zscaler web logs put the egress address in the source IP; the internal client is only in
+`xdm.source.host.ipv4_addresses`. This limits Zscaler's domain-based detections.
+
+#### How the generators shape events
+
+- **VPN usernames are bare** (no `EXAMPLECORP\` prefix), so Identity Analytics
+  sees each VPN user separately.
+- **VPN countries are real.** Every VPN event carries its IP's true country, so users
+  keep a small, stable country baseline.
+- **Rare destinations come from a separate pool** that normal traffic never uses, so
+  they stay rare.
+- **Recurring connections use fixed host and destination pairs** that survive restarts,
+  so they recur across days.
+- **Impossible travel uses successful connections** from the user's home IP and then
+  from another continent.
+
+#### Firewall threats that target no analytic
+
+These run in long-running sessions as realistic background, and are not offered on demand.
+
+| Threats | Why no analytic fires |
+|---|---|
+| `ips`, `malware`, `antivirus`, `url_filtering`, `url_block`, `webfilter_block`, `security_intel`, `smartdefense`, `waf_attack`, `dos_anomaly`, `dlp_block`, `dlp_threat`, `sandbox_threat`, `cloud_app_threat`, `fw_threat`, `app_control`, `app_control_block`, `network_anomaly`, `identity` | Vendor signature or policy events; no analytic consumes them |
+| `brute_force`, `auth_brute_force` | No analytic for non-VPN sign-in brute force |
+| `large_download`, `dns_tunneling`, `ldap_recon` | No matching firewall analytic |
+| `ddns_connection` on Firepower and Check Point | No domain reaches the data model |
+| Zscaler `vpn_*` | Zscaler firewall logs carry no VPN sign-in outcome |
+| ASA `large_single_upload_session`, `cumulative_upload_session`, `smtp_large_exfil` | ASA bytes never reach the data model |
+| ASA `failed_connections_burst` | ASA's parser drops the teardown reason |
+| ASA `rare_port_connection` | No firewall analytic keys on IP and port alone |
+| ASA `vpn_data_exfil` | No VPN volume analytic exists |
+
+Where a block can't fire, a matching allowed event does: `torrent_client` stands in for
+`app_control`, and `rare_domain_communication` for FortiGate `webfilter_block` and Zscaler
+`web_threat`.
+
+Two firewall detections can't be reached from these five products: **Recurring access to
+rare domain** needs Palo Alto NGFW logs, and **Rare process created an SSH session** needs
+endpoint agent data.
 
 ### Windows
 

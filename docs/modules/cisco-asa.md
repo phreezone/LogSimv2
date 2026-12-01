@@ -158,7 +158,7 @@ Threat events are dispatched from `generate_log` by weighted random choice. The 
 
 ### Non-Analytic events (no built-in XSIAM detection)
 
-> **Rebuild:** every event formerly in this section was re-examined against the Cortex Analytics Alert Reference. Several were rebuilt toward real detectors, new correctly shaped successors were added, and the ones still Non-Analytic now carry the reason. **Rebuilt: web_c2_beacon, cryptomining, external_fanout, vpn_concurrent_sessions, smtp_spray.** The per-event verdicts and the cross-module root causes (bare VPN usernames, truthful country labels, rare/recurring destination pools, success-based impossible travel) are in [../firewall-analytics.md](../firewall-analytics.md). Where this page disagrees, that document is current.
+Why these threats target no analytic is in [Detections](../detections.md#firewall-and-vpn).
 
 These are genuine, XSIAM-parseable connection/session patterns (they emit only supported message IDs) but have **no native XSIAM 3rd-party-firewall analytic**, so they run only in long-running sessions and are not offered for on-demand firing (via `_NON_ANALYTIC_EVENTS`); they are intended for XQL hunting / custom correlation rules rather than out-of-the-box detections.
 

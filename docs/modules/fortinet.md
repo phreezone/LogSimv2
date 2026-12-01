@@ -96,7 +96,7 @@ Threat events are dispatched from `_generate_threat_log` which reads `event_mix.
 
 ### Non-Analytic events (no built-in XSIAM detection)
 
-> **Rebuild:** every event formerly in this section was re-examined against the Cortex Analytics Alert Reference. Several were rebuilt toward real detectors, new correctly shaped successors were added, and the ones still Non-Analytic now carry the reason. **Rebuilt: vpn_brute_force, vpn_impossible_travel. New: vpn_password_spray, rare_domain_communication, torrent_client.** The per-event verdicts and the cross-module root causes (bare VPN usernames, truthful country labels, rare/recurring destination pools, success-based impossible travel) are in [../firewall-analytics.md](../firewall-analytics.md). Where this page disagrees, that document is current.
+Why these threats target no analytic is in [Detections](../detections.md#firewall-and-vpn).
 
 The module's `_DEFAULT_THREAT_EVENTS` catalog marks these `analytic: False` — realistic and parseable, but with **no native XSIAM 3rd-party-firewall analytic**, so they run only in long-running sessions and are not offered for on-demand firing. Use them for XQL hunting and custom correlation rules. Among the rows above, `ips`, `antivirus`, `webfilter_block`, `waf_attack`, `auth_brute_force`, `vpn_brute_force`, `vpn_impossible_travel`, and `app_control_block` are also `analytic: False`.
 

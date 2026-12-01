@@ -101,7 +101,7 @@ The **effective** weights are those in `config.json` → `firepower_config.event
 
 ### Non-Analytic events (no built-in XSIAM detection)
 
-> **Rebuild:** every event formerly in this section was re-examined against the Cortex Analytics Alert Reference. Several were rebuilt toward real detectors, new correctly shaped successors were added, and the ones still Non-Analytic now carry the reason. **Rebuilt: vpn_brute_force, vpn_impossible_travel, ssh_over_https, internal_smb. New: torrent_client.** The per-event verdicts and the cross-module root causes (bare VPN usernames, truthful country labels, rare/recurring destination pools, success-based impossible travel) are in [../firewall-analytics.md](../firewall-analytics.md). Where this page disagrees, that document is current.
+Why these threats target no analytic is in [Detections](../detections.md#firewall-and-vpn).
 
 The module's `_DEFAULT_THREAT_EVENTS` catalog marks these `analytic: False` — they are realistic and parseable but have **no native XSIAM 3rd-party-firewall analytic**, so they run only in long-running sessions and are not offered for on-demand firing. They are intended for XQL hunting and custom correlation rules. Among the rows already listed above, `ips`, `malware`, `url_filtering`, `security_intel`, `brute_force`, `ssh_over_https`, and `internal_smb` are also `analytic: False` (their detections come from other data sources — XDR Agent, Identity, etc.).
 

@@ -65,7 +65,6 @@ Every product can also be sent through Cribl when its own connection is not set 
 | Bad User use cases | [docs/bad-user-playbooks.md](docs/bad-user-playbooks.md) |
 | Training mode | [docs/training-mode.md](docs/training-mode.md) |
 | Detections, and the product that generates each | [docs/detections.md](docs/detections.md) |
-| Firewall analytics | [docs/firewall-analytics.md](docs/firewall-analytics.md) |
 | Firewall management plane | [docs/firewall-management-plane.md](docs/firewall-management-plane.md) |
 | Generated values (domains, files, cloud IDs, user-agents) | [docs/value-cardinality.md](docs/value-cardinality.md) |
 | Transports and the Cribl fallback | [docs/transports.md](docs/transports.md) |

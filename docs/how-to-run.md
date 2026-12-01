@@ -134,5 +134,5 @@ Every module in `modules/` with a `NAME` is auto-discovered and offered in Mode 
 | Azure Activity | Cribl receiver | [azure-activity.md](modules/azure-activity.md) |
 | Office 365 Exchange Online, SharePoint Online, DLP, General | Cribl receiver | [microsoft-365.md](modules/microsoft-365.md) |
 | Identity Threat Campaigns *(Threats & Scenarios → Run Attack Scenario)* | Cribl receiver + WEC | [microsoft-entra.md](modules/microsoft-entra.md#azuread_campaigns--cross-feed-identity-campaigns) |
-| Cisco ASA, Cisco Firepower, Check Point, Fortinet FortiGate | Syslog (TCP) | [firewall-analytics.md](firewall-analytics.md), [firewall-management-plane.md](firewall-management-plane.md) |
+| Cisco ASA, Cisco Firepower, Check Point, Fortinet FortiGate | Syslog (TCP) | [detections.md](detections.md#firewall-and-vpn), [firewall-management-plane.md](firewall-management-plane.md) |
 | Zscaler Web Gateway, Apache httpd, Infoblox NIOS | Syslog (TCP) | [zscaler.md](modules/zscaler.md), [httpd.md](modules/httpd.md), [infoblox.md](modules/infoblox.md) |
