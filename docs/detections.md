@@ -670,8 +670,9 @@ These run in long-running sessions as realistic background, and are not offered 
 | `brute_force`, `auth_brute_force` | No analytic for non-VPN sign-in brute force |
 | `large_download`, `dns_tunneling`, `ldap_recon` | No matching firewall analytic |
 | `ddns_connection` on Firepower and Check Point | No domain reaches the data model |
-| Zscaler `vpn_*` | Zscaler firewall logs carry no VPN sign-in outcome |
-| ASA `large_single_upload_session`, `cumulative_upload_session`, `smtp_large_exfil` | ASA bytes never reach the data model |
+| Zscaler `vpn_brute_force`, `vpn_impossible_travel` | Zscaler firewall logs carry no VPN sign-in outcome |
+| `external_port_scan` on FortiGate and Check Point, Zscaler `ftp_large_exfil` | No matching analytic for that vendor |
+| ASA `vpn_bruteforce` | Built on message 109006, which XSIAM does not parse |
 | ASA `failed_connections_burst` | ASA's parser drops the teardown reason |
 | ASA `rare_port_connection` | No firewall analytic keys on IP and port alone |
 | ASA `vpn_data_exfil` | No VPN volume analytic exists |

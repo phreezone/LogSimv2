@@ -120,10 +120,6 @@ benign records as a warmup so a baseline exists before any threat.
 These are the same six levels as every other module (`threat_generation_levels` in
 `config.json`); only the pacing differs.
 
-The Microsoft threats are not offered on the dashboard's **Fire Individual Threat** panel,
-because no module maps them to a named analytic (`ANALYTIC_ALERTS`). They run in
-long-running sessions and through the validation harness (below).
-
 ## `azuread_signin` — Graph sign-ins
 
 **Baseline**, weighted like a real tenant. Mostly silent non-interactive token refreshes
@@ -141,16 +137,8 @@ A home day or a phone sign-in stays in the user's metro and country, so it never
 like travel. Attacker egress comes from about 20M addresses across 13 hosting providers,
 each prefix sitting in a single country. Re-verify any block you change.
 
-**Threats (37):** brute force, password spray, account-lockout spray, impossible travel,
-high-risk sign-in, TOR sign-in, SaaS API from TOR (desktop and mobile), multi-resource SSO,
-multi-SSO through an anonymising proxy, AAD Connect sync from an unusual host, sign-in by
-a disabled / dormant / honey user, suspicious-country and new-country sign-in, abnormal
-user-agent / OS, machine-account SSO, SSO spray with IP rotation, pen-test tool activity,
-first SSO to a resource / from a new ASN, unusual resource access by an app, app access
-from an unknown tenant, service-principal and managed-identity token used remotely, device
-code flow, service-account SSO, PowerShell sign-in, new-device sign-in. Graph-activity only:
-directory enumeration through Graph, app and user throttling (HTTP 429), repeated denied
-requests (HTTP 403), response-size spike, privileged app role used.
+**Threats:** the 34 you can fire on demand, and the detection each one triggers, are in
+[Detections](../detections.md#identity). Not offered on demand, long-running sessions only: `brute_force`, `password_spray`, `impossible_travel`, `high_risk_signin`, `saas_api_from_tor`, `saas_api_from_tor_mobile`, `multi_resource_sso`, `multi_sso_anon_proxy`, `aad_connect_sync_unusual_host`, `disabled_user_signin`, `dormant_account_signin`, `honey_user_signin`, `suspicious_country_signin`, `sso_abnormal_user_agent`, `sso_abnormal_os`, `machine_account_sso`, `sso_spray_ip_rotation`, `pentest_tool_activity`, `first_sso_new_asn`, `unusual_resource_access_by_app`, `app_access_unknown_tenant`, `sp_token_remote_usage`, `mi_token_remote_usage`, `device_code_auth_flow`, `service_account_sso`, `powershell_signin`, `new_device_signin`, `new_country_signin`, `account_lockout_spray`, `graph_enumeration`, `graph_throttling_app`, `graph_throttling_user`, `graph_denied_burst`, `graph_large_responses`, `graph_privileged_app_call`.
 
 ## `azuread_audit` — Graph directory audit
 
@@ -163,49 +151,20 @@ maintenance, app consent, password resets, device registration. Admin actions ar
 to IT/admin role pools and follow business hours, so "unusual admin" and "unusual time"
 hold up.
 
-**Threats (39):** admin role assignment and multiple role removals, risky app consent,
-app credential added, app privilege escalation, application owner added/removed, app role
-assignment, application URI change, service principal created/removed, MFA fraud
-reported, security info disabled, authentication method added, temporary access pass
-registered, BitLocker key retrieval, Conditional Access policy removed or unusual CA
-operation, PIM elevation request / alert disabled / member removal / role settings
-change, device registration policy change, unusual guest invitation, unlock plus password
-reset, first PowerShell operation, on-prem sync collision, account created / deleted /
-short-lived, federation change failed / federated-domain backdoor, unverified domain
-added, security group created and deleted, and the cross-tenant set: trust abuse,
-outbound sync, default weakened, delegated admin partner abuse, multi-tenant org join.
+**Threats:** the 37 you can fire on demand, and the detection each one triggers, are in
+[Detections](../detections.md#identity). Not offered on demand, long-running sessions only: `mfa_fraud_reported`, `owner_removed_from_application`, `first_powershell_op`, `onprem_sync_collision`, `ca_operation_unusual`, `tap_registered`, `bitlocker_key_retrieval`, `owner_added_to_application`, `sp_app_role_assigned`, `application_uri_modification`, `pim_elevation_request`, `device_registration_policy_mod`, `account_unlock_password_reset`, `app_privilege_escalation`, `app_credential_added`, `security_info_disabled`, `cross_tenant_trust_abuse`, `cross_tenant_sync_outbound`, `delegated_admin_partner_abuse`, `multitenant_org_join`, `cross_tenant_default_weakened`, `user_account_created`, `user_account_deleted`, `short_lived_account`, `multiple_admin_role_removals`, `pim_member_removal`, `sp_created`, `sp_removed`, `auth_method_added`, `group_created_deleted`.
 
-Scenarios with a standalone analytic, as named in `ANALYTIC_ALERTS`:
-
-| Scenario | XSIAM alert | Severity |
-| --- | --- | --- |
-| `admin_role_add` | A cloud identity escalated its permissions to a high privilege role/policy | Low |
-| `consent_risky_app` | First seen Azure admin consent to an application | Low |
-| `unverified_domain_added` | Rare unverified domain addition to Azure AD | Low |
-| `federated_domain_backdoor` | A successful Azure domain federation settings modification | Medium |
-| `ca_policy_removed` | Conditional Access policy removed | Low |
-| `pim_alert_disabled` | Azure AD PIM alert disabled | Medium |
-| `pim_role_settings_change` | Azure AD PIM role settings change | Low |
-| `unusual_guest_invitation` | Rare successful guest invitation in the organization | Low |
-| `tor_signin` (sign-ins) | A successful SSO sign-in from TOR | High |
-| `first_sso_resource_org` (sign-ins) | Abnormal first access to a resource via SSO in the organization | Low |
-
-Every directory/sign-in record shape in this module was diffed field-by-field against real
-`*.onmicrosoft.com` tenant rows and matches. Scenarios whose records are
-field-correct but do not raise a standalone alert from a synthetic one-shot are labelled
-in the code with the reason: **Informational** severity (no standalone alert), **14-day activation
-+ 30-day training**, **Identity Analytics + Cloud Identity Engine + baseline** (brute force /
-spray / lockout / impossible travel, disabled / honey / service / machine / dormant accounts),
-a **real tenant DLP policy** (DlpRuleMatch), or a **cross-tenant activation baseline**. Login
-brute-force coverage comes from the Okta / Cisco-ASA correlation rules; the standalone
-spray/brute analytics are VPN/host-based rather than Azure AD SSO.
+Some detections need more than one record to fire: Identity Analytics, the Cloud Identity
+Engine and a baseline (brute force, spray, lockout, impossible travel, disabled, honey,
+service, machine and dormant accounts), a real tenant DLP policy, or a cross-tenant
+baseline. Sign-in brute force is covered by the Okta and Cisco ASA correlation rules.
 
 **App-lifecycle calibration.** The ten `ApplicationManagement` activities the
-Entra portal actually emits — `Add application`, `Add service principal`,
+Entra portal emits — `Add application`, `Add service principal`,
 `Update service principal`, `Update application`, `Update application – Certificates and
 secrets management `, `Create application – Certificates and secrets management `,
 `Add delegated permission grant`, `Consent to application`, `Add owner to application` and
-`Remove owner from application` — now reproduce the captured target set,
+`Remove owner from application` — reproduce the captured target set,
 `modifiedProperties` and `additionalDetails` per activity (`_app_lifecycle_record` in
 `azuread_audit.py`). Notable real shapes: application-targeted ops use `type:
 "Application"` (not `ServicePrincipal`); only SP-targeted ops carry
@@ -213,8 +172,8 @@ secrets management `, `Create application – Certificates and secrets managemen
 `AppOwnerOrganizationId`; owner add/remove carries **only** the User-Agent and two targets
 (owner `User` first with `Application.*` mods, then the `Application` object); the
 certificate activities use an **en dash** and a trailing space in the activity name, not a
-hyphen. `azure_audit_catalog.CLOUD_ALERTING_ACTIVITIES` was updated to suppress the en-dash
-variants on the event-hub copy.
+hyphen. `azure_audit_catalog.CLOUD_ALERTING_ACTIVITIES` suppresses the en-dash variants on
+the event-hub copy.
 
 ## `o365_azuread` — O365 Management Activity (Azure AD workload)
 
@@ -247,8 +206,8 @@ categories but not risk-state, so the modeling rule's `RiskyUsers` branch never 
 Emitting them would only produce discarded sends.
 
 Benign only: provisioning sync dominates, and risk detections stay low-level and
-dismissed/remediated — the baseline the risk analytics learn. Genuinely risky sign-ins are the
-needle the `azuread_signin` scenarios provide.
+dismissed/remediated — the baseline the risk analytics learn. Genuinely risky sign-ins come from the `azuread_signin` scenarios. The 5 Identity Protection
+detections you can fire are in [Detections](../detections.md#identity).
 
 ## Feed volumes
 

@@ -27,92 +27,12 @@ Generates native Windows Security-channel Event XML targeting XSIAM's Identity A
 
 ---
 
-## AD / Identity Threat Scenarios
+## Threats
 
-Named threat generators (via `scenario_event` = the key below, or fired individually). The 22 in the table below target published analytics.
+The 36 threats you can fire on demand, and the detection each one triggers, are in
+[Detections](../detections.md#identity).
 
-**Detections:**
-
-The names are XSIAM's alert wording, which can differ from a detector's description.
-
-| Generator (`scenario_event`) | XSIAM Detection | Source |
-|---|---|---|
-| `DCSYNC` | Possible DCSync by an unusual user | Analytics BIOC |
-| `DELEGATION_CHANGE` | User account delegation to KRBTGT | Analytics BIOC |
-| `DNSHOSTNAME_SPOOFING` | Suspicious dNSHostName attribute change to DC name | Analytics BIOC |
-| `SAMACCOUNTNAME_SPOOFING` | Service ticket request with a spoofed sAMAccountName | Analytics BIOC |
-| `PRIV_GROUP_ADDITION` | User added to a Windows privileged group | Analytics BIOC |
-| `ACCOUNT_LOCKOUT` | Multiple user accounts failed login due to account lockouts | XDR Analytics |
-| `DEFAULT_ACCOUNT_ENABLED` | A user enabled the Windows DefaultAccount | Analytics BIOC |
-| `DEFAULT_ACCOUNT_MASQUERADE` | A user created a new local account with the name of a default local account | Analytics BIOC |
-| `SUSPICIOUS_ACCOUNT_CREATION` | Suspicious hidden user created | Analytics BIOC |
-| `MASS_ACCOUNT_DELETION` | A user deleted multiple users for the first time | XDR Analytics |
-| `MULTIPLE_SERVICE_TICKETS` | Abnormal issuance of weakly encrypted service tickets to a user | XDR Analytics |
-| `SUSPICIOUS_ACCOUNT_LOCKOUT` | Excessive account lockouts on suspicious users | XDR Analytics |
-| `PRIV_GROUP_ADD_REMOVE` | Rare privileged group addition and removal | XDR Analytics |
-| `SMS_ADMINS_ADDITION` | User added to the SMS Admins local group | XDR Analytics |
-| `SMS_ADMINS_ADD_REMOVE` | User added to the SMS Admins group and removed | XDR Analytics |
-| `IRREGULAR_TGT_BURST` | A user sent an excessive number of TGT requests to irregular services | XDR Analytics |
-| `MACHINE_ACCOUNT_TO_DOMAIN_ADMINS` | Machine account was added to a domain admins group | Analytics BIOC |
-| `AS_REP_ROASTING` | An excessive number of TGT requests were sent for users that do not require Kerberos pre-authentication | XDR Analytics |
-| `DMSA_PRIVESC` | Possible Privilege Escalation using Delegated MSA account attempt | XDR Analytics |
-| `SENSITIVE_PASSWORD_RESET` | Sensitive account password reset attempt for the first time | Analytics BIOC |
-| `PASSWORD_NEVER_EXPIRES` | A sensitive account was modified to password never expires (base variation: A user account was modified to password never expires, Informational) | Analytics BIOC |
-| `PRIV_CERT_REQUEST` | Suspicious privileged certificate request via certificate template | Analytics BIOC |
-
-**Other generators.** These send correctly shaped events, but the target analytic does not
-raise an alert from Windows Event Collector data: `WIP_ADMINSDHOLDER_ACL_MODIFICATION`,
-`WIP_SCCM_CONTAINER_RECON`, `WIP_NEW_MACHINE_DELEGATION` and `WIP_IRREGULAR_SERVICE_TGS`.
-The last one only raises the weak-encryption alert that `MULTIPLE_SERVICE_TICKETS` already
-covers, so it runs as background traffic only.
-
-**On-demand firing** offers the threats in the module's `ANALYTIC_ALERTS` table: everything
-above plus `WIP_ADMINSDHOLDER_ACL_MODIFICATION`, `WIP_SCCM_CONTAINER_RECON` and
-`WIP_NEW_MACHINE_DELEGATION`. Not offered, background-only: `WIP_IRREGULAR_SERVICE_TGS`,
-`LSASS_HANDLE_ACCESS` (an XDR-agent detection, not a Windows Event Collector analytic) and
-`ACCOUNT_ACCESS_REMOVAL` (no matching published analytic).
-
-### AD identity generators
-
-Seven generators cover further AD identity attacks. The event shapes follow Microsoft's
-documented field layout, and the AD schema GUIDs come from Microsoft Learn.
-
-Attribute-change detectors emit **both** the 5136 old→new pair and the 4662
-write-property event (with the attribute's schema GUID), plus a state-carrying 4738/4742
-where one exists, so the signal reaches XSIAM whichever of the two events an analytic reads.
-
-| Generator (`scenario_event`) | Event sequence | Target analytic |
-|---|---|---|
-| `shadow_credentials` | 4624 ×2, 4672, 4688 (Whisker/Certipy), 5136 `msDS-KeyCredentialLink` added, 4662 write-property, 4768 PKINIT TGT, 4769, 4689 | Possible shadow credentials addition (Medium); Key credential attribute addition (Low) |
-| `pkinit_auth` | 4768 with `PreAuthType: 15` (Microsoft's documented smart-card value; 16/17 are the other PKINIT codes), `PreAuthEncryptionType: 0x12`, and certificate issuer/serial/thumbprint fields, 4624 ×2, 4672, 4769 | Suspicious PKINIT TGT authentication request |
-| `sid_history_injection` | 4624 ×2, 4672, 4688, 5136 `sIDHistory` added, 4662 write-property, 4738 carrying `SID History`, 4768, 4689 | Suspicious SID History Addition |
-| `adfs_dkm_access` | 4624 ×2, 4672, 4688, 4662 read of `CN=DKM,CN=ADFS,CN=Microsoft,CN=Program Data` (`thumbnailPhoto` GUID, `AccessMask 0x10`), 4689 | ADFS DKM Key Access |
-| `kerberos_relay` | 4768 for `<HOST>$` from the attacker IP, DC 4624, 4769, endpoint 4624 type 3 Kerberos from `127.0.0.1` as the **local** `Administrator` (`S-1-5-21-*-500`, non-zero `IpPort`, target never a DC), 4672, 4688, 4689 | Possible Kerberos relay attack |
-| `spn_cleared` | 4624 ×2, 4672, 4688, 5136 ×2 (SPNs cleared on a machine account), 4662, 4742, 4689 | SPNs cleared from a machine account for the first time |
-| `suspicious_sam_change` | 4624 ×2, 4672, 4688, 5136 ×2 (sAMAccountName → DC hostname), 4662, 4742, 4768, 4689 | Suspicious sAMAccountName change to DC hostname; related "TGT request with a spoofed sAMAccountName" |
-
-Verified AD schema GUIDs used by the 4662 events: key credential
-`5b47d60f-6090-40b2-9f37-2a4de88f3063`, sIDHistory
-`17eb4278-d167-11d0-b002-0000f80367c1`, servicePrincipalName
-`f3a64788-5306-11d1-a9c5-0000f80367c1`, sAMAccountName
-`3e0abfd0-126a-11d0-a060-00aa006c33ed`, thumbnailPhoto
-`8d3bca50-1d7e-11d0-a081-00aa006c33ed`.
-
-Two shapes were inferred rather than documented. The ADFS DKM 4662
-(`thumbnailPhoto` GUID with `AccessMask 0x10`) is inferred.
-`kerberos_relay` is no longer inferred: the endpoint 4624 now follows the published
-KrbRelayUp signature — EventID 4624, `LogonType 3`,
-`AuthenticationPackageName Kerberos`, `IpAddress 127.0.0.1`, `TargetUserSid`
-`S-1-5-21-*-500`, non-zero `IpPort`, and no domain-controller target — which is the
-detection block of Sigma rule `749c9f5e-b353-4b90-a9c1-05243357ca4b`
-("Potential Privilege Escalation via Local Kerberos Relay over LDAP") and Splunk
-`8309c3a8-4d34-48ae-ad66-631658214653` ("Windows Kerberos Local Successful Logon").
-The relayed ticket is modelled as the target's *machine-local* Administrator
-(`S-1-5-21-<machine>-500`, `TargetDomainName` = the computer name), not the domain SID.
-
-`samaccountname_spoofing` and `dnshostname_spoofing` also gained secondary claims for the
-attribute-change analytics above, and `multiple_service_tickets` now lists
-"A user requested multiple service tickets" alongside its weak-encryption primary.
+These run only in long-running sessions and are not offered on demand: `rogue_forest_trust`, `existing_trust_sid_filter_downgrade`, `dcshadow`, `golden_ticket`, `malicious_gpo`, `wip_irregular_service_tgs`, `lsass_handle_access`, `account_access_removal`, `psexec_lateral`, `remote_scheduled_task`, `share_enumeration`, `malicious_service_install`.
 
 ### Detection requirements
 
@@ -151,7 +71,7 @@ The `scenario_event` parameter in `generate_log(config, scenario_event=…, cont
 | `SERVICE_INSTALL` | 4697 service installed (persistence) |
 | `PROCESS_TREE` | 4688 execution tree (initial access) |
 | `CLEAR_LOGS` | 1102 log cleared (anti-forensics) |
-| *any threat key* | e.g. `DCSYNC`, `MULTIPLE_SERVICE_TICKETS`, `DELEGATION_CHANGE` — see AD/Identity table above |
+| *any threat key* | e.g. `DCSYNC`, `MULTIPLE_SERVICE_TICKETS`, `DELEGATION_CHANGE` |
 
 Multi-event generators (process trees, some threats) return a Python **list** of JSON records; `process_and_send()` renders each to XML and delivers it over WEC. Standalone runs that emit fewer than a full WEC batch should call `_flush_wec_batch(config)` on completion (the dashboard scenario wrapper does this automatically).
 

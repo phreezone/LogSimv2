@@ -159,24 +159,16 @@ Services category before widening the event set. Event
 Hub wrappers also differ from Log Analytics table rows, so wire types must be reviewed before
 interpreting XSIAM's normalized types.
 
-## Threat scenarios and Cortex detector coverage
+## Threats
 
-`modules/azure_activity.py` now exposes 143 forced scenarios covering Azure Activity ARM operations, AKS kube-audit, Storage Blob, Key Vault, and Azure AI resource logs. Related detectors that require Entra `AuditLogs`, `SignInLogs`, Microsoft Graph activity, or Microsoft 365 SharePoint/OneDrive Graph activity use their owning generators in `azuread_audit.py`, `azuread_signin.py`, and `o365_sharepoint.py`. Across those modules, All 186 Cortex Azure Audit Log index entries now have a same-title scenario mapping, including the AD FS Hybrid Health server-registration operation.
+The 143 threats you can fire on demand cover Azure Activity ARM operations, AKS kube-audit,
+Storage Blob, Key Vault and Azure AI resource logs. Each one, and the detection it triggers,
+is in [Detections](../detections.md#cloud). Two run only in long-running sessions:
+`wip_storage_shared_key_access` and `wip_storage_sas_access`.
 
-The row-by-row inventory is in [azure-audit-detector-inventory.md](azure-audit-detector-inventory.md). It records each detector's source requirements, activation and training windows, test window, severity, event family, inferred prerequisites, scenario key, and synopsis. Detector pages expose descriptions and prerequisites, not the full analytic query; same-title mappings therefore do not establish exact query compatibility. Profiling alerts also need the stated activation/training history, and multi-event alerts need all events within the detector's window.
+## Record fidelity
 
-Coverage spans:
-
-- Azure Activity Log categories and ARM operations, including network/security changes, RBAC, compute, storage configuration, logging/diagnostics, automation, Event Hubs, SQL, Key Vault configuration, Azure AI safeguards, packet capture, and backup-policy changes.
-- AKS kube-audit objects and API behaviors, including RBAC, secrets, workloads, privileged pod settings, enumeration, denied requests, external service accounts, and cluster lifecycle.
-- Storage Blob access, copy, enumeration, bulk downloads, protection settings, and dataset-object changes; Key Vault AuditEvent operations; Azure AI model/file requests.
-- Entra directory and sign-in events plus Microsoft Graph request records, including identities, app permissions, unusual sign-ins, Graph enumeration, throttling, denied requests, mailbox enumeration and inbox-rule creation. M365 Graph storage events are covered by the SharePoint/OneDrive module.
-
-The only index entry without a scenario mapping is **“A New Server was Added to an Azure Active Directory Hybrid Health ADFS Environment.”** It describes Azure AD Hybrid Health/AD FS server telemetry; the current Azure Activity and Entra audit generators do not have a documented event shape for that source. The inventory marks this row as blocked rather than substituting an unrelated ARM or directory event. Other source-specific detectors such as Exchange mailbox telemetry are mapped only where the existing Graph request logs can express the operation; detector query or profile behavior may still require additional sources.
-
-## Validation
-
-The benign Activity Log category mix now includes all eight documented categories: Administrative, Security, ServiceHealth, ResourceHealth, Alert, Autoscale, Recommendation, and Policy. The Security builder follows Microsoft’s Defender for Cloud Activity Log example fields (Security category, Activate Alert operation, active status, severity, compromised entity, and remediation steps); it is a schema fixture, not a claim that Defender generated the alert.
+The benign Activity Log category mix includes all eight documented categories: Administrative, Security, ServiceHealth, ResourceHealth, Alert, Autoscale, Recommendation, and Policy. The Security builder follows Microsoft’s Defender for Cloud Activity Log example fields (Security category, Activate Alert operation, active status, severity, compromised entity, and remediation steps); it is a schema fixture, not a claim that Defender generated the alert.
 
 ### AKS kube-audit fidelity
 

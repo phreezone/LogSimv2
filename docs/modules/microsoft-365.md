@@ -27,17 +27,8 @@ Record shapes follow the Management Activity schema and real tenant rows:
 **Baseline:** routine mailbox activity (MailItemsAccessed dominates, then Send, Move,
 benign inbox rules and logins), plus light admin.
 
-**Threats (28):**
-- **BEC mail rules:** inbox forwarding rule (plain, delegate and suspicious variants),
-  email-hiding and catch-all hiding rules, email-hiding transport rule.
-- **Forwarding and access:** mailbox SMTP forwarding (and delegate), transport forwarding
-  rule (and delegate), mailbox delegation, SendAs grant, folder-permission change.
-- **Access patterns:** mail accessed from multiple IPs in one subnet, scripted
-  sent→deleted moves, one IP touching many mailboxes, mailbox enumeration, sensitive mail
-  sent externally.
-- **Defence evasion:** anti-phish policy disabled, mailbox audit bypass or audit log
-  disabled, CAS mailbox change, compliance search created, DKIM disabled, malware filter
-  removed, Safe Attachments / Safe Links disabled, DLP policy disabled.
+**Threats:** the 31 you can fire on demand, and the detection each one triggers, are in
+[Detections](../detections.md#email-and-collaboration). Not offered on demand, long-running sessions only: `send_as_permission`, `cas_mailbox_changed`, `audit_bypass`.
 
 ## `o365_sharepoint` — SharePoint Online and OneDrive
 
@@ -50,18 +41,8 @@ hot and cold tiers, so files are stable entities while unique paths stay unbound
 **Baseline:** routine document activity (access, modify, preview, upload, download, page
 views, folder operations), weighted to business hours.
 
-**Threats (19):**
-- **Exfiltration:** mass download, full-sync download.
-- **Sharing:** anonymous link created, and used externally; external sharing, including
-  to an unusual domain.
-- **Malware:** malware detected, suspicious malware file name.
-- **Privilege:** site collection admin added.
-- **Destructive:** mass deletion, mass editing, mass upload (ransomware-style).
-- **Recon:** sensitive (AIP-labelled) file access, SharePoint enumeration, OneDrive
-  enumeration.
-- **Graph activity only** (Microsoft Graph request logs, no SharePoint audit record):
-  OneDrive folder created through Graph, OneNote enumeration, Teams enumeration, an app
-  reading site drives for the first time.
+**Threats:** the 11 you can fire on demand, and the detection each one triggers, are in
+[Detections](../detections.md#email-and-collaboration). Not offered on demand, long-running sessions only: `mass_download`, `full_sync_download`, `anonymous_link`, `external_sharing`, `malware_detected`, `malware_suspicious_filename`, `site_collection_admin_added`, `anon_link_used_external`, `external_sharing_unusual_domain`, `mass_file_deletion`, `mass_file_editing`, `mass_file_upload`, `aip_sensitive_file_access`, `sharepoint_enumeration`, `onedrive_enumeration`, `onedrive_folder_creation`, `onenote_enumeration`, `teams_enumeration`, `unusual_m365_storage_access`.
 
 Downloads, uploads and the enumeration scenarios also emit the Graph request behind each
 audit record (`MicrosoftGraphActivityLogs`, routed to `msft_azure_raw`). Inbox-rule and

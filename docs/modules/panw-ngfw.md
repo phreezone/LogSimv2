@@ -617,125 +617,18 @@ alert it targets, `Name(ID)`). The MCP `fire_event` tool and the CLI specific-th
 | Background | none: in a long-running session the module generates nothing (the same signatures already ride the grouped events of the NGFW module) |
 | Config | none of its own: it shares `panw_ngfw_config` (syslog host and port, `zones`, DMZ servers) |
 
-## Threat scenarios
+## Threats
 
-Dispatched from `_generate_threat_log` (weighted) or forced by name via `scenario_event`.
-Traffic-shaped scenarios are offered on demand when CEF traffic can represent the documented
-detector evidence. This includes informational variants for controlled validation; they may
-not appear in the alerts table. Protocol-decoded, endpoint-process, or account-state patterns
-that CEF cannot represent remain hunt/correlation-only.
+The 94 threats you can fire on demand, and the detection each one triggers, are in
+[Detections](../detections.md#network-and-firewall). These run only in long-running sessions,
+as realistic background with no analytic behind them: `rare_appid`,
+`threat_default_credentials_http`, `kerberos_preauth_pattern`, `ntlm_relay_pattern`,
+`dns_tunnel_pattern`, `ldap_recon`, `large_download`, `dos_anomaly`, `external_port_scan`,
+`file_data_web`, `file_data_internal`, `file_data_ocsp`.
 
-Targets name the alert the tenant actually raises. Informational alerts never reach the
-alerts table, so where a detector's base name is Informational and the shape produces a Low
-variation, the variation is the target (Port Scan fires as *Suspicious port scan*).
-
-### Rare-event budgeting
-
-The classic fixed weights made event rarity independent of runtime: at the Realistic gate
-(one threat event per 2 h) a 30-day month has ~360 threat slots, so `port_scan` fired ~18×
-and `rare_rdp`-class events ~9× — nothing was rare in the "at most once per month" sense a
-UEBA rollout needs, no matter how broad the address pools are. Budgeting
-re-allocates the same pie: every analytic event **not** in `_HIGH_VOLUME_EVENTS`
-(`port_scan`, `port_sweep`, `failed_connections`, large-upload https/smtp/ftp, `spam_bot`,
-`crypto_miner`, `torrent`) is capped so its **expected count ≤ 1 per
-`panw_ngfw_config.rarity_horizon_days` (default 30)** at the Realistic gate cadence, and the
-freed probability mass (≈16% of threat slots) flows to the high-volume vectors in proportion
-to their classic weights — a month is still 360 threat events, dealt as ~1 each to every
-analytic scenario plus a dozen-odd port scans/failed-connection volleys.
-
-- The six `_DAILY_EVENTS` (`recurring_rare_*`, `ddns_access`) are exempt: their cadence is
-  the once-per-UTC-day claim (`_due_daily`), which is the beacon-recurrence signal their
-  detectors key on; they are no longer in the weighted draw at all.
-- The cap is a probability (1/anchor-slots), so shorter intervals scale every event's
-  expected count proportionally (Extreme ≈ 12×/month, High ≈ 4×) — predictable, not magic.
-- `Insane` (80% of every call a threat, ~20.7M threat slots/30 days) **cannot** be budgeted
-  mathematically and always keeps the classic weights: it is a stress-test mode, not a
-  realism level.
-- `rarity_horizon_days: 0` restores the classic fixed-weight draw.
-
-| Event | XSIAM analytic | Shape |
-|---|---|---|
-| `port_scan` | Suspicious port scan | one host → 20–24 distinct privileged ports on one server |
-| `failed_connections` | Failed Connections | ~120 zero-byte denies to ~40 inactive hosts |
-| `large_upload_generic` | Large Upload (Generic) | one large upload on an uncommon port |
-| `large_upload_https` | Large Upload (HTTPS) | one 300–700 MB session to the shared exfil pool (`session_utils.exfil_destination`) + URL log |
-| `large_upload_https_nonstd` | Large Upload (HTTPS) | same on 8443/4443/9443/10443/2083 |
-| `large_upload_smtp` | Large Upload (SMTP) | 300–700 MB over 587 to a rare server |
-| `large_upload_ftp` | Large Upload (FTP) | 300–700 MB over 21 to a rare server |
-| `spam_bot` | Spam Bot Traffic | one host → 400–800 SMTP sessions to 150–300 servers over ~2 h on 25/587/465; half are MX hosts of distinct recipient domains, half unresolved IPs (the detector counts domains + unresolved IPs, not volume) |
-| `new_admin_behavior` | New Administrative Behavior | 8–11 novel (fresh internal host, remote-admin port) pairs over 30–75 min; ports 22/23/69/161/512–514/623/992, filled with 22/69 |
-| `unusual_ssh` | Unusual, long SSH activity with tunnel characteristics | 2–4 sessions of 30 min–4 h, 5–80 MB each way, to one stable rare host |
-| `unusual_ssh_external` | Unusual SSH activity with tunnel characteristics to external destination | the tunnel shape at 50–200 MB each way |
-| `uncommon_ssh` | Uncommon SSH session was established | an SSH-habit user (`_SSH_HABIT_USERS`) reaches a rare internal host |
-| `uncommon_ssh_rare_internal` | Uncommon SSH session was established to a rare internal IP | SSH-habit user → never-seen internal host |
-| `uncommon_ssh_nonstd_port` | An Uncommon SSH session was established using a nonstandard SSH port | SSH-habit user → internal host on 2222/2022/… |
-| `recurring_rare_domain` | Abnormal Recurring Communications to a Rare Domain With a Less Common Port | one fixed host → its persistent rare domain on a less-common port, with URL logs; daily |
-| `recurring_rare_ip` | Recurring access to rare IP | one fixed host → its persistent rare IP; daily |
-| `ddns_access` | Recurring rare domain access to dynamic DNS domain | one fixed host → its persistent dyn-DNS name, with URL logs; daily |
-| `port_sweep` | Port Sweep to multiple subnets | one privileged port across many hosts in ≥3 subnets |
-| `rare_rdp` | Rare RDP session to a remote host | RDP to a rarely-seen host |
-| `abnormal_rdp_rare_host` | Abnormal RDP … from a rarely seen host | RDP from a stable rare source host |
-| `rare_smb` | Rare SMB session to a remote host | SMB to a rarely-seen host |
-| `smb_from_dc` | Suspicious SMB connection from domain controller | DC → workstation SMB |
-| `rare_smtp` | Rare SMTP/S Session | SMTP to a rare external server |
-| `torrent` | A Torrent client was detected on a host | BitTorrent to many peers |
-| `rare_appid` | Rare AppID usage to a rare destination | rare App-ID to a rare dest |
-| `new_ftp_server` | New FTP Server | first-seen internal FTP server |
-| `rare_domain_comm` | Abnormal Communication to a Rare Domain | one session to a newly-registered domain, with URL log |
-| `rare_domain_less_common_port` | Abnormal Communication to a Rare Domain With a Less Common Port | rare domain over SSL on an uncommon port, with URL log |
-| `rare_domain_suspicious_as` | Abnormal Communication to a Rare Domain to a Suspicious Autonomous System (AS) | single rare-domain session on 443; XSIAM supplies AS reputation |
-| `recurring_rare_domain_abnormal_suffix` | Abnormal Recurring Communications to a Rare Domain With an Abnormal Domain Suffix | daily beacons to a stable rare domain with an uncommon suffix |
-| `dcsync_non_dc` | Possible DCSync from a non domain controller | DRSUAPI RPC (135 + dynamic) from a non-DC → DC |
-| `rdp_unmanaged` | RDP from an unmanaged endpoint … | RDP from an unmanaged source in a managed subnet |
-| `rdp_unmanaged_dense_subnet` | RDP from an unmanaged endpoint in a typically managed subnet with a significantly higher number of managed endpoints in the subnet | seeds 15–25 workstation-category peers in the same subnet before an unmanaged RDP source; XSIAM must classify peers as managed |
-| `dormant_host_conn` | Abnormal connections to a dormant host … | new endpoint → long-inactive host |
-| `crypto_miner` | A Possible crypto miner was detected on a host | mining-pool traffic on stratum ports |
-| `ipfs` | Possible use of IPFS was detected | IPFS node traffic |
-| `p2p_upload` / `p2p_download` | Upload / Download pattern that resembles P2P | asymmetric P2P transfers |
-| `ssh_proxy` | Unusual SSH activity that resembles SSH proxy | relay: inbound SSH, then an overlapping outbound SSH, mirrored volumes, 1–20 MB each way |
-| `ssh_proxy_high_volume` | High Volume Unusual SSH activity that resembles SSH proxy | the same relay on an SSH-habit host, rare client and target, 200–600 MB each way over 2–6 h (also expected to trip Large Upload (Generic)) |
-| `ssh_proxy_suspicious` | Suspicious SSH activity that resembles SSH proxy | relay with both ends rare external, inbound on a non-standard port (exploratory) |
-| `ssh_proxy_detected` | Unusual SSH activity that resembles SSH proxy detected | plain-volume relay from a non-habit host (exploratory) |
-| `rare_ssh_external` | An Uncommon SSH session was established to a rare IP address | SSH-habit user → rare external IP on 22 (re-targeted from the process-based detector) |
-| `port_scan_aggressive` | Highly suspicious port scan | every privileged port + 60–100 high ports on one server in ~3 min |
-| `ipfs_peering` | Possible IPFS traffic was detected | 25–45 swarm dials on 4001 tcp+udp, ~half never complete |
-| `rare_domain_attack_port` | Abnormal Communication to a Rare Domain With a Port Commonly Used by Attack Platforms | rare domain on 4444/50050/31337/1337/6666/9999 + URL log |
-| `recurring_rare_domain_attack_port` | Abnormal Recurring Communications … Attack Platforms | a second daily beacon pair, on an attack-framework port |
-| `recurring_rare_domain_suspicious_as` | Abnormal Recurring Communications to a Rare Domain to a Suspicious Autonomous System (AS) | daily beacon on 443 to a rare-pool (bulletproof-hosting-style) IP |
-| `dormant_host_known_source` | Abnormal connections to a dormant host | established workstation → long-inactive host |
-| `large_upload_generic_small` | Large Upload (Generic) Lower than 100 MB | 60–95 MB on an uncommon port |
-| `large_upload_generic_popular_target` | Large Upload (Generic) to a Frequently Used Upload Target | 300–700 MB SSH push to configured, commonly used GitHub destination |
-| `new_ssh_admin_behavior` | New SSH Administrative Behavior | 8–11 novel SSH-only admin pairs |
-| `new_ftp_server_external` | New FTP Server from an external source | internet clients pulling files from a newly serving internal :21 |
-| `new_ftp_server_port_scan` | New FTP Server Accessed Via a Port Scan | privileged-port scan followed by successful FTP to the same newly observed server |
-| `dcsync_internet_facing` | Possible DCSync from an internet-facing server | DMZ web server → DC DRSUAPI |
-| `dcsync_large` | Large DCSync from a non domain controller | non-DC pulls 150–600 MB from a DC |
-| `dcsync_non_dc_appid` | DCSync from a non domain controller | replication App-ID-identified as `ms-dc-replication` |
-| `dcsync_large_appid` | Large DCSync from a non domain controller by AppID | 150–600 MB pull, App-ID `ms-dc-replication` |
-| `rare_appid_internet_facing` | Rare AppID usage … from an internet-facing server | DMZ web server, rare App-ID, rare destination |
-| `uncommon_ssh_internal` | Uncommon SSH session was established to an internal IP | SSH-habit user connects to an internal server over port 22 |
-| `spam_bot_failed` | Failed Spam Bot Traffic | 400–800 SMTP sessions to 150–300 servers, with named MX domains plus unresolved IPs and ~80% reset/unanswered |
-| `ssh_suspicious_nonstd` | A suspicious SSH session was established | SSH to a rare external IP on 2222/2022/22222/8022/10022 |
-| `ssh_high_volume` | Uncommon SSH … higher than usual volume | SSH-habit user → usual jump host, 300–900 MB |
-| `host_attack_chain` | Multiple network-related alerts produced by different detectors on the same host | one host: port scan → failed connections → generic upload within the hour |
-| `kerberos_preauth_pattern` | *(non-analytic)* | Kerberos (88) burst to a DC |
-| `ntlm_relay_pattern` | *(non-analytic)* | SMB auth fan-out (relay shape) |
-| `dns_tunnel_pattern` | *(non-analytic)* | high-volume DNS to one resolver |
-| `ldap_recon` | *(non-analytic)* | LDAP (389/636) enumeration against a DC |
-| `tor_connection` | Recurring access to rare IP | DNS lookup, then a long Tor session (443/9001/9030) to an exit address |
-| `server_outbound_http` | Recurring access to rare IP | internal server (DMZ) making plain HTTP to one rare external host, with a URL log |
-| `dns_c2_beacon` | Abnormal Recurring Communications to a Rare Domain | one fixed host querying a rare external DNS server on a steady cadence (8–15 queries) |
-| `smb_new_host_lateral` | Rare SMB session to a remote host | one workstation → 5–10 internal hosts on 445 |
-| `smb_rare_file_transfer` | Rare SMB session to a remote host | one 100 MB–1 GB SMB session to a rarely-contacted workstation |
-| `smb_share_enumeration` | Rare SMB session to a remote host | tiny 445 sessions to 15–40 distinct internal hosts |
-| `rare_external_rdp` | Rare RDP session to a remote host | workstation → rare Internet host on 3389 |
-| `large_download` | *(non-analytic)* | 500–4000 MB inbound HTTPS (received ≫ sent) + URL log |
-| `dos_anomaly` | *(non-analytic)* | 80–150 tiny sessions from distinct external sources to one published server |
-| `external_port_scan` | *(non-analytic)* | Internet host probing 20–24 privileged ports on a published server, mostly denied |
-| `snmp_unexpected_source` | *(non-analytic)* | a workstation walking every network device on UDP/161 (traffic only; the SNMP config logs are a different PAN log type) |
-| `file_data_web` / `file_data_internal` / `file_data_ocsp` | *(non-analytic)* | File Data (`firewall.filedata`) logs: file-type identification alongside traffic and URL logs |
-
-All sequences end at or before the current time.
+Rare detectors are budgeted so each one fires at most once per `rarity_horizon_days` (30 by
+default) at the Realistic level. High-volume detectors (`port_scan`, `port_sweep`, `failed_connections`, large uploads,
+`spam_bot`, `crypto_miner`, `torrent`) are not capped.
 
 ### Daily events and internet-facing servers
 
@@ -757,9 +650,9 @@ httpd module's servers (`apache_config.server_ips`, `www.examplecorp.com`) on 44
 
 **Informational variants.** Traffic-shaped informational scenarios are selectable for explicit generation so their ingestion and analytic behavior can be checked. Informational severity means they may not produce an alerts-table row; verify their raw events or analytics output separately. Variants requiring process causality, DNS query contents, Kerberos/NTLM protocol results, account state, or an XDR Agent remain excluded from the traffic-only catalog.
 
-## Detector coverage vs. the 49 PAN NGFW traffic-log alerts
+### What can't fire over syslog
 
-**Not reachable over CEF syslog** — the remaining traffic-log alerts need
+These traffic-log alerts need
 Enhanced-Application-Logging (EAL) decoded protocol fields, process data or an XDR Agent:
 
 - **Kerberos** — Pre-Auth Failures (by Host; by User and Host), User Enumeration,
@@ -810,7 +703,7 @@ these values.
 | `syslog_hostname_format` | `hostname` | what PAN stamps in the syslog header HOSTNAME field: `hostname` or `ipv4-address` (uses `mgmt_ip`) |
 | `sw_version` | `12.2.4-h1` | PAN-OS release in the CEF device-version slot |
 | `content_version` | `8872-8916` | Apps and Threats content version stamped in the threat (url) logs' `contentver` field |
-| `rarity_horizon_days` | `30` | Rare-event budgeting horizon: each non-high-volume analytic event's expected count ≤1 per this many days at the Realistic gate; `0` = classic fixed weights (see *Rare-event budgeting* above). Insane always uses classic weights. |
+| `rarity_horizon_days` | `30` | Rare-event budgeting horizon: each non-high-volume analytic event's expected count ≤1 per this many days at the Realistic gate; `0` = classic fixed weights (see [Threats](#threats)). Insane always uses classic weights. |
 | `vsys` | `vsys1` | virtual system |
 | `emit_rt` | `false` | emit the CEF `rt` receipt-time key; not a PAN traffic-log field and ignored for `_time` here |
 | `log_set` | `Full EAL Logging` | value of the documented `logset` (Log Action) field |

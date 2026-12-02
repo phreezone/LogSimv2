@@ -61,38 +61,19 @@ Routine day-to-day ESX operations that build a clean per-host baseline. Each is 
 
 The SSH/ESXi-Shell enable↔disable and VM power on↔off events are deliberately **benign here** — routine operations, emitted on both state transitions — distinct from the actor-driven threat generators below (which fire enablement from the shell as an *uncommon command*, the analytic path).
 
-## Analytics
-
-Per the Cortex **[alerts by data source: VMware virtualization servers syslogs](https://cortex-docs.paloaltonetworks.com/analytics-alerts/alerts-by-data-source/vmware-virtualization-servers-syslogs)** catalog, this data source drives **exactly two** shipped analytics — both **behavioral-rarity over the command executed on the host**:
-
-| Alert | ATT&CK | Model |
-|---|---|---|
-| Uncommon command executed on a virtualization host | Execution T1059.012 (Hypervisor CLI) | Train 30d · activate 14d · single-event · dedup 1d, keyed on command + host |
-| Uncommon command was executed on a device *(+ "…sensitive command…" variation)* | Execution T1059 | Same model, device-level |
-
-There is **no** published auth/identity/VM-lifecycle analytic for this data source. Because the model is a rarity detector, a stable **common-command baseline** is what makes a rare command stand out — the benign `shell_command` and `crond` events supply it.
-
 ## Threats
 
-Only the **analytic** event is offered on demand (dashboard Fire panel / MCP `fire_event` / CLI). The rest run in long-running sessions as realistic ESXi attacker TTPs — background baseline plus hunting/correlation fuel — and are **not** offered on demand (though the account-manipulation / evasion ones also surface as uncommon commands when run from the shell, which *is* the analytic path).
+One threat can be fired on demand: `uncommon_host_command`, which triggers *Uncommon command
+executed on a virtualization host*. It runs an interactive shell command from the
+ransomware command catalog, and it needs the common-command baseline to have trained first
+(14-day activation, 30-day training). See [Detections](../detections.md#virtualization).
 
-| Event | Analytic | Target | Notes |
-|---|---|---|---|
-| `uncommon_host_command` | ✅ | Uncommon command executed on a virtualization host | Interactive shell running uncommon admin / discovery / evasion / destructive commands (`esxcli` account add, firewall disable, syslog clear, downloaded tooling, encryptor staging) from the **rare** pool. |
-| `ssh_brute_force` | — | *(hunt / correlation)* | SSH credential-guessing burst — many `sshd` failures + `vob.user.ssh.session.failed` from one external IP, usually ending in a `root` success. |
-| `vuln_scan` | — | *(hunt / correlation)* | A vulnerability scanner / recon tool probing the management surface from one IP: `rhttpproxy` connections to `/sdk` `/mob` `/ui` `/folder`, SSL-handshake failures, CIM probes, `sshd` pre-auth noise (no identification string, `[preauth]` closes, no matching cipher/kex), and default-credential SSH + SOAP/API login attempts. Same IP correlates to the firewall feed. |
-| `root_login_rare_source` | — | *(hunt / correlation)* | Successful `root` logon from a rare external source. |
-| `ssh_service_enabled` | — | *(hunt / correlation)* | ESXi Shell / SSH turned on — the near-universal ESXi-ransomware precursor. |
-| `local_account_created` | — | *(hunt / correlation)* | New local account + Admin role — persistence / privilege. |
-| `mass_vm_power_off` | — | *(hunt / correlation)* | Many VMs powered off / snapshots removed — the destructive stage. |
-| `remote_syslog_disabled` | — | *(hunt / correlation)* | `Syslog.global.logHost` cleared — anti-forensics (emits the `Set called with key "Syslog.global.logHost"` form SIEM content keys on). |
-| `vm_disk_export` | — | *(hunt / correlation)* | VM disks/config downloaded off the datastore over NFC — VM theft (`File download from path … was initiated from`). |
+XSIAM has no published sign-in, identity or VM-lifecycle analytic for ESXi. These threats
+run only in long-running sessions, as realistic background for hunting and correlation:
+`ssh_brute_force`, `vuln_scan`, `root_login_rare_source`, `ssh_service_enabled`,
+`local_account_created`, `mass_vm_power_off`, `remote_syslog_disabled`, `vm_disk_export`.
 
-The `uncommon_host_command` rare pool mirrors the ESXi-ransomware command catalog SIEM vendors detect on: `esxcli system account add` / `permission set … role Admin`, `network firewall set --enabled false` / `unload`, `vim-cmd hostsvc/lockdown_disable`, `system auditrecords remote|local disable`, `software acceptance set --level CommunitySupported`, `software vib install --force --no-sig-check`, `system settings encryption set --require-secure-boot=false` / `--require-exec-installed-only=false`, `syslog config set --loghost=''`, SSH-key and crontab **persistence** implants (`authorized_keys`, `/var/spool/cron/crontabs/root`), `software vib remove`, plus downloaded-tooling and encryptor staging. `ssh_service_enabled` also emits "Administrator access to the host has been enabled".
-
-> `uncommon_host_command` targets the real catalog analytic and emits the command line the modeling rule reads. The rarity model needs the baseline to have trained (30 days of the common commands) before it can alert.
-
-### Custom-rule targets (top tier)
+### Custom-rule targets
 
 XSIAM ships no analytic for these, but each has clear log evidence and pairs with a benign baseline so a custom correlation / BIOC rule has something to stand out against. Log anchors (the string/field to key on) are in the right column.
 
