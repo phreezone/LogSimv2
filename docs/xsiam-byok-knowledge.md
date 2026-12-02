@@ -24,7 +24,7 @@ HOW TO USE THIS FILE
 | Corporate email domain | examplecorp.com |
 | Active Directory domain | EXAMPLECORP (DNS: examplecorp.local) |
 | Public website | www.examplecorp.com |
-| Headcount (directory) | 5,000 user accounts in 15 departments. 501 are active from the start; the other 4,499 are pre-provisioned new hires who start about 50 a day from 2026-11-21 to 2027-02-18 (`user_profiles.*.start_date`) and have no activity before that date |
+| Headcount (directory) | 5,000 user accounts in 15 departments, all active. About 3,500 are busy in a given month (`user_behavior.monthly_rotation`). 4,499 carry a `start_date` from 2026-11-21 to 2027-02-18; it matters only if `user_behavior.onboarding` is turned on, which holds each one inactive until that date |
 | Countries with offices | United States (7 offices), Canada (Toronto), Ireland (Dublin), United Kingdom (London) |
 | Countries with NO business presence | Everything else. No office or Zscaler location exists outside the ten sites in section 1. |
 

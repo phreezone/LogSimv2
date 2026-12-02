@@ -35,7 +35,7 @@ so a lookup and the session after it name the same address:
 | Threat, rare, DGA, dynamic DNS and Tor names | Generated, never resolved |
 
 Clients send DNS to their own grid member, and only the grid's forwarders
-(`infoblox_config.forwarders`) reach the internet. Each host keeps one MAC address, the same
+(`infoblox_config.forwarders`, default `8.8.8.8` and `8.8.4.4`) reach the internet. Each host keeps one MAC address, the same
 one DHCP leases to it and the firewalls log. Threat traffic may still query public
 resolvers directly; that stands out because normal clients never do.
 

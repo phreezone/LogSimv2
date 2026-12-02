@@ -82,34 +82,9 @@ This section defines *how* logs are sent. Each module has a native transport —
     "api_key_env_var": "PROOFPOINT_KEY",
     "content_type": "application/json"
   },
-  "google_login_collector": {
-    "url_env_var": "GOOGLE_LOGIN_COLLECTOR_URL",
-    "auth_type_env_var": "GOOGLE_AUTH_TYPE",
-    "api_key_env_var": "GOOGLE_LOGIN_KEY",
-    "content_type": "application/json"
-  },
-  "google_drive_collector": {
-    "url_env_var": "GOOGLE_DRIVE_COLLECTOR_URL",
-    "auth_type_env_var": "GOOGLE_AUTH_TYPE",
-    "api_key_env_var": "GOOGLE_DRIVE_KEY",
-    "content_type": "application/json"
-  },
-  "google_admin_collector": {
-    "url_env_var": "GOOGLE_ADMIN_COLLECTOR_URL",
-    "auth_type_env_var": "GOOGLE_AUTH_TYPE",
-    "api_key_env_var": "GOOGLE_ADMIN_KEY",
-    "content_type": "application/json"
-  },
-  "google_user_accounts_collector": {
-    "url_env_var": "GOOGLE_USER_ACCOUNTS_COLLECTOR_URL",
-    "auth_type_env_var": "GOOGLE_AUTH_TYPE",
-    "api_key_env_var": "GOOGLE_USER_ACCOUNTS_KEY",
-    "content_type": "application/json"
-  },
-  "google_token_collector": {
-    "url_env_var": "GOOGLE_TOKEN_COLLECTOR_URL",
-    "auth_type_env_var": "GOOGLE_AUTH_TYPE",
-    "api_key_env_var": "GOOGLE_TOKEN_KEY",
+  "windows_events_collector": {
+    "url_env_var": "WINDOWS_EVENTS_COLLECTOR_URL",
+    "api_key_env_var": "WINDOWS_EVENTS_KEY",
     "content_type": "application/json"
   }
 },
@@ -121,11 +96,11 @@ This section defines *how* logs are sent. Each module has a native transport —
   "transport": "pubsub",
   "gcp_project_id": "PLACEHOLDER_GCP_PROJECT_ID",
   "pubsub_topic": "xsiam-audit-logs",
-  "organization_id": "PLACEHOLDER_ORG_ID"
+  "organization_id": "123456789012"
 }
 ```
 
-**`http_collectors`** — required for HTTP-based modules (Okta, Proofpoint, Windows Events). Each entry has four fields:
+**`http_collectors`** — used by the HTTP modules: Okta, Proofpoint, and Windows only if you set its `transport` to `http` instead of WEC. Each entry has these fields:
 - `url_env_var` — names the `.env` variable holding the XSIAM HTTP Collector endpoint URL for this collector
 - `auth_type_env_var` — names the `.env` variable holding the authentication type (e.g., `"api_key"`)
 - `api_key_env_var` — names the `.env` variable holding the API key for this collector
@@ -327,44 +302,39 @@ AssumeRole) vary.
 Full rationale, measurements and the list of what may never be renamed:
 [value-cardinality.md](value-cardinality.md).
 
+### Users and devices
+
+Every module draws people from `user_profiles`, keyed by username. Each profile carries the
+person's name, department, office, Windows SID and devices, so one user is the same person in
+every feed:
+
 ```json
-"internal_networks": ["192.168.1.0/24", "10.0.10.0/24"],
-"internal_servers": ["10.0.10.50", "192.168.1.100"],
-
-"firepower_config": {
-  "hostname": "DC1-FTD-01",
-  "user_ip_map": {
-    "j.doe": "192.168.1.50",
-    "a.smith": "192.168.1.51",
-    "b.jones": "192.168.1.52"
+"user_profiles": {
+  "a.tucker": {
+    "display_name": "Adam Tucker",
+    "department": "Sales",
+    "office": "Dublin",
+    "email": "a.tucker@examplecorp.com",
+    "sid_rid": 3627,
+    "devices": [
+      {"type": "laptop", "hostname": "SALES-LT-001", "os_type": "Windows",
+       "subnet": "192.168.10.0/24", "is_primary": true}
+    ]
   }
-},
-"zscaler_config": {
-  "users": {"j.doe": "Sales", "a.smith": "Engineering", "b.jones": "Marketing"},
-  "device_map": {
-    "j.doe": {"hostname": "SALES-LT-01", "owner": "John Doe"},
-    "a.smith": {"hostname": "ENG-WS-05", "owner": "Alice Smith"},
-    "b.jones": {"hostname": "MKTG-MBP-12", "owner": "Bob Jones"}
-  }
-},
-
-"benign_egress_destinations": [
-  {"name": "Google DNS", "ip_range": "8.8.8.0/24", "country": "US", "asn": 15169}
-],
-"benign_ingress_sources": [
-  {"name": "Comcast USA", "ip_range": "68.0.0.0/11", "country": "US", "asn": 7922, "isp": "Comcast"}
-],
-"exfiltration_destinations": [
-  {"name": "Mega NZ", "ip_range": "154.53.224.0/24", "domain": "mega.nz"}
-],
-"tor_exit_nodes": [
-  {"ip": "185.220.101.28", "country": "NL"}
-],
-"scenario_threats": {
-  "JS/Adware.Gen": {"domain": "popunder-adnetwork.biz", "ip": "199.59.243.220", "category": "Adware"}
 }
 ```
 
-* **User & Device Mapping:** Sections like `firepower_config` (for `user_ip_map`) and `zscaler_config` (for `device_map` and `users`) are crucial. Modules cross-reference these to ensure that an event from 192.168.1.50 is *always* associated with user j.doe and hostname SALES-LT-01.
-* **Traffic Destinations:** `benign_egress_destinations` and `exfiltration_destinations` are used by firewall and web proxy modules to generate realistic outbound traffic.
-* **Threat Intelligence:** `tor_exit_nodes` (a fallback if the live fetch fails) and `scenario_threats` provide IPs and domains for threat events.
+A device's address is derived from its subnet and stays fixed, so the firewalls, proxy, DNS
+and Windows logs all tie the same address to the same user and host.
+
+### Networks and outside addresses
+
+| Key | What it holds |
+|---|---|
+| `internal_networks` | Internal ranges that unnamed internal hosts are drawn from. Don't add user subnets: user devices already have their own |
+| `internal_servers` | Internal server addresses used as destinations |
+| `benign_egress_destinations` | Everyday outbound destinations for firewall and proxy traffic |
+| `benign_ingress_sources` | Home-country address ranges for remote sign-ins |
+| `exfiltration_destinations` | Real file-sharing services used by exfiltration threats (see above) |
+| `tor_exit_nodes` | Fallback Tor exits, used only if the live list can't be fetched |
+| `scenario_threats` | Named malware families with the domain and IP their threats use |

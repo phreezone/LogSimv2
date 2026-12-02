@@ -53,8 +53,7 @@ Attack scenarios call these threats by the same keys, as `scenario_event`.
 | `aws_region` | Default region for all events |
 | `ec2_instances` | Instance IDs used in SSM and EC2 events |
 | `rds_snapshots` | RDS snapshot identifiers for RDS share scenarios |
-| `lambda_function_names` | Lambda functions targeted in Lambda scenarios |
-| `lambda_role_names` | IAM roles used in Lambda remote-role scenarios |
+| `lambda_functions` | Lambda functions targeted in Lambda scenarios |
 | `foreign_account_ids` | External account IDs used in cross-account/exfil scenarios |
 | `cross_account_role_names` | Role names used in AssumeRole: the human/CI pool of the benign AssumeRole (service roles are filtered out) and the cross-account threat |
 | `dynamodb_tables` | Table names for DynamoDB read/write events |
