@@ -216,8 +216,8 @@ day.
 
 ### 3. Add the data source in XSIAM
 
-1. Go to **Settings → Data Sources & Integrations**, click **+ Add New**, search for
-   **Amazon S3** and click **Add**.
+1. In XSIAM, go to **Settings → Data Sources** and click **Add Data Source**. Search for
+   **Amazon S3** and click **Connect**.
 2. Fill in the form:
 
    | Field | Value |
@@ -335,8 +335,8 @@ add `GCP_PROJECT_NUMBER` yourself.
    `terraform output -raw xsiam_sa_key_json | Out-File -Encoding ascii xsiam-subscriber-key.json`
    instead, because `>` there writes UTF-16, which XSIAM can't read.
    `apply_and_configure.sh` saves this file for you.
-2. In XSIAM, go to **Settings → Data Sources & Integrations**, click **+ Add New**, search for
-   **Google Cloud Platform** and click **Add**.
+2. In XSIAM, go to **Settings → Data Sources** and click **Add Data Source**. Search for
+   **Google Cloud Platform** and click **Connect**.
 3. Fill in the form:
 
    | Field | Value |
