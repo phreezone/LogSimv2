@@ -1,25 +1,28 @@
-# Attack Scenarios
+# Attack scenarios
 
-The following scenarios can be run using **Mode 2**. Scenarios 2 and 3 include optional Infoblox DNS/DHCP correlation steps that activate automatically when the Infoblox NIOS module is loaded. Scenarios 9–10 require Infoblox NIOS. Scenarios 1–8 require no Infoblox and run with any combination of the other modules.
+A scenario is an attack in several steps across several products, using the same victim, host
+and addresses throughout. Run one from the dashboard (**Threats & Scenarios → Run Attack
+Scenario**, see [Fire threats and run scenarios](using/3-threats-and-scenarios.md)) or from the
+terminal menu. Each scenario needs the modules it uses to be connected.
 
-**Scenarios 18–23** are *advanced linked kill chains* — each is deliberately built around a **single pivot entity** (a host, a server IP, an external attacker IP, an AWS principal, or a user identity) so that every stage's alert stitches into **one incident** without relying on cross-entity resolution. They also carry **full alert-field enrichment** (user + IP + host wherever the event type allows it), so alerts arrive case-ready. See the "Advanced Linked Kill Chains" section below.
+Steps marked **All loaded firewalls** go to every firewall module you have running (Cisco ASA,
+Firepower, Check Point, FortiGate, Palo Alto NGFW, Zscaler), each in its own format and dataset.
 
----
+Which detection each threat triggers, and what XSIAM needs before it fires, is in
+[Detections](detections.md). Many steps have no built-in analytic and need a correlation rule;
+the rules LogSim ships are in the `XSIAM imports` folder.
 
-> **XSIAM Out-of-the-Box Detection Coverage**
->
-> XSIAM includes built-in (out-of-the-box) detectors for only a subset of the individual steps across these scenarios. Most kill chain steps will produce raw dataset events that are **visible in search but will not automatically trigger an alert or open a case** without a custom correlation rule.
->
-> Steps covered by XSIAM OOB detectors include (non-exhaustive):
-> - AWS: Kali AMI launch, Tor IP console login, AdministratorAccess policy attachment, CloudTrail StopLogging, GuardDuty DisableDetector, public S3 bucket ACL, StopConfigurationRecorder
-> - GCP: None — all steps require custom correlation rules
-> - Okta: impossible travel, MFA bypass, brute-force login, AiTM phishing
-> - Proofpoint: phishing delivered with click permitted, malware attachment delivered
->
-> **All other steps — including firewall C2 connections, DNS NXDOMAIN storms, lateral movement, SMB enumeration, VPN compromise, web shell activity, and Infoblox Threat Protect events — require you to build custom XSIAM correlation rules** to surface them as alerts and stitch them into a single case. Use these scenarios to generate the raw data, then build the rules to detect it.
+| Scenarios | What they are |
+|---|---|
+| 1–10 | Kill chains across cloud, identity, email, web and network products. 9 and 10 need Infoblox |
+| 11–17 | Single Infoblox threats, for testing one detection |
+| 18–23 | Linked kill chains, each built around one pivot so the alerts land in one case |
+| 24–29 | Real attacks on a lab workstation with the Cortex XDR agent. See [XDR attack orchestration](modules/xdr-orchestration.md) |
 
+The 21 Entra identity campaigns are listed in the same dashboard panel. See
+[Identity campaigns](modules/microsoft-entra.md#identity-campaigns).
 
----
+## Kill chains (1–17)
 
 ### Scenario 1 — AWS Cloud Pentest (Privilege Escalation + Defense Evasion)
 
@@ -36,9 +39,6 @@ The following scenarios can be run using **Mode 2**. Scenarios 2 and 3 include o
 
 *Hunt:* Sequence query: same `xdm.auth.auth_username` performs AttachPolicy → StopLogging → DisableDetector within 10 minutes.
 
-*OOB Detections:* Steps 1, 2, 3, 4, 5 have XSIAM built-in detectors.
-
----
 
 ### Scenario 2 — Phishing Kill Chain (Email → Click → DNS → C2 → Credential Theft)
 
@@ -48,16 +48,13 @@ The following scenarios can be run using **Mode 2**. Scenarios 2 and 3 include o
 |---|---|---|---|---|
 | 1 | Proofpoint | `proofpoint_tap_raw` | Phishing email delivered | `xdm.email.recipients`; `shared_guid` |
 | 2 | Proofpoint | `proofpoint_tap_raw` | URL click permitted | `xdm.network.http.url` = phishing URL |
-| 2b *(if Infoblox loaded)* | Infoblox | `infoblox_dns_raw` | DNS A query for phishing domain | `xdm.source.ip` = victim; `xdm.target.hostname` = phishing domain |
-| 3 | Zscaler or Check Point | `zscaler` / `check_point_url_filtering_raw` | Threat block or allowed web request | `xdm.source.ip` = victim; phishing URL |
-| 4 | **All loaded firewalls** (Firepower, ASA, Checkpoint, Fortinet, Zscaler) | respective datasets | Large outbound egress (C2 callback) | `xdm.source.sent_bytes` = large |
+| 2b *(if Infoblox loaded)* | Infoblox | `infoblox_infoblox_raw` | DNS A query for phishing domain | `xdm.source.ip` = victim; `xdm.target.hostname` = phishing domain |
+| 3 | Zscaler or Check Point | `zscaler_nssweblog_raw` / `check_point_vpn_1_firewall_1_raw` | Threat block or allowed web request | `xdm.source.ip` = victim; phishing URL |
+| 4 | **All loaded firewalls** (Firepower, ASA, Checkpoint, Fortinet, Zscaler) | each firewall's dataset | Large outbound egress (C2 callback) | `xdm.source.sent_bytes` = large |
 | 5 | Okta | `okta_sso_raw` | Login success from external IP | `xdm.source.ip` = attacker |
 
 *Hunt:* Correlate `shared_guid` across Proofpoint events. Find victim `xdm.source.ip` appearing in Proofpoint click → Infoblox DNS query → firewall egress events within same session window.
 
-*OOB Detections:* Steps 1–2 (Proofpoint delivered + click). Step 5 may trigger Okta impossible travel if IP is unexpected. Steps 3–4 require custom correlation rules.
-
----
 
 ### Scenario 3 — Insider Threat / Cloud Data Exfiltration (with DNS correlation)
 
@@ -69,15 +66,12 @@ The following scenarios can be run using **Mode 2**. Scenarios 2 and 3 include o
 | 2 | AWS CloudTrail | `amazon_aws_raw` | GetSecretValue on credential path | `xdm.target.resource.name` contains "credential" |
 | 3 | AWS CloudTrail | `amazon_aws_raw` | DisableSecurityHub | Defense evasion |
 | 4 | AWS CloudTrail | `amazon_aws_raw` | StopConfigurationRecorder | Defense evasion |
-| 4b *(if Infoblox loaded)* | Infoblox | `infoblox_dns_raw` | DNS A query for cloud storage domain | `xdm.source.ip` = insider; `xdm.target.hostname` = exfil destination |
-| 5 | Zscaler | `zscaler` | DLP event: large upload to cloud storage | `xdm.source.sent_bytes` > threshold |
-| 6 | **All loaded firewalls** (Firepower, ASA, Checkpoint, Fortinet, Zscaler) | respective datasets | Large outbound TCP session | `xdm.source.sent_bytes` > 50MB |
+| 4b *(if Infoblox loaded)* | Infoblox | `infoblox_infoblox_raw` | DNS A query for cloud storage domain | `xdm.source.ip` = insider; `xdm.target.hostname` = exfil destination |
+| 5 | Zscaler | `zscaler_nssweblog_raw` | DLP event: large upload to cloud storage | `xdm.source.sent_bytes` > threshold |
+| 6 | **All loaded firewalls** (Firepower, ASA, Checkpoint, Fortinet, Zscaler) | each firewall's dataset | Large outbound TCP session | `xdm.source.sent_bytes` > 50MB |
 
 *Hunt:* Find `xdm.auth.auth_username` that appears in both AWS `DisableSecurityHub` and Zscaler DLP events within same day. Correlate `xdm.source.ip` across Okta login → Infoblox DNS → Zscaler upload.
 
-*OOB Detections:* Steps 3–4 have AWS defense-evasion detectors. All other steps require custom correlation rules.
-
----
 
 ### Scenario 4 — GCP Cloud Pentest (Privilege Escalation + Defense Evasion)
 
@@ -95,9 +89,6 @@ The following scenarios can be run using **Mode 2**. Scenarios 2 and 3 include o
 
 *Hunt:* Chain on `protoPayload.authenticationInfo.principalEmail` + Tor `callerIp` across SetIamPolicy → CreateKey → UpdateSink → SetBucketAcl events within the same 15-minute window.
 
-*OOB Detections:* None for this scenario — all steps require custom correlation rules.
-
----
 
 ### Scenario 5 — Web Application Compromise → Server C2
 
@@ -110,13 +101,10 @@ The following scenarios can be run using **Mode 2**. Scenarios 2 and 3 include o
 | 1 | Apache httpd | `apache_httpd_raw` | Recon scan — directory traversal / scanner probing | `src_ip` = attacker; 4xx burst |
 | 2 | Apache httpd | `apache_httpd_raw` | Web shell execution — POST to upload/script path | Unusual response code + body size pattern |
 | 3 | Apache httpd | `apache_httpd_raw` | Malicious payload delivery via web shell | Error log entries; `AH01276` / script execution |
-| 4 | **All loaded firewalls** | `cisco_firepower_raw`, `cisco_asa_raw`, `check_point_vpn_1_firewall_1_raw`, `fortinet_raw`, `zscaler_*` | Anomalous outbound Allow from server IP | `xdm.source.ip` = server (not client!); `xdm.observer.action` = Allow |
+| 4 | **All loaded firewalls** | `cisco_firepower_raw`, `cisco_asa_raw`, `check_point_vpn_1_firewall_1_raw`, `fortinet_fortigate_raw`, `zscaler_*` | Anomalous outbound Allow from server IP | `xdm.source.ip` = server (not client!); `xdm.observer.action` = Allow |
 
 *Hunt:* Find the server IP in `apache_httpd_raw` (victim of web shell) then find the same IP as `xdm.source.ip` in firewall Allow events shortly after. Servers initiating outbound connections to unknown external IPs is a high-fidelity indicator.
 
-*OOB Detections:* None for this scenario — all steps require custom correlation rules.
-
----
 
 ### Scenario 6 — VPN Compromise → Lateral Movement
 
@@ -128,15 +116,12 @@ The following scenarios can be run using **Mode 2**. Scenarios 2 and 3 include o
 |---|---|---|---|---|
 | 1 | Cisco ASA | `cisco_asa_raw` | VPN brute-force — 109006 auth failures against VPN gateway | `xdm.source.ip` = attacker; `xdm.auth.auth_username` = victim |
 | 2 | Cisco ASA | `cisco_asa_raw` | Impossible travel — VPN login from distant IP | Same username; different country in short time window |
-| 3 | **All loaded firewalls** | respective datasets | SMB share enumeration from VPN-assigned IP | `xdm.source.ip` = VPN-assigned; `xdm.network.application_protocol` = SMB |
-| 4 | **All loaded firewalls** | respective datasets | SMB lateral movement — new host target | `xdm.target.ip` = new internal host; SMB port 445 |
+| 3 | **All loaded firewalls** | each firewall's dataset | SMB share enumeration from VPN-assigned IP | `xdm.source.ip` = VPN-assigned; `xdm.network.application_protocol` = SMB |
+| 4 | **All loaded firewalls** | each firewall's dataset | SMB lateral movement — new host target | `xdm.target.ip` = new internal host; SMB port 445 |
 | 5 | Okta | `okta_sso_raw` | Impossible travel — SSO login from attacker IP | `xdm.source.ip` = attacker; `xdm.auth.auth_username` = victim |
 
 *Hunt:* Find `xdm.auth.auth_username` in both `cisco_asa_raw` (vpn_bruteforce → vpn_impossible_travel) and `okta_sso_raw` (impossible_travel) within 30 min. Pivot on VPN-assigned IP across firewall SMB lateral events.
 
-*OOB Detections:* Okta impossible travel may fire (Step 5). All other steps require custom correlation rules.
-
----
 
 ### Scenario 7 — AiTM Session Hijack → Cloud Abuse
 
@@ -153,9 +138,6 @@ The following scenarios can be run using **Mode 2**. Scenarios 2 and 3 include o
 
 *Hunt:* Correlate Okta session start for the victim → AWS API calls from same access key or source IP within 10 min. Chain: aitm_phishing → token_reuse → session_roaming → AssumeRole → DisableSecurityHub on same `xdm.auth.auth_username`.
 
-*OOB Detections:* Proofpoint QR-code phishing delivered; Okta impossible travel may fire if IP changes are extreme. All other steps require custom correlation rules.
-
----
 
 ### Scenario 8 — Ransomware Precursor Kill Chain
 
@@ -168,17 +150,14 @@ The following scenarios can be run using **Mode 2**. Scenarios 2 and 3 include o
 | 1 | Proofpoint | `proofpoint_tap_raw` | Malware attachment delivered to victim mailbox | `xdm.email.attachments`; `xdm.event.outcome` = delivered |
 | 2 | Okta | `okta_sso_raw` | Credential brute-force — attacker cycling harvested passwords | High-volume auth failures; `xdm.source.ip` = attacker |
 | 3 | Okta | `okta_sso_raw` | MFA bypass — second factor bypassed after credential success | `xdm.event.type` = MFA bypass |
-| 4 | **All loaded firewalls** | respective datasets | SMB share enumeration — discovering accessible file shares | Port 445; many short connections to diverse internal hosts |
-| 5 | **All loaded firewalls** | respective datasets | SMB rare file transfer — bulk staging of sensitive data | Large `xdm.source.sent_bytes`; unusual file paths |
+| 4 | **All loaded firewalls** | each firewall's dataset | SMB share enumeration — discovering accessible file shares | Port 445; many short connections to diverse internal hosts |
+| 5 | **All loaded firewalls** | each firewall's dataset | SMB rare file transfer — bulk staging of sensitive data | Large `xdm.source.sent_bytes`; unusual file paths |
 | 6 | AWS CloudTrail | `amazon_aws_raw` | StopConfigurationRecorder — halt AWS Config change tracking | Defense evasion before encryption |
 | 7 | AWS CloudTrail | `amazon_aws_raw` | DeleteWebACL — remove inbound WAF protection | Defense evasion |
-| 8 | **All loaded firewalls** | respective datasets | Large egress — data staging outbound (pre-encryption exfil) | `xdm.source.sent_bytes` > 50MB; unusual destination |
+| 8 | **All loaded firewalls** | each firewall's dataset | Large egress — data staging outbound (pre-encryption exfil) | `xdm.source.sent_bytes` > 50MB; unusual destination |
 
 *Hunt:* Timeline from Proofpoint delivery → Okta auth compromise → firewall SMB enumeration → AWS defense evasion → LARGE_EGRESS on the same day. Look for the victim username spanning Proofpoint → Okta → AWS events, and victim IP spanning all firewall datasets.
 
-*OOB Detections:* Proofpoint malware attachment delivered; Okta brute_force and mfa_bypass may fire. AWS StopConfigurationRecorder has a built-in detector. All other steps require custom correlation rules.
-
----
 
 ### Scenario 9 — DNS C2 Kill Chain *(requires Infoblox NIOS)*
 
@@ -188,19 +167,16 @@ The following scenarios can be run using **Mode 2**. Scenarios 2 and 3 include o
 
 | Step | Module | Dataset | Event | Key Hunt Fields |
 |---|---|---|---|---|
-| 1 | Infoblox | `infoblox_dhcp_raw` | DHCPACK — victim host gets IP lease | `xdm.source.ip`; `xdm.source.host.mac_address`; `xdm.source.host.hostname` |
-| 2 | Infoblox | `infoblox_dns_raw` | DNS A query — benign domain (connectivity check) | Normal NOERROR — establishes baseline |
-| 3 | Infoblox | `infoblox_dns_raw` | DNS query + RPZ NXDOMAIN — 1st C2 domain blocked | `xdm.target.hostname` = C2 domain; `xdm.network.dns.dns_response_code` = NXDOMAIN |
-| 4 | Infoblox | `infoblox_dns_raw` | NXDOMAIN storm — DGA cycling (2nd domain attempts) | 20–50 query+NXDOMAIN pairs (40–100 events); high-entropy subdomains; same `xdm.source.ip` |
-| 5 | **All loaded firewalls** | `cisco_firepower_raw`, `cisco_asa_raw`, `check_point_vpn_1_firewall_1_raw`, `fortinet_raw`, `zscaler_*` | Security Intel / URL block — 2nd domain blocked at FW | `xdm.observer.action` = Block; same `xdm.source.ip` across all datasets |
-| 6 | Infoblox | `infoblox_dns_raw` | DNS A query — 3rd domain resolves (NOERROR) | `xdm.network.dns.dns_response_code` = NOERROR |
+| 1 | Infoblox | `infoblox_infoblox_raw` | DHCPACK — victim host gets IP lease | `xdm.source.ip`; `xdm.source.host.mac_address`; `xdm.source.host.hostname` |
+| 2 | Infoblox | `infoblox_infoblox_raw` | DNS A query — benign domain (connectivity check) | Normal NOERROR — establishes baseline |
+| 3 | Infoblox | `infoblox_infoblox_raw` | DNS query + RPZ NXDOMAIN — 1st C2 domain blocked | `xdm.target.hostname` = C2 domain; `xdm.network.dns.dns_response_code` = NXDOMAIN |
+| 4 | Infoblox | `infoblox_infoblox_raw` | NXDOMAIN storm — DGA cycling (2nd domain attempts) | 20–50 query+NXDOMAIN pairs (40–100 events); high-entropy subdomains; same `xdm.source.ip` |
+| 5 | **All loaded firewalls** | `cisco_firepower_raw`, `cisco_asa_raw`, `check_point_vpn_1_firewall_1_raw`, `fortinet_fortigate_raw`, `zscaler_*` | Security Intel / URL block — 2nd domain blocked at FW | `xdm.observer.action` = Block; same `xdm.source.ip` across all datasets |
+| 6 | Infoblox | `infoblox_infoblox_raw` | DNS A query — 3rd domain resolves (NOERROR) | `xdm.network.dns.dns_response_code` = NOERROR |
 | 7 | **All loaded firewalls** | same as Step 5 | Allow — outbound connection established | `xdm.observer.action` = Allow; same `xdm.source.ip` across all datasets |
 
-*Hunt:* Find `xdm.source.ip` generating both a NXDOMAIN storm in `infoblox_dns_raw` AND a successful outbound connection in any firewall dataset within the same hour. Join on `xdm.source.ip` across three datasets: DHCP (who is the device?) → DNS (what did they try to resolve?) → Firewall (what did they connect to?).
+*Hunt:* Find `xdm.source.ip` generating both a NXDOMAIN storm in `infoblox_infoblox_raw` AND a successful outbound connection in any firewall dataset within the same hour. Join on `xdm.source.ip` across three datasets: DHCP (who is the device?) → DNS (what did they try to resolve?) → Firewall (what did they connect to?).
 
-*OOB Detections:* None for this scenario — all steps require custom correlation rules.
-
----
 
 ### Scenario 10 — Device Compromise: Full Lifecycle (DHCP → DNS → C2 → Threat Protect) *(requires Infoblox NIOS)*
 
@@ -210,21 +186,18 @@ The following scenarios can be run using **Mode 2**. Scenarios 2 and 3 include o
 
 | Step | Module | Dataset | Event | Key Hunt Fields |
 |---|---|---|---|---|
-| 1 | Infoblox | `infoblox_dhcp_raw` | DHCPACK — device joins network | `xdm.source.mac_address`; `xdm.source.host.hostname`; lease timestamp |
-| 2 | Infoblox | `infoblox_dns_raw` | DNS A query — normal domain (baseline) | NOERROR — establishes device is active |
-| 3 | **All loaded firewalls** | respective datasets | Allow — normal outbound web browsing | Legitimate destination; benign baseline for this IP |
-| 4 | Infoblox | `infoblox_dns_raw` | DNS query + RPZ NXDOMAIN — 1st C2 attempt | `xdm.target.hostname` = C2 domain; RPZ CEF event logged |
-| 5 | **All loaded firewalls** | respective datasets | URL/Security Intel block — 2nd C2 attempt | `xdm.target.hostname` = C2 domain 2; Block action across all firewall datasets |
-| 6 | Infoblox | `infoblox_dns_raw` | DNS A query — 3rd domain resolves (not yet blocked) | NOERROR; `xdm.target.hostname` = C2 domain 3 |
-| 7 | Infoblox | `infoblox_threat_raw` | Threat Protect CEF DROP — post-connection detection | `xdm.alert.category` = C&C; `threat-protect-log` process |
+| 1 | Infoblox | `infoblox_infoblox_raw` | DHCPACK — device joins network | `xdm.source.mac_address`; `xdm.source.host.hostname`; lease timestamp |
+| 2 | Infoblox | `infoblox_infoblox_raw` | DNS A query — normal domain (baseline) | NOERROR — establishes device is active |
+| 3 | **All loaded firewalls** | each firewall's dataset | Allow — normal outbound web browsing | Legitimate destination; benign baseline for this IP |
+| 4 | Infoblox | `infoblox_infoblox_raw` | DNS query + RPZ NXDOMAIN — 1st C2 attempt | `xdm.target.hostname` = C2 domain; RPZ CEF event logged |
+| 5 | **All loaded firewalls** | each firewall's dataset | URL/Security Intel block — 2nd C2 attempt | `xdm.target.hostname` = C2 domain 2; Block action across all firewall datasets |
+| 6 | Infoblox | `infoblox_infoblox_raw` | DNS A query — 3rd domain resolves (not yet blocked) | NOERROR; `xdm.target.hostname` = C2 domain 3 |
+| 7 | Infoblox | `infoblox_infoblox_raw` | Threat Protect CEF DROP — post-connection detection | `xdm.alert.category` = C&C; `threat-protect-log` process |
 
-*Hunt:* Find device MAC in `infoblox_dhcp_raw` → find same IP in `infoblox_dns_raw` NXDOMAIN storm → find same IP in `infoblox_threat_raw` CEF within same day. The Threat Protect event (Step 7) is likely the first alert; pivot backward through Steps 1–6 to build the complete device compromise timeline.
+*Hunt:* Find device MAC in `infoblox_infoblox_raw` → find same IP in `infoblox_infoblox_raw` NXDOMAIN storm → find same IP in `infoblox_infoblox_raw` CEF within same day. The Threat Protect event (Step 7) is likely the first alert; pivot backward through Steps 1–6 to build the complete device compromise timeline.
 
-*OOB Detections:* None for this scenario — all steps require custom correlation rules.
 
----
-
-### Scenarios 11–17 — Infoblox Standalone Threat Tests
+### Scenarios 11–17 — Infoblox threats
 
 These single-event scenarios allow direct testing and validation of any specific Infoblox threat type without running a full multi-module kill chain.
 
@@ -232,21 +205,19 @@ These single-event scenarios allow direct testing and validation of any specific
 |---|---|---|
 | 11 | Infoblox — C2 Beacon | DNS query to C2 domain → NXDOMAIN (query+response pair) |
 | 12 | Infoblox — DNS Tunneling | TXT exfil subdomain → SERVFAIL (query+response pair) |
-| 13 | Infoblox — RPZ Block | `named` RPZ CEF NXDOMAIN/PASSTHRU event (query+CEF pair) |
-| 14 | Infoblox — Threat Protect Block | BloxOne `threat-protect-log` CEF DROP (single event) |
+| 13 | Infoblox — RPZ Block | `named` RPZ CEF rewrite (NXDOMAIN, NODATA or Local-Data) (query+CEF pair) |
+| 14 | Infoblox — Threat Protect Block | NIOS `threat-protect-log` CEF DROP (single event) |
 | 15 | Infoblox — NXDOMAIN Storm / DGA | 20–50 query+NXDOMAIN pairs (40–100 total events) from one source IP |
 | 16 | Infoblox — DNS Flood | 20–50 rapid queries across diverse domains/types |
 | 17 | Infoblox — DHCP Starvation | 20–50 DHCPDISCOVER events from spoofed random MACs |
 
----
+## Linked kill chains (18–23)
 
-## Advanced Linked Kill Chains (Scenarios 18–23)
-
-Each of these is engineered around a **single pivot entity** so alerts group into one case, and around **full field enrichment** so alerts are case-ready. Where a chain crosses an entity boundary that XSIAM cannot yet resolve automatically (e.g. Okta user ↔ AWS federated identity, or on-prem server ↔ cloud role), the matching value is **pre-staged on both sides** so the alerts merge automatically once XSIAM's identity-unification feature ships.
-
-These scenarios also exercise telemetry added specifically for them: Windows **4697** (service installed), **1102** (audit log cleared), and multi-event **4688 process trees** (Office → PowerShell → cmd → LOLBin); Zscaler **web-layer C2 beacon** (`zscaler_nssweblog_raw`); and AWS **KMS key destruction**, **IMDS/SSRF credential theft**, and **`AssumeRoleWithSAML`** federation.
-
----
+Each of these is built around one pivot (a host, a server address, an attacker address, an AWS
+principal or a user), so every stage's alert can group into one case. Alerts carry the user, the
+address and the host wherever the event type allows. Where a chain crosses from one identity
+system to another (Okta to AWS, an on-premises server to a cloud role), the matching value
+appears on both sides.
 
 ### Scenario 18 — Domain Dominance (Phish → AD Recon → Kerberoast → DCSync → Lateral → Persistence)
 
@@ -265,9 +236,6 @@ These scenarios also exercise telemetry added specifically for them: Windows **4
 
 *Hunt:* Timeline the victim user + host across `microsoft_windows_raw` (Kerberoast → DCSync → delegation) and `infoblox_infoblox_raw`/`cisco_asa_raw` (recon + SMB) joined on the workstation IP via the 4624 binding.
 
-*OOB Detections:* Kerberoast, DCSync, and delegation-change fire as native XSIAM analytics. PTR sweep, zone transfer, and SMB enumeration fire via custom correlation rules (user-enriched through the 4624 binding).
-
----
 
 ### Scenario 19 — Beaconing Implant (Execution → DNS/Web C2 → Egress → Persistence → Anti-Forensics)
 
@@ -288,13 +256,10 @@ These scenarios also exercise telemetry added specifically for them: Windows **4
 
 *Hunt:* Pivot on the host IP across `infoblox_infoblox_raw` (C2 beacon + tunnel), `zscaler_nssweblog_raw` (web C2), and `microsoft_windows_raw` (process tree, service install, log clear). The DNS C2/tunnel alerts carry the resolved user via the 4624 binding.
 
-*OOB Detections:* 4688 process-tree, 4697 service install, and 1102 log-clear surface via native Windows analytics. DNS C2 beacon and DNS tunnel fire via custom correlation rules (now user-enriched).
-
----
 
 ### Scenario 20 — Server Breach → Cloud Takeover (Web Exploit → Reverse Shell → DNS Exfil → S3 Exfil)
 
-*Narrative:* A public web server is scanned, a web shell is uploaded and used to run commands, the server opens a reverse shell outbound, stages a DNS-tunnel exfil, and the attacker steals the server's EC2 instance-role credentials via SSRF/IMDS and uses them from an external IP to bulk-read and exfiltrate S3. **Pivot (on-prem):** the web server IP. The cloud stage links via the instance role; the on-prem↔cloud merge pre-stages for the identity feature.
+*Narrative:* A public web server is scanned, a web shell is uploaded and used to run commands, the server opens a reverse shell outbound, stages a DNS-tunnel exfil, and the attacker steals the server's EC2 instance-role credentials via SSRF/IMDS and uses them from an external IP to bulk-read and exfiltrate S3. **Pivot (on-prem):** the web server IP. The cloud stage links through the instance role.
 
 | Step | Module | Dataset | Event | Key Hunt Fields |
 |---|---|---|---|---|
@@ -308,9 +273,6 @@ These scenarios also exercise telemetry added specifically for them: Windows **4
 
 *Hunt:* Find the web server IP in `apache_httpd_raw` (web shell) then as `xdm.source.ipv4` in firewall egress and `infoblox_infoblox_raw` DNS tunnel. In `amazon_aws_raw`, find the instance role used from a non-AWS `sourceIPAddress` (IMDS theft) followed by bulk S3 reads.
 
-*OOB Detections:* AWS S3 data-exfil and off-instance credential use may fire native detectors. Apache web-attack, firewall egress, and DNS tunnel require custom correlation rules.
-
----
 
 ### Scenario 21 — Cloud Ransomware (Brute Force → Admin → Defense Evasion → Exfil → Encrypt → Key Destruction)
 
@@ -328,13 +290,10 @@ These scenarios also exercise telemetry added specifically for them: Windows **4
 
 *Hunt:* Chain the same principal / `sourceIPAddress` across AttachPolicy → StopLogging → S3 exfil → mass CopyObject-with-foreign-KMS → ScheduleKeyDeletion. The paired `GenerateDataKey` calls correctly show `sourceIPAddress` = s3.amazonaws.com.
 
-*OOB Detections:* AWS console brute force, AdministratorAccess grant, StopLogging, and "Suspicious objects encryption in an AWS bucket" fire as native detectors. KMS key destruction pairs with them for the impact stage.
-
----
 
 ### Scenario 22 — Perimeter Intrusion (Port Scan → Denied Inbound → VPN Brute Force → Web Exploit)
 
-*Narrative:* A single external attacker IP probes the edge: it port-scans the perimeter firewalls, floods high-volume denied-inbound connections, brute-forces the VPN gateway, then attempts to exploit the public web server (Log4Shell and injection). **Pivot:** the external attacker IP — pinned through the firewall generators so every ASA stage shares it.
+*Narrative:* A single external attacker IP probes the edge: it port-scans the perimeter firewalls, floods high-volume denied-inbound connections, brute-forces the VPN gateway, then attempts to exploit the public web server (Log4Shell and injection). **Pivot:** the external attacker IP — every stage uses the same address.
 
 | Step | Module | Dataset | Event | Key Hunt Fields |
 |---|---|---|---|---|
@@ -344,11 +303,8 @@ These scenarios also exercise telemetry added specifically for them: Windows **4
 | 4 | Apache httpd | `apache_httpd_raw` | Log4Shell exploitation probe | `${jndi:` pattern in request |
 | 5 | Apache httpd | `apache_httpd_raw` | Command/SQL injection payloads | injection patterns in URL |
 
-*Hunt:* Pivot on the attacker IP across `cisco_asa_raw` (port scan → denied burst → VPN brute force) and `apache_httpd_raw` (Log4Shell + injection). All ASA stages now share the pinned attacker IP for clean grouping.
+*Hunt:* Pivot on the attacker IP across `cisco_asa_raw` (port scan → denied burst → VPN brute force) and `apache_httpd_raw` (Log4Shell + injection).
 
-*OOB Detections:* Cisco ASA port scan, high-volume denied inbound, and VPN brute force fire via correlation rules; Apache Log4Shell/injection via web rules.
-
----
 
 ### Scenario 23 — Identity Attack → Cloud (MFA Fatigue + Tor Login → AWS SAML Federation → Privesc → Exfil)
 
@@ -362,18 +318,7 @@ These scenarios also exercise telemetry added specifically for them: Windows **4
 | 4 | AWS CloudTrail | `amazon_aws_raw` | AttachUserPolicy (AdministratorAccess) — as the victim | privilege escalation; victim principal |
 | 5 | AWS CloudTrail | `amazon_aws_raw` | S3 read-exfil chain — as the victim | ListBuckets → bulk GetObject |
 
-*Hunt:* Follow the victim username from `okta_sso_raw` (MFA bombing → Tor login) into `amazon_aws_raw` (`AssumeRoleWithSAML` roleSessionName → AttachUserPolicy → S3 exfil). The username is matched on both sides; XSIAM's identity-unification feature will collapse the Okta and AWS incidents into one.
+*Hunt:* Follow the victim username from `okta_sso_raw` (MFA bombing → Tor login) into `amazon_aws_raw` (`AssumeRoleWithSAML` roleSessionName → AttachUserPolicy → S3 exfil). The same username appears on both sides.
 
-*OOB Detections:* Okta MFA bombing and Tor/impossible-travel login fire as native ThreatInsight analytics; AWS AdministratorAccess grant and S3 exfil surface as native/rule detectors.
 
 ---
-
-### Cross-Module DNS/DHCP Correlation API
-
-The Infoblox NIOS module exposes two public functions that other scenarios can call via the orchestrator:
-
-* **`generate_dns_pair(config, client_ip, domain, q_type, dns_server_ip)`** — Returns `(list[str], "DNS_QUERY")` ready for `process_and_send()`. Automatically returns `NXDOMAIN` if the domain appears in `infoblox_threats.malicious_domains` or `dga_domains`; otherwise `NOERROR` with a synthesised response record matching the requested `q_type`. Calling pattern: `dns_logs, dns_name = infoblox_module.generate_dns_pair(config, src_ip, domain)`
-
-* **`generate_dhcp_ack(config, client_ip, client_mac, client_hostname)`** — Returns `(str, "DHCP_ACK")`. Used at the start of any scenario that involves a workstation being on network — establishes the IP→MAC→hostname triad in `infoblox_dhcp_raw` before connection events appear in firewall datasets. Enables the "who was using that IP at this time?" cross-dataset hunt query.
-
-DNS and DHCP correlation steps are automatically included in Scenarios 2 and 3 when the Infoblox NIOS module is in the selected modules list.

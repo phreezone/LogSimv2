@@ -1,4 +1,4 @@
-## Training Mode — Deterministic Bulk Stage & Live Stream
+# Training mode
 
 Training Mode turns LogSim into a repeatable classroom tool. Every other mode generates
 **realistic but random** logs, so users, IPs, hostnames, and attack steps change every run —
@@ -9,7 +9,7 @@ in the afternoon.
 It is offered **only in the Flask dashboard** (Threats & Scenarios tab → *Training Mode* panel).
 There is no CLI training mode.
 
-### The classroom flow
+## The classroom flow
 
 | Phase | Action | What it does |
 |---|---|---|
@@ -20,7 +20,7 @@ The morning and afternoon runs emit the **same events, in the same order, over t
 transport per log** — only the timestamps differ (backfilled vs live). This is the core
 *alignment* guarantee.
 
-### What is guaranteed (and what isn't)
+## What is guaranteed (and what isn't)
 
 **Reproducible (identical across every run of a pack):** the users, IPs, hostnames, GUIDs,
 event types, event counts, ordering, and the transport each log is sent over. A course guide
@@ -34,7 +34,7 @@ default window with no time-picker edits and no expiring absolute date ranges in
 > **Author guidance:** reference **content, never absolute dates**. "Build a rule for the
 > DCSync from user X on DC01" is stable; "the DCSync at 09:14 on March 24" is not.
 
-### How it works (under the hood)
+## How it works (under the hood)
 
 - **Content determinism** comes from seeding. The engine (`modules/training_engine.py`) seeds
   the global `random`, monkeypatches `uuid.uuid4` to a seeded generator, pins the Tor exit-node
@@ -52,7 +52,7 @@ default window with no time-picker edits and no expiring absolute date ranges in
   (so the run finishes in seconds and intra-scenario sequencing is preserved); in Stream they
   really sleep for live pacing.
 
-### Authoring packs
+## Authoring packs
 
 Packs live in `config.json` under `training_config.packs`. Each pack:
 
@@ -91,7 +91,7 @@ Packs live in `config.json` under `training_config.packs`. Each pack:
 > paces out live. Turn `benign_events_per_second_per_module` down if the volume is more than
 > your tenant needs.
 
-### Using it
+## Using it
 
 1. Dashboard → **Threats & Scenarios** tab → **Training Mode** panel.
 2. Pick a pack.
@@ -103,7 +103,7 @@ Runs are **exclusive**: only one training run at a time, and manual module gener
 disabled while a run is active (the engine seeds the global RNG and, for Bulk, freezes the
 clock — a concurrent generator would corrupt both).
 
-### Caveats
+## Caveats
 
 - **Long-lived process is fine.** The dashboard resets per-module counters (`reset_state()`)
   and caches before each run, so running Bulk and Stream in the same all-day dashboard process
@@ -116,7 +116,7 @@ clock — a concurrent generator would corrupt both).
   window. Once-per-day per pack is the intended cadence — add a suffix to the pack `seed` for a
   fresh IP set within the window.
 
-## Multi-Student Mode (capture-replay)
+## Multi-student mode (capture-replay)
 
 A class of up to ~50 students shares **one** XSIAM tenant, and every student needs the same
 attack story **re-keyed to their own identity** so their correlation rule fires only on their
@@ -146,11 +146,9 @@ output, and that students are pairwise disjoint. Configure via `training_config.
 **Cycle to a fresh block.** Each pack has a `seed` ("variant"); the UI's *Variant / seed* field +
 *New variant* button mint a new-but-structurally-equivalent block. Same seed reproduces exactly.
 
-### Design note — capture-replay is now the training model
+### Why replay a capture
 
-Capture-replay (once considered a future option over "regenerate twice") is now the model for
-training runs, because it both (a) makes every student's morning and afternoon byte-identical
-except timestamps — immune to the modules' clock-dependent RNG that made regeneration drift for
-some scenarios — and (b) is the natural way to produce isolated per-student copies. The one
-subtlety: shifting timestamps is stricter than blanking them, so epoch shifts are guarded to only
-move values near the anchor (a bare 10–19 digit ID is left alone).
+Replaying one capture keeps every student's morning and afternoon identical apart from
+timestamps, which regenerating the story can't guarantee because some modules draw random
+values from the clock. It is also the simplest way to give each student an isolated copy.
+Timestamp shifts only move values near the anchor time, so a bare 10–19 digit ID is left alone.

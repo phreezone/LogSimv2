@@ -39,7 +39,7 @@ every product's logs.
 | Check Point | `check_point_vpn_1_firewall_1_raw` | Syslog | [checkpoint.md](docs/modules/checkpoint.md) |
 | Fortinet FortiGate | `fortinet_fortigate_raw` | Syslog | [fortinet.md](docs/modules/fortinet.md) |
 | Palo Alto Networks NGFW | `panw_ngfw_traffic_raw`, `_url_raw`, `_threat_raw` | Syslog | [panw-ngfw.md](docs/modules/panw-ngfw.md) |
-| Zscaler | `zscaler_nssweblog_raw` | Syslog | [zscaler.md](docs/modules/zscaler.md) |
+| Zscaler | `zscaler_nssweblog_raw`, `zscaler_nssfwlog_raw` | Syslog | [zscaler.md](docs/modules/zscaler.md) |
 | Apache httpd | `apache_httpd_raw` | Syslog | [httpd.md](docs/modules/httpd.md) |
 | Infoblox NIOS | `infoblox_infoblox_raw` | Syslog | [infoblox.md](docs/modules/infoblox.md) |
 | VMware ESXi | `vmware_esxi_raw` | Syslog | [vmware-esxi.md](docs/modules/vmware-esxi.md) |
@@ -48,9 +48,10 @@ every product's logs.
 | Windows | `microsoft_windows_raw` | Windows Event Collector | [windows.md](docs/modules/windows.md) |
 | AWS CloudTrail | `amazon_aws_raw` | S3 | [aws.md](docs/modules/aws.md) |
 | Google Cloud | `google_cloud_logging_raw` | Pub/Sub | [gcp.md](docs/modules/gcp.md) |
-| Entra ID sign-ins and audit | `msft_azure_ad_raw`, `msft_azure_ad_audit_raw` | Cribl | [microsoft-entra.md](docs/modules/microsoft-entra.md) |
-| Entra Identity Protection, Azure Activity | `msft_azure_raw` | Cribl | [azure-activity.md](docs/modules/azure-activity.md) |
-| Office 365 (Exchange, SharePoint/OneDrive, Azure AD, DLP, General) | `msft_o365_*_raw` | Cribl | [microsoft-365.md](docs/modules/microsoft-365.md) |
+| Entra ID sign-ins, audit and Identity Protection | `msft_azure_ad_raw`, `msft_azure_ad_audit_raw`, `msft_o365_azure_ad_raw`, `msft_azure_raw` | Cribl | [microsoft-entra.md](docs/modules/microsoft-entra.md) |
+| Azure Activity, Storage, Key Vault, Azure AI, AKS | `msft_azure_raw` | Cribl | [azure-activity.md](docs/modules/azure-activity.md) |
+| Microsoft 365 (Exchange, SharePoint and OneDrive, DLP, Copilot, Power BI) | `msft_o365_*_raw` | Cribl | [microsoft-365.md](docs/modules/microsoft-365.md) |
+| Cortex XDR agent (real attacks on a lab workstation) | The agent's own data | WinRM | [xdr-orchestration.md](docs/modules/xdr-orchestration.md) |
 
 Every product can also be sent through Cribl when its own connection is not set up. See
 [Transports](docs/transports.md).

@@ -37,6 +37,6 @@ Adding a new log source is simple:
    }
    ```
 
-   If your module requires transport credentials or API keys (e.g., an HTTP Collector URL and key), add those to `.env` and reference them via `http_collectors` in `config.json` — never put secrets directly in `config.json`. See [Configuration](configuration.md#b-transport-configuration) for the full `http_collectors` schema.
+   If your module requires transport credentials or API keys (e.g., an HTTP Collector URL and key), add those to `.env` and reference them via `http_collectors` in `config.json` — never put secrets directly in `config.json`. See [Configuration](configuration.md#transports) for the full `http_collectors` schema.
 
 5. Run log_simulator.py. Your new module will automatically appear in the list.

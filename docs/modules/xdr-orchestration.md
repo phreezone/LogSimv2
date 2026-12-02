@@ -100,7 +100,8 @@ Atomic Red Team and the agent's `cyserver` service. Nothing fires unless it pass
 | `xdr_privesc` | Fodhelper UAC bypass, masqueraded `cmd.exe`, new local user |
 | `xdr_lolbin` | `wmic process call create`, `bitsadmin` download |
 
-`xdr_quick`, `xdr_reference` and `xdr_intrusion` are also CLI scenarios 25, 24 and 26. You can
+`xdr_reference`, `xdr_quick`, `xdr_intrusion`, `xdr_lateral`, `xdr_persistence` and
+`xdr_fullchain` are also terminal-menu scenarios 24 to 29. You can
 add your own stories as YAML files in `modules/xdr_orchestration/stories/`; `validate.py` checks
 each one, and a story with errors isn't loaded.
 

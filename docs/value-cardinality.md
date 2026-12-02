@@ -116,24 +116,17 @@ tail dominates, because a threat domain that recurs is the failure mode.
 
 Set it to `0` to pin everything back to the curated pools.
 
-## The dependency that nearly broke silently
+## Recognising a threat domain
 
-`infoblox_dns.generate_dns_pair` decides NXDOMAIN vs NOERROR by asking whether the
-domain is malicious. It used to answer by testing membership of the config pool:
+`infoblox_dns.generate_dns_pair` answers NXDOMAIN or NOERROR depending on whether the
+domain is malicious. It decides with `threat_domains.is_threat(domain, config)`, which
+recognises a generated domain by its family token and by an issue registry, and still honours
+the config pools.
 
-```python
-bad_domains  = set(threat_cfg['malicious_domains'] + threat_cfg['dga_domains'])
-is_malicious = domain in bad_domains
-```
-
-Generate domains without telling that test and it answers `False` for every one of
-them, so every C2 lookup starts resolving successfully -- quietly breaking both the
-NXDOMAIN storm rule and the "C2 domain resolves NOERROR" rule. It now calls
-`threat_domains.is_threat(domain, config)`, which recognises a generated domain by
-its family token and by an issue registry, and still honours the config pools.
-
-Anything else that needs to know "is this one of ours" must use the same call, never
-a pool membership test.
+Anything else that needs to know "is this one of ours" must use the same call, never a test
+for membership of the config pool. A pool test answers `False` for every generated domain, so
+C2 lookups would start resolving, and both the NXDOMAIN-storm rule and the "C2 domain resolves
+NOERROR" rule would stop firing.
 
 ## File names
 

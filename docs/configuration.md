@@ -1,4 +1,4 @@
-# Configuration (config.json)
+# Configuration
 
 `config.json` is the engine of the simulator — it defines all simulated environment data, event mixes, and transport settings. **You do not need to edit `config.json`** for a standard deployment. All environment-specific values (project IDs, account IDs, credentials) are set in your `.env` file and automatically substituted into `config.json` at startup. See [Fill in your `.env`](setup/3-create-your-env.md) for the full `.env` reference.
 
@@ -6,7 +6,7 @@
 
 Here is a breakdown of the key sections:
 
-## A. Global Simulator Settings
+## Global settings
 
 These settings control the simulator's overall behavior.
 
@@ -56,7 +56,7 @@ These settings control the simulator's overall behavior.
 
 **`threat_generation_levels`** — Defines the *minimum time in seconds* that must pass between threat events, per module. `0` means a threat can fire on any cycle. See [Threat levels](using/2-run-modules.md) for full details on each level.
 
-## B. Transport Configuration
+## Transports
 
 This section defines *how* logs are sent. Each module has a native transport — Syslog TCP, HTTP Collector, AWS S3, Google Cloud Pub/Sub, WEC, or the XSIAM Cribl receiver — and falls back to the Cribl receiver when that transport is not configured or fails. See [Transports](transports.md).
 
@@ -149,60 +149,9 @@ GCP credentials are set in `.env`. See [Google Cloud](setup/4-connect-your-tenan
 
 ---
 
-### AWS S3 Setup — CloudFormation (Recommended)
+### AWS S3 without CloudFormation
 
-The `CloudFormation/S3LogSim.yaml` template creates all required AWS infrastructure in a single stack. It provisions: an S3 bucket, an SQS notification queue (XSIAM polls this for new log files), an IAM user for LogSim (write-only S3 access), and an IAM role for XSIAM (read S3 + SQS). Permissions follow the principle of least privilege.
-
-> **Reference:** [AWS CloudFormation User Guide](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/GettingStarted.html) · [How XSIAM S3 ingestion works](https://docs.paloaltonetworks.com/cortex/cortex-xsiam)
-
-**Step-by-step:**
-
-1. Open the AWS Console → **CloudFormation** → **Create Stack** → **With new resources**.
-
-2. Under **Template source**, choose **Upload a template file** and upload `CloudFormation/S3LogSim.yaml`.
-
-3. Enter the stack parameters:
-
-   | Parameter | Description | Example |
-   |---|---|---|
-   | `BucketName` | Globally unique S3 bucket name for log storage | `myorg-logsim-cloudtrail-prod` |
-   | `ExternalId` | Secret string for XSIAM role assumption — generate a UUID | `550e8400-e29b-41d4-a716-446655440000` |
-
-4. Click through **Configure stack options** (defaults are fine) and **Create stack**. Wait for `CREATE_COMPLETE` (~2 minutes).
-
-5. Open the stack's **Outputs** tab. Copy these values:
-
-   | Output key | Where it goes |
-   |---|---|
-   | `LogSimulatorAccessKeyId` | `.env` → `aws_access_key_id` |
-   | `LogSimulatorSecretAccessKey` | `.env` → `aws_secret_access_key` |
-   | `S3BucketName` | `.env` → `S3_BUCKET_NAME` |
-   | `SQSQueueURL` | XSIAM data source configuration (SQS URL field) |
-   | `XSIAMRoleARN` | XSIAM data source configuration (Role ARN field) |
-   | `XSIAMRoleExternalId` | XSIAM data source configuration (External ID field) — same as the `ExternalId` parameter you entered |
-
-6. In XSIAM, create an **AWS S3** data source and fill in:
-   - **S3 Bucket Name** — from `S3BucketName` output
-   - **SQS Queue URL** — from `SQSQueueURL` output
-   - **Role ARN** — from `XSIAMRoleARN` output
-   - **External ID** — from `XSIAMRoleExternalId` output (the UUID you chose)
-   - **AWS Region** — the region you deployed the stack in
-   - **Select Audit logs and then check for use in Analytics**
-
-**Resources created by the CloudFormation stack:**
-
-| Resource | Type | Purpose |
-|---|---|---|
-| `<BucketName>` | S3 Bucket | LogSim writes gzipped CloudTrail JSON here |
-| `<BucketName>-sqs-queue` | SQS Queue | S3 notifies this queue on each new object; XSIAM polls it |
-| `xsiam-log-simulator-user-<BucketName>` | IAM User | LogSim identity — `s3:PutObject` on bucket only |
-| `XSIAM-S3-Collector-Role-<BucketName>` | IAM Role | XSIAM assumes this role — read S3 + read/delete SQS messages |
-
-**Manual teardown:** Delete the CloudFormation stack to remove all resources. The bucket has `DeletionPolicy: Delete` — empty it first if it contains objects.
-
----
-
-### AWS S3 Setup — Manual (without CloudFormation)
+The usual route is the CloudFormation template in [AWS](setup/4-connect-your-tenant.md#aws). To build the same resources by hand:
 
 1. Create a private S3 bucket (Block all public access enabled).
 2. Create an SQS queue. Add an S3 event notification on the bucket to send `s3:ObjectCreated:*` events to the queue.
@@ -212,68 +161,9 @@ The `CloudFormation/S3LogSim.yaml` template creates all required AWS infrastruct
 
 ---
 
-### GCP Pub/Sub Setup — Terraform (Recommended)
+### Google Cloud Pub/Sub without Terraform
 
-The `terraform/gcp_pubsub/` directory contains a complete Terraform configuration. It creates the Pub/Sub topic and subscription, two service accounts (one for LogSim to publish, one for XSIAM to subscribe), and all IAM bindings. The `apply_and_configure.sh` script runs Terraform and **automatically writes the correct values to your `.env` file**.
-
-> **Prerequisites:** [Install Terraform](https://developer.hashicorp.com/terraform/install) · [Authenticate gcloud](https://cloud.google.com/sdk/docs/authorizing) (`gcloud auth application-default login`)
->
-> **Reference:** [Google Cloud Pub/Sub overview](https://cloud.google.com/pubsub/docs/overview) · [Creating service account keys](https://cloud.google.com/iam/docs/keys-create-delete)
-
-**Step-by-step:**
-
-1. Navigate to the Terraform directory:
-   ```bash
-   cd terraform/gcp_pubsub
-   ```
-
-2. Copy the example variables file and set your GCP project ID:
-   ```bash
-   cp terraform.tfvars.example terraform.tfvars
-   # Edit terraform.tfvars — set: project_id = "your-gcp-project-id"
-   ```
-   The only required variable is `project_id`. All other variables (topic name, subscription name, service account names) have sensible defaults.
-
-3. Run the automated setup script:
-   ```bash
-   chmod +x apply_and_configure.sh
-   ./apply_and_configure.sh
-   ```
-   This script runs `terraform init` + `terraform apply`, extracts all outputs, saves service account key files (chmod 600), and **automatically rewrites your `.env`** with `GCP_PROJECT_ID`, `GCP_PUBSUB_TOPIC`, and `GCP_SERVICE_ACCOUNT_KEY_JSON`.
-
-4. At the end of the script, the XSIAM configuration values are printed to the terminal:
-   - **Project ID** — your GCP project ID
-   - **Subscription Name** — the pull subscription (default: `xsiam-logsim-pull`)
-   - **Service Account Key JSON** — full JSON for the XSIAM subscriber SA (also saved to `terraform/gcp_pubsub/xsiam-subscriber-key.json`)
-
-5. In XSIAM, create a **GCP Pub/Sub** data source and enter:
-   - **Project ID** — your GCP project ID
-   - **Subscription Name** — from the script output
-   - **Service Account Key** — paste the full JSON printed at the end of the script
-
-**Resources created by Terraform:**
-
-| Resource | Name (default) | Purpose |
-|---|---|---|
-| Pub/Sub topic | `xsiam-audit-logs` | LogSim publishes one JSON LogEntry per message here |
-| Pub/Sub subscription | `xsiam-logsim-pull` | XSIAM uses a pull subscription to ingest messages |
-| Service account | `logsim-publisher` | LogSim — `roles/pubsub.publisher` on the topic |
-| Service account | `xsiam-subscriber` | XSIAM — `roles/pubsub.subscriber` on the subscription + `roles/pubsub.viewer` on the topic |
-
-**Useful Terraform commands (run manually if needed):**
-```bash
-# Print the ready-to-paste .env block for LogSim:
-terraform -chdir=terraform/gcp_pubsub output -raw logsim_env_file
-
-# Print the XSIAM subscriber key JSON (paste into XSIAM data source):
-terraform -chdir=terraform/gcp_pubsub output -raw xsiam_sa_key_json
-```
-
-> **Important:** The `GCP_SERVICE_ACCOUNT_KEY_JSON` value in `.env` must be compact single-line JSON. Terraform uses `jsonencode(jsondecode(...))` to guarantee this. Do not reformat the key JSON or it will break dotenv parsing.
-
----
-
-### GCP Pub/Sub Setup — Manual (without Terraform)
+The usual route is the Terraform script in [Google Cloud](setup/4-connect-your-tenant.md#google-cloud). To build the same resources by hand:
 
 1. In the [GCP Console](https://console.cloud.google.com/) or with `gcloud`, create a Pub/Sub topic (e.g., `xsiam-audit-logs`).
 2. Create a pull subscription on that topic (e.g., `xsiam-logsim-pull`).
@@ -315,7 +205,7 @@ The remaining ceiling, ~2,500 events/s, is physical: the simulator is one Python
 and its threads share one core. Going beyond it (the WEC broker scales to ~25,000
 production workstations) would need generation split across processes.
 
-## C. Module-Specific Configuration
+## Module settings
 
 These sections allow modules to override global settings or provide their own metadata.
 
@@ -337,7 +227,7 @@ These sections allow modules to override global settings or provide their own me
 * **Example 1 (cisco_asa_config):** This module overrides the global syslog_port and sends to port 1514 instead.
 * **Example 2 (okta_config):** This module specifies its transport is http and tells the simulator to use the collector details found in `http_collectors["okta_collector"]`.
 
-## D. Simulated Environment & Threat Intel
+## The simulated company and threat intel
 
 These sections build the "world" your simulated logs live in. They provide realistic and consistent data for users, devices, and external sites.
 

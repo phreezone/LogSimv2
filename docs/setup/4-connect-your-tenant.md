@@ -195,7 +195,7 @@ CloudFormation template creates everything.
 7. Restart LogSim.
 
 To set this up without CloudFormation, see
-[AWS manual setup](../configuration.md#aws-s3-setup--manual-without-cloudformation).
+[AWS manual setup](../configuration.md#aws-s3-without-cloudformation).
 
 ---
 
@@ -235,6 +235,6 @@ You need [Terraform](https://developer.hashicorp.com/terraform/install) and the
 6. Restart LogSim.
 
 To set this up without Terraform, see
-[GCP manual setup](../configuration.md#gcp-pubsub-setup--manual-without-terraform).
+[GCP manual setup](../configuration.md#google-cloud-pubsub-without-terraform).
 
 **Next:** [Step 5 — Check data is flowing](5-check-data-is-flowing.md)
