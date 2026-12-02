@@ -10,5 +10,5 @@ LogSim also has a menu in the terminal where you started it. On Docker, open it 
 | 3 | Fires one threat from one module |
 | q | Quits LogSim, including the dashboard |
 
-The dashboard keeps working while the menu is open. See [How to run](../how-to-run.md) for
-each menu choice in detail.
+The dashboard keeps working while the menu is open. See [Terminal menu and run modes](../how-to-run.md)
+for each choice in detail.

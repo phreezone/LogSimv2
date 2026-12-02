@@ -1,6 +1,6 @@
 # Configuration (config.json)
 
-`config.json` is the engine of the simulator — it defines all simulated environment data, event mixes, and transport settings. **You do not need to edit `config.json`** for a standard deployment. All environment-specific values (project IDs, account IDs, credentials) are set in your `.env` file and automatically substituted into `config.json` at startup. See [Getting Started](getting-started.md) for the full `.env` reference.
+`config.json` is the engine of the simulator — it defines all simulated environment data, event mixes, and transport settings. **You do not need to edit `config.json`** for a standard deployment. All environment-specific values (project IDs, account IDs, credentials) are set in your `.env` file and automatically substituted into `config.json` at startup. See [Fill in your `.env`](setup/3-create-your-env.md) for the full `.env` reference.
 
 **Do not** commit credentials or real IP addresses to source control.
 
@@ -54,7 +54,7 @@ These settings control the simulator's overall behavior.
 
 ---
 
-**`threat_generation_levels`** — Defines the *minimum time in seconds* that must pass between threat events, per module. `0` means a threat can fire on any cycle. See [Threat Generation Levels](how-to-run.md#threat-generation-levels) for full details on each level.
+**`threat_generation_levels`** — Defines the *minimum time in seconds* that must pass between threat events, per module. `0` means a threat can fire on any cycle. See [Threat levels](using/2-run-modules.md) for full details on each level.
 
 ## B. Transport Configuration
 
@@ -133,7 +133,7 @@ This section defines *how* logs are sent. Each module has a native transport —
 
 The dict key (e.g., `"okta_collector"`) is referenced by the module's `collector_id` setting.
 
-**`aws_config`** — required for the AWS module. Contains `transport: "s3"` and a `users_and_roles` array defining the simulated IAM identities used to generate CloudTrail events. All AWS credentials (access key, secret key, bucket name, region, account ID) live in `.env` — see [Getting Started](getting-started.md) for the full `.env` reference.
+**`aws_config`** — required for the AWS module. Contains `transport: "s3"` and a `users_and_roles` array defining the simulated IAM identities used to generate CloudTrail events. All AWS credentials (access key, secret key, bucket name, region, account ID) live in `.env` — see [AWS](setup/4-connect-your-tenant.md#aws) in the setup guide, and `.env.example` for every setting.
 
 **`gcp_config`** — required for the GCP module. Contains `transport: "pubsub"`, the `gcp_project_id` and `pubsub_topic` (fallbacks if `GCP_PROJECT_ID` / `GCP_PUBSUB_TOPIC` env vars are not set), plus extensive simulated environment data (regions, service accounts, clusters, buckets, secrets, etc.). The `config.json` file ships with three placeholder strings that are automatically substituted at startup from your `.env` — **you do not need to edit `config.json` manually**:
 
@@ -145,7 +145,7 @@ The dict key (e.g., `"okta_collector"`) is referenced by the module's `collector
 
 Every `.env` key is matched in any letter case: at startup each key is also made available under its upper-case name, so `aws_account_id=` or `Cribl_Token=` works under Docker and Linux as well as on Windows (an upper-case key that is set always wins). If a variable is not set, its placeholder is replaced by a fixed stand-in (`418263950174` for the AWS account, `examplecorp-sim-prod` for the GCP project ID, `583920174625` for the GCP project number), so events sent through the Cribl fallback still carry well-formed ids. A stand-in never counts as a configured S3 or Pub/Sub destination.
 
-GCP credentials are set via `.env` — see [Getting Started](getting-started.md).
+GCP credentials are set in `.env`. See [Google Cloud](setup/4-connect-your-tenant.md#google-cloud) in the setup guide.
 
 ---
 
