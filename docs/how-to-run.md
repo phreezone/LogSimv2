@@ -47,7 +47,7 @@ run in full.
 
 - Each module counts its own time between threats.
 - The Microsoft modules fire threats as episodes after a 500-record benign warmup. See
-  [Threat model](modules/microsoft-entra.md#threat-model).
+  [Threat model](modules/microsoft-entra.md#threats).
 - A firewall's `mgmt_logging_suppressed` threat turns that device's logging off for 10–40
   minutes. At high threat levels this can look like a stalled module; logging comes back
   on its own.
