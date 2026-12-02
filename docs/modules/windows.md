@@ -56,8 +56,8 @@ Attack scenarios also use these scenario events:
 
 - One worker runs for each active workstation, plus one for the domain controllers and one
   for threats. `endpoint_cap` (`active: 800`, `core: 500`) sets how many workstations are
-  active: 500 core hosts every day, and 300 more that rotate daily. A new hire's machine
-  stays idle until their `start_date`.
+  active: 500 core hosts every day, and 300 more that rotate daily. If you turn on
+  `user_behavior.onboarding`, a new hire's machine stays idle until their `start_date`.
 - `wks_interval_multiplier` (default 10.0) sets how often each workstation sends. See
   [Configuration](../configuration.md).
 - Events go out at their own timestamps, so a process's 4689 exit arrives when the process

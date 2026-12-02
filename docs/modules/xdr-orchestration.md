@@ -28,10 +28,33 @@ Everything about the target lives in `.env`. You never edit `config.json` to poi
 | `XDR_TARGET_TRANSPORT` | `winrm` | `stub` runs without a box, for development |
 | `XDR_TARGET_EGRESS_IP` | | The office's public address, for internet-facing logs such as Zscaler |
 | `XDR_EMAIL_DOMAIN` | | Used to build the user's email if the box doesn't report one |
+| `XDR_TARGET_LABEL` | The host | The box's name in the console's agent picker |
+| `XDR_TARGET2_*`, `XDR_TARGET3_*`, … | | More boxes. See [More than one box](#more-than-one-box) |
 | `XSIAM_API_BASE`, `XSIAM_API_KEY_ID`, `XSIAM_API_KEY` | | A Standard API key. Optional, but needed for the scorecard and for switching the agent between alert and block |
 
 The user, host name and internal address come from the box itself, so the synthetic logs match
 whatever machine you point at.
+
+### More than one box
+
+Add more boxes with a numbered prefix: the first box is the unnumbered `XDR_TARGET_*` block,
+the second is `XDR_TARGET2_*`, and so on. Each box takes the same settings, and the numbering
+stops at the first gap.
+
+```bash
+XDR_TARGET_HOST=<first box>
+XDR_TARGET_LABEL=Alert-policy box
+XDR_TARGET2_HOST=<second box>
+XDR_TARGET2_WINRM_USER=<local admin>
+XDR_TARGET2_WINRM_PASSWORD=<password>
+XDR_TARGET2_LABEL=Prevent-policy box
+```
+
+With more than one box, preflight gets an agent picker and **Run a story** gets a checkbox per
+box. Each checked box runs the story at the same time as a separate run, with its own
+preflight, identity and scorecard. For example, fire one story at an alert-policy box and a
+prevent-policy box to compare what XSIAM does with each. The boxes don't interact; this
+isn't lateral movement from one box to another.
 
 ## Prepare the box
 
