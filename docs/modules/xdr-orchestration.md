@@ -72,6 +72,54 @@ The installer registers a **LogSim XDR Self-Heal** task that reruns it at boot a
 rerun restores WinRM and installs anything a newly added story needs, so you run it once. Run
 it with `-Uninstall` to remove everything.
 
+### Windows Firewall
+
+The console connects to the box on one port: WinRM, TCP 5985, inbound from the console's
+address. Everything else the box does is outbound.
+
+The installer limits the built-in **Windows Remote Management (HTTP-In)** rule to the
+console's address. That still leaves the console blocked when:
+
+| Cause | Fix |
+|---|---|
+| The box's network is **Public**. The built-in rule covers only Domain and Private networks, and the Public one allows only the box's own subnet | Make the network Private (`Set-NetConnectionProfile -NetworkCategory Private`), or add the rule below |
+| The box sees the console at another address (a second network card, NAT, a VPN) | Before running the script, set `$ConsoleIP` at its top to the address the box sees |
+| WinRM over HTTPS (`XDR_TARGET_WINRM_SCHEME=https`) | The installer opens only 5985. Add the rule below with `-LocalPort 5986` and create an HTTPS listener |
+| Group Policy manages the firewall and ignores local rules | Add the rule to the GPO |
+| The Cortex agent's host firewall profile blocks inbound | Allow TCP 5985 from the console in the box's host firewall profile in Cortex |
+
+A rule that works on every network type, run elevated on the box (`-Uninstall` removes it):
+
+```powershell
+New-NetFirewallRule -DisplayName 'LogSim WinRM (scoped)' -Direction Inbound -Protocol TCP -LocalPort 5985 -RemoteAddress <console IP> -Profile Any -Action Allow
+```
+
+Check it from the console machine. `TcpTestSucceeded` should be `True`:
+
+```powershell
+Test-NetConnection <box> -Port 5985
+```
+
+On a dedicated lab box you can turn Windows Firewall off instead. Group Policy may turn it
+back on, and this doesn't affect the Cortex host firewall:
+
+```powershell
+Set-NetFirewallProfile -Profile Domain,Private,Public -Enabled False
+```
+
+Windows Firewall allows all outbound traffic by default. If outbound is restricted, the box
+needs:
+
+| Destination | Used by |
+|---|---|
+| The console's URL | The installer and self-heal task: the provisioning list and readiness reports |
+| `www.powershellgallery.com`, `github.com`, `raw.githubusercontent.com`, and their download hosts | Installing Atomic Red Team, its tests, Mimikatz and LaZagne |
+| `live.sysinternals.com` (443) | ProcDump |
+| `downloads.sourceforge.net` (443) | Process Hacker |
+| `wildfire.paloaltonetworks.com` (80) | `xdr_wildfire`, at run time |
+
+The installer's last step reports whether the box can reach Sysinternals and WildFire.
+
 Before any run, **preflight** checks the `.env` settings, WinRM sign-in, the box's identity,
 Atomic Red Team and the agent's `cyserver` service. Nothing fires unless it passes.
 
