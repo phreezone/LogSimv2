@@ -1,7 +1,7 @@
 # Firewall & VPN management plane
 
-Until 2026-10-19 the firewall modules emitted only data-plane traffic and VPN sessions.
-Management-plane attacks (admin access to the device itself, config and route edits,
+Besides data-plane traffic and VPN sessions, the firewall modules model the management
+plane. Management-plane attacks (admin access to the device itself, config and route edits,
 turning logging off, harvesting configs, SNMP abuse) are a large share of the
 gocortexio advisory corpus (`network.firewall` 73 patterns, `vpn_gateway` 58). This
 adds a coherent admin baseline and five threats, taken from the corpus's MANAGEMENT
@@ -72,8 +72,3 @@ Checked against the official content packs (demisto/content, `*_2_11.xif`):
   only FireWall-1, URL Filtering, SmartDefense, Application Control and Identity
   Awareness, so the audit records are raw-only (useful for hunts and correlation
   rules). SNMP stays in FW-1 and is modeled.
-
-Tenant verification: `_local_validation/mgmt_plane_probe.py send|read` drives every
-generator with a marker admin account and marker SNMP device IPs, then reports the
-dataset, the parsed `_json` and the XDM fields each event produced. End-to-end:
-`_local_validation/threat_harness.py fire net:<asa|fgt|cp|ftd>:<threat>`.

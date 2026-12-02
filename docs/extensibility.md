@@ -1,42 +1,71 @@
-# Extensibility: Adding a New Module
+# Adding a module
 
-Adding a new log source is simple:
+A module is one Python file in `modules/`. LogSim loads every file there at startup, so a
+new module shows up in the dashboard and the terminal menu with no other registration.
 
-1. Create a new file (e.g., my_new_firewall.py) in the modules/ directory.
-2. At the top of the file, define the module's "contract":
-   ```python
-   NAME = "My New Firewall"
-   DESCRIPTION = "Simulates my new firewall logs."
-   XSIAM_VENDOR = "MyVendor"
-   XSIAM_PRODUCT = "MyProduct"
-   CONFIG_KEY = "my_new_firewall_config"  # Must match a key in config.json
-   ```
+## 1. Declare the module
 
-3. Create the main generate_log function with the standard signature:
-   ```python
-   def generate_log(config, scenario=None, threat_level="Realistic", benign_only=False):
-       if benign_only:
-           # return generate_benign_log(config)
-           pass
+At the top of `modules/my_firewall.py`:
 
-       if scenario:
-           # return generate_scenario_log(config, scenario)
-           pass
+```python
+NAME = "My Firewall"
+DESCRIPTION = "Simulates My Firewall syslog."
+CONFIG_KEY = "my_firewall_config"        # its section in config.json
+XSIAM_VENDOR = "MyVendor"                # the dataset becomes myvendor_myproduct_raw
+XSIAM_PRODUCT = "MyProduct"
+NATIVE_TRANSPORT = "syslog"              # syslog, http, s3, pubsub, wec or cribl
+SOURCE_IDENTIFIER = "af01292940d7426594d3d3e55ae17ee0"  # Cribl fallback route (generic UUID)
+```
 
-       # ... logic to generate a random benign or threat log ...
-       log_string = "my log line"
-       return log_string
-   ```
+`NATIVE_TRANSPORT` and `SOURCE_IDENTIFIER` decide how logs reach XSIAM. See
+[Transports](transports.md).
 
-4. Add a new section to `config.json` for your module's non-secret settings (hostname, port, event mix, simulated environment data):
-   ```json
-   "my_new_firewall_config": {
-     "transport": "syslog",
-     "syslog_port": 1520,
-     "hostname": "MY-FW-01"
-   }
-   ```
+## 2. Write `generate_log`
 
-   If your module requires transport credentials or API keys (e.g., an HTTP Collector URL and key), add those to `.env` and reference them via `http_collectors` in `config.json` — never put secrets directly in `config.json`. See [Configuration](configuration.md#b-transport-configuration) for the full `http_collectors` schema.
+```python
+def generate_log(config, scenario=None, threat_level="Realistic",
+                 benign_only=False, context=None, scenario_event=None):
+    if scenario_event:          # a named threat: on-demand fire or a scenario step
+        return _threat(config, scenario_event, context), scenario_event
+    if benign_only:
+        return _benign(config)
+    ...
+```
 
-5. Run log_simulator.py. Your new module will automatically appear in the list.
+Return one log, a list of logs, or a `(logs, event_name)` tuple. Return the threat's name
+with a threat so the dashboard counts it. `context` carries a scenario's shared user, host
+and addresses; use it when present so every step names the same people.
+
+## 3. List the threats
+
+```python
+def get_threat_names():
+    return ["port_scan", "c2_beacon"]
+
+ANALYTIC_ALERTS = {"port_scan": "Port scan"}   # threat -> the XSIAM alert it triggers
+```
+
+All threats run in long-running sessions. Only those in `ANALYTIC_ALERTS` are offered on
+demand on the dashboard's **Fire Individual Threat** list.
+
+## 4. Add its settings
+
+Add a section to `config.json` for the module's non-secret settings:
+
+```json
+"my_firewall_config": {
+  "transport": "syslog",
+  "syslog_port": 1520,
+  "hostname": "MY-FW-01"
+}
+```
+
+Put URLs, keys and passwords in `.env`, never in `config.json`. An HTTP module names its
+collector through `http_collectors`. See [Configuration](configuration.md#transports).
+
+Draw users from the shared pickers in `modules/session_utils.py`, not your own list, so your
+module's users and addresses match every other feed.
+
+## 5. Run it
+
+Start LogSim. The module appears on the **Modules** tab.

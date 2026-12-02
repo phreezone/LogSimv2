@@ -164,6 +164,7 @@ Resources:
                   - "sqs:ReceiveMessage"
                   - "sqs:DeleteMessage"
                   - "sqs:GetQueueAttributes"
+                  - "sqs:ChangeMessageVisibility"  # in Cortex's minimum set for the S3 collector
                 Resource: !GetAtt SQSNotificationQueue.Arn
 
 Outputs:

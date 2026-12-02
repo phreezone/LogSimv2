@@ -1,9 +1,7 @@
 # Bad User identity map — what to link in an XSIAM unified user profile
 
 Every identifier a LogSim user appears under, which feeds and fields carry it, and the
-rule that derives it from the AD account. Built 2026-11-05 from a full Bad User run
-(39,038 records, every feed, most of the allowed threats) with
-`_local_validation/baduser_identity_inventory.py`; example values are for `k.zhang`.
+rule that derives it from the AD account. Example values are for `k.zhang`.
 
 The anchor is the AD `sAMAccountName` — the key of `config.json` → `user_profiles`.
 Everything below is either a fixed format of it, a value stored in that profile, or a
@@ -66,25 +64,7 @@ as the IP. A join on the egress alone pairs the target with every other account 
 9. Host: hostname ↔ FQDN (append `.examplecorp.local`) ↔ MAC ↔ internal IP (Infoblox DHCP leases carry all of them).
 10. Internal IP ↔ egress IP: firewall NAT fields (§2).
 
-## 4. Linking gaps found and fixed (2026-11-05)
-
-- **A. Cloud device names now match the computer.** Entra `deviceDetail.displayName`,
-  SharePoint `DeviceDisplayName`, Entra audit device objects and the campaigns used
-  `KZHANG-PC` / `K.ZHANG-PC` / `K-Phone`; they now carry the configured hostnames
-  (`SALES-LT-009`, phone `KZHANG-GALAXYS24`) via `azure_common.device_name()` →
-  `session_utils.user_device_name()`. The machine-account SSO scenario signs in as the
-  real computer account (`SALES-LT-009$`).
-- **B. One PUID per person.** `azure_common.user_puid()` (`1003` + 12 hex) is both the Azure
-  Activity `puid` claim and the Exchange mailbox-row `UserKey` (Exchange used its own hash).
-- **C. Stable AWS identity ids.** An IAM user has one `AIDA…` principalId and one long-lived
-  `AKIA…` key (about a third of users hold a second, used ~1 call in 5); roles have one
-  `AROA…` id. Temporary `ASIA…` STS keys and `AROA…:session` principals still vary per
-  session, as in AWS. Role ids generated inside individual threat functions are still random.
-- **D. Still open: no on-prem attributes on Entra records** unless the CIE identity map
-  (`state/cie_identity_map.json`) is populated: `onPremisesSecurityIdentifier` /
-  `onPremisesSamAccountName` are what tie the Entra object to the AD SID.
-
-## 5. XSIAM Unified Human Identity correlation rules
+## 4. XSIAM Unified Human Identity correlation rules
 
 XSIAM builds a Unified Human Identity from **identity assets** in the inventory (Settings →
 Configurations → Identity Configuration → Correlation Rules). A rule compares one attribute
@@ -136,7 +116,7 @@ Notes:
   assets to group unless the same accounts exist in a connected provider (see §6). The
   examples above use `examplecorp.com`; substitute your own UPN domain.
 
-## 6. Portability: what works with and without an identity provider
+## 5. Portability: what works with and without an identity provider
 
 LogSim is meant to be downloaded and run by anyone, and most people will have no Entra
 tenant, no Cloud Identity Engine (CIE) and no identity license. The shipped setup is
