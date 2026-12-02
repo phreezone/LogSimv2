@@ -126,28 +126,59 @@ GCP credentials are set in `.env`. See [Google Cloud](setup/4-connect-your-tenan
 
 ### AWS S3 without CloudFormation
 
-The usual route is the CloudFormation template in [AWS](setup/4-connect-your-tenant.md#aws). To build the same resources by hand:
+The usual route is the template in [AWS](setup/4-connect-your-tenant.md#aws). To build the
+same resources by hand, create everything in one region:
 
-1. Create a private S3 bucket (Block all public access enabled).
-2. Create an SQS queue. Add an S3 event notification on the bucket to send `s3:ObjectCreated:*` events to the queue.
-3. Create an IAM user for LogSim with an inline policy granting `s3:PutObject` on `arn:aws:s3:::<bucket>/*`.
-4. Create an IAM role with a trust policy allowing `006742885340` (Palo Alto Networks XSIAM account) to `sts:AssumeRole` with your chosen External ID. Attach a policy granting `s3:GetObject` on the bucket and `sqs:ReceiveMessage`/`sqs:DeleteMessage`/`sqs:GetQueueAttributes` on the queue.
-5. Populate `.env` with the IAM user access key/secret, bucket name, and region (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `S3_BUCKET_NAME`, `AWS_REGION`). No edits to `config.json` are needed — `AWS_ACCOUNT_ID` in `.env` automatically substitutes `PLACEHOLDER_AWS_ACCOUNT_ID` throughout the configuration at startup.
+1. **Bucket.** A private S3 bucket (Block all public access on). Add lifecycle rules that
+   expire `AWSLogs/` after 30 days and `logsim-healthcheck/` after 1 day; LogSim never
+   deletes what it writes.
+2. **Queues.** A standard SQS queue, and a second queue as its dead-letter queue (maximum
+   receives 5). The main queue's access policy lets `s3.amazonaws.com` call
+   `SQS:SendMessage`.
+3. **Notification.** On the bucket, an event notification for `s3:ObjectCreated:*` with the
+   prefix filter `AWSLogs/`, sent to the main queue. Without the prefix filter XSIAM is told
+   about the health-check file too, fails to read it as CloudTrail, and ingestion stalls.
+4. **LogSim user.** An IAM user with an access key and this policy:
+   `s3:PutObject` and `s3:DeleteObject` on `arn:aws:s3:::<bucket>/*`, and `s3:ListBucket` on
+   `arn:aws:s3:::<bucket>` (the health check uses it).
+5. **XSIAM role.** An IAM role whose trust policy lets account `006742885340` (Palo Alto
+   Networks) call `sts:AssumeRole` with the condition `sts:ExternalId` = your UUID. Its
+   policy allows `s3:GetObject` on `arn:aws:s3:::<bucket>/*`, `s3:ListBucket` on the bucket,
+   and `sqs:ReceiveMessage`, `sqs:DeleteMessage`, `sqs:GetQueueAttributes` and
+   `sqs:ChangeMessageVisibility` on the main queue.
+
+Then continue from [Fill in `.env`](setup/4-connect-your-tenant.md#2-fill-in-env), using the
+user's access key, the bucket, the role ARN and the queue URL.
+
+To have LogSim use a named AWS CLI profile instead of a key in `.env`, set `AWS_PROFILE` and
+leave `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` empty.
 
 ---
 
 ### Google Cloud Pub/Sub without Terraform
 
-The usual route is the Terraform script in [Google Cloud](setup/4-connect-your-tenant.md#google-cloud). To build the same resources by hand:
+The usual route is the Terraform in [Google Cloud](setup/4-connect-your-tenant.md#google-cloud).
+To build the same resources by hand in one project:
 
-1. In the [GCP Console](https://console.cloud.google.com/) or with `gcloud`, create a Pub/Sub topic (e.g., `xsiam-audit-logs`).
-2. Create a pull subscription on that topic (e.g., `xsiam-logsim-pull`).
-3. Create a service account for LogSim. Grant it `roles/pubsub.publisher` on the topic. Download its JSON key.
-4. Create a second service account for XSIAM. Grant it `roles/pubsub.subscriber` on the subscription and `roles/pubsub.viewer` on the topic. Download its JSON key.
-5. In `.env`, set `GCP_PROJECT_ID`, `GCP_PROJECT_NUMBER`, and `GCP_PUBSUB_TOPIC`.
-6. Set `GCP_SERVICE_ACCOUNT_KEY_JSON` to the LogSim service account key **collapsed to a single line** (no literal newlines; `\n` escape sequences in `private_key` must remain as two-character sequences).
-7. The simulator substitutes all `PLACEHOLDER_GCP_*` values from your `.env` at startup — no manual edits to `config.json` are needed.
-8. In XSIAM, create a **GCP Pub/Sub** data source: enter your project ID, the subscription name, and paste the XSIAM service account key JSON.
+1. Turn on the **Pub/Sub** and **IAM** APIs.
+2. Create a topic, for example `xsiam-audit-logs`.
+3. Create a **pull** subscription on it, for example `xsiam-logsim-pull`, with a 60-second
+   acknowledgement deadline and 7-day retention.
+4. Create a service account for LogSim. On the topic, grant it **Pub/Sub Publisher**.
+   Create a JSON key.
+5. Create a service account for XSIAM. On the subscription, grant it **Pub/Sub
+   Subscriber**; on the topic, grant it **Pub/Sub Viewer**. Create a JSON key.
+6. In `.env`, set `GCP_PROJECT_ID`, `GCP_PROJECT_NUMBER` and `GCP_PUBSUB_TOPIC`. For the
+   LogSim key, either:
+   - set `GCP_SERVICE_ACCOUNT_KEY_JSON` to the key on one line. Leave the backslash-n
+     sequences inside `private_key` as they are; don't turn them into real line breaks. Or
+   - set `GOOGLE_APPLICATION_CREDENTIALS` to the key file's path. On Docker, put the file in
+     the `secrets` folder and use `/app/secrets/<file>.json` (see
+     [Files the .env points to](setup/2a-run-in-docker.md#files-the-env-points-to)).
+
+   If both are set, `GCP_SERVICE_ACCOUNT_KEY_JSON` wins.
+7. Continue from [Add the data source in XSIAM](setup/4-connect-your-tenant.md#3-add-the-data-source-in-xsiam-1),
+   using the XSIAM key file and your subscription name.
 
 ### Delivery: buffers, not limits
 
