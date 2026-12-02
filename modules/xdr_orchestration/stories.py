@@ -1418,7 +1418,15 @@ def get_persist_events_story() -> Story:
                  _builtin("T1053.005", "schtasks_persist"), cleanup=True),
             Step("Persistence - Create Account: net user /add a local account and add "
                  "it to Administrators.", _builtin("T1136.001", "local_account_add"),
-                 cleanup=True),
+                 cleanup=True,
+                 # Identity half: a 4720 (local account created) and a 4732 (added to
+                 # Administrators) on the box, named after the account the builtin made
+                 # (outputs["user"]), gated on it actually creating / elevating it. These
+                 # ride the WEC identity plane regardless of the network-vendor selection.
+                 network=[
+                     NetworkEvent("Windows Event Log", "LOCAL_ACCOUNT_CREATED", only_if_output="created"),
+                     NetworkEvent("Windows Event Log", "PRIV_GROUP_ADD", only_if_output="admin_added"),
+                 ]),
             Step("Persistence - Event Triggered Execution: IFEO SilentProcessExit with "
                  "MonitorProcess plus GlobalFlag 0x200 on notepad.",
                  _builtin("T1546.012", "silent_process_exit"), cleanup=True),

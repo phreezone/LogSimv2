@@ -11057,6 +11057,34 @@ def _generate_scenario_event(scenario_event, config, context):
         target = (context or {}).get("target_user") or user["username"]
         return json.dumps(_build_4725(user, config, target_username=target,
                                       target_sid=_stable_user_sid(target))), "account_disable"
+    if ev in ("LOCAL_ACCOUNT_CREATED", "ACCOUNT_CREATED"):
+        # 4720 — a LOCAL account was created on the box (XDR: net user /add). Re-logged
+        # as a workstation event (Computer = the box; Target/Subject domain = the box's
+        # own short name) so it aligns with the endpoint's local account rather than a
+        # domain account. target_user is the exact name the real technique created.
+        target = (context or {}).get("target_user")
+        if not target:
+            return None
+        host = _fqdn(user["hostname"], config)
+        short = host.split(".")[0].upper()
+        sid = _local_machine_sid(host)
+        return json.dumps(_rehost_to_endpoint(
+            _build_4720(user, config, target_username=target, target_sid=sid,
+                        new_uac_value=_UAC_NORMAL_ACCOUNT),
+            host, TargetDomainName=short, SubjectDomainName=short)), "local_account_created"
+    if ev in ("PRIV_GROUP_ADD", "LOCAL_GROUP_ADD"):
+        # 4732 — that local account was added to the local Administrators group on the
+        # box (the second half of local_account_add). Same local framing as the 4720.
+        member = (context or {}).get("target_user")
+        if not member:
+            return None
+        host = _fqdn(user["hostname"], config)
+        short = host.split(".")[0].upper()
+        sid = _local_machine_sid(host)
+        return json.dumps(_rehost_to_endpoint(
+            _build_4732(user, config, member_name=f"{short}\\{member}", member_sid=sid,
+                        target_group="Administrators", target_domain="Builtin"),
+            host, TargetDomainName="Builtin", SubjectDomainName=short)), "priv_group_add"
     if ev in ("OBJECT_ACCESS", "AUDITED_FILE_ACCESS"):
         # Scenario callers may pin the object; otherwise use the audited pool.
         obj = (context or {}).get("object_name")

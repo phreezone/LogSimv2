@@ -47,6 +47,13 @@ def _select_steps(steps, only_steps, skip_steps):
     return pairs
 
 
+# Modules that carry IDENTITY alignment rather than a pickable network vendor. Their
+# per-step events (e.g. a 4720/4732 account-creation pair pinned to the box) emit
+# alongside the technique regardless of the run's network-vendor selection, the same
+# way the DHCP/logon anchors do. _emit still no-ops cleanly if the module isn't loaded.
+_IDENTITY_MODULES = {"Windows Event Log"}
+
+
 def _emit(all_modules, module_key, event, context, config, verbose=True):
     """Emit one synthetic network log via the named module, mirroring the proven
     scenario pattern (module.generate_log(...) -> process_and_send). process_and_send
@@ -432,7 +439,11 @@ def run_story(all_modules, config, story: Optional[Story] = None, *,
                                       "url": outs.get("url"),
                                       # A fetched host (e.g. the cradle's remote url)
                                       # pins the perimeter egress to the real dest.
-                                      "domain": outs.get("host")}.items() if v}
+                                      "domain": outs.get("host"),
+                                      # A created local account (local_account_add) names
+                                      # the aligned 4720/4732 identity events after the
+                                      # very account the technique just made.
+                                      "target_user": outs.get("user")}.items() if v}
         for ne in step.network:
             # Conditional event: emit only if the real technique took that path this
             # run (e.g. a cradle run that actually fetched a remote url). A gated-off
@@ -440,7 +451,11 @@ def run_story(all_modules, config, story: Optional[Story] = None, *,
             gate = getattr(ne, "only_if_output", None)
             if gate and not outs.get(gate):
                 continue
-            if ne.module not in vendors:
+            # Identity-plane events (Windows account/logon telemetry) ride the same
+            # rails as the anchors and align the IDENTITY half of the incident, so they
+            # are not gated by the network-vendor checkboxes (which pick FW/proxy/DNS
+            # vendors). Everything else must be a selected vendor.
+            if ne.module not in vendors and ne.module not in _IDENTITY_MODULES:
                 k = f"{ne.module}/{ne.event}"
                 summary["vendors_skipped"][k] = summary["vendors_skipped"].get(k, 0) + 1
                 continue
