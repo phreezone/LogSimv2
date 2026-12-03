@@ -77,18 +77,18 @@ it with `-Uninstall` to remove everything.
 The console connects to the box on one port: WinRM, TCP 5985, inbound from the console's
 address. Everything else the box does is outbound.
 
-The installer limits the built-in **Windows Remote Management (HTTP-In)** rule to the
-console's address. That still leaves the console blocked when:
+The installer adds a **LogSim WinRM (scoped)** rule that allows TCP 5985 from the console's
+address on Domain, Private and Public networks, and the self-heal task puts it back if it's
+removed. The console is still blocked when:
 
 | Cause | Fix |
 |---|---|
-| The box's network is **Public**. The built-in rule covers only Domain and Private networks, and the Public one allows only the box's own subnet | Make the network Private (`Set-NetConnectionProfile -NetworkCategory Private`), or add the rule below |
 | The box sees the console at another address (a second network card, NAT, a VPN) | Before running the script, set `$ConsoleIP` at its top to the address the box sees |
-| WinRM over HTTPS (`XDR_TARGET_WINRM_SCHEME=https`) | The installer opens only 5985. Add the rule below with `-LocalPort 5986` and create an HTTPS listener |
-| Group Policy manages the firewall and ignores local rules | Add the rule to the GPO |
+| WinRM over HTTPS (`XDR_TARGET_WINRM_SCHEME=https`) | Create the HTTPS listener, then rerun the script with `-Refresh`. It adds 5986 to the rule once a listener exists |
+| Group Policy manages the firewall and ignores local rules | Add the rule below to the GPO |
 | The Cortex agent's host firewall profile blocks inbound | Allow TCP 5985 from the console in the box's host firewall profile in Cortex |
 
-A rule that works on every network type, run elevated on the box (`-Uninstall` removes it):
+The same rule by hand, run elevated on the box (`-Uninstall` removes it):
 
 ```powershell
 New-NetFirewallRule -DisplayName 'LogSim WinRM (scoped)' -Direction Inbound -Protocol TCP -LocalPort 5985 -RemoteAddress <console IP> -Profile Any -Action Allow
