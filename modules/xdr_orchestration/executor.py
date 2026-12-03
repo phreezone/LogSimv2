@@ -336,6 +336,11 @@ class DryRunExecutor:
                 except Exception:
                     pass
             res.outputs = outs
+        elif payload == "local_account_add" and action == "execute":
+            # Model the created local account so the aligned 4720/4732 identity events
+            # (gated on created / admin_added, named after this user) emit with no box.
+            res.outputs = {"user": f"logsim{params['tag']}", "created": True,
+                           "admin_added": True, "dry_run": True}
         res.command = f"builtin:{payload}"
         return res
 
