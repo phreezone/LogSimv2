@@ -200,8 +200,14 @@ TECHNIQUE_CATALOG = {
                                       "Credential Gathering",
                                       "SAM", "Registry Hive", "reg save", "Credential Dump"]},
     "T1003.003": {"tactic": "Credential Access", "technique": "OS Credential Dumping: NTDS",
-                  "expected_alerts": ["esentutl", "NTDS", "Credential Gathering", "Credential Dump",
-                                      "Shadow Copy"]},
+                  # Confirmed 2026-12-03: copying the LIVE SAM hive through VSS raised four
+                  # HIGH analytics. The earlier scratch .edb produced none, so the gap was
+                  # the target file, not the detector. Cortex maps these to T1003.002 (SAM).
+                  "expected_alerts": ["Uncommon filesystem registry SAM hive access by a lolbin actor in a shadow copy folder",
+                                      "Uncommon creation or access operation of sensitive shadow copy by a high-risk process",
+                                      "Credential Gathering Protection",
+                                      "esentutl", "NTDS", "Credential Gathering",
+                                      "Credential Dump", "Shadow Copy"]},
     "T1555":     {"tactic": "Credential Access", "technique": "Credentials from Password Stores",
                   "expected_alerts": ["LaZagne", "Credential", "Password Store", "Hacktool", "Credential Gathering"]},
     "T1218.005": {"tactic": "Defense Evasion", "technique": "System Binary Proxy Execution: Mshta",
@@ -213,7 +219,11 @@ TECHNIQUE_CATALOG = {
     "T1070.001": {"tactic": "Defense Evasion", "technique": "Indicator Removal: Clear Windows Event Logs",
                   "expected_alerts": ["Clear", "Event Log", "wevtutil", "Indicator Removal", "Log Clear"]},
     "T1543.003": {"tactic": "Persistence", "technique": "Create or Modify System Process: Windows Service",
-                  "expected_alerts": ["Service", "New Service", "sc.exe", "Service Creation", "Persistence"]},
+                  # Confirmed 2026-12-03: the service start (sc.exe -> cmd.exe) raised the
+                  # high-integrity LOLBIN analytic; no separate "service created" name fired.
+                  "expected_alerts": ["LOLBIN process executed with a high integrity level",
+                                      "Service", "New Service", "sc.exe",
+                                      "Service Creation", "Persistence"]},
     "T1546.003": {"tactic": "Persistence", "technique": "Event Triggered Execution: WMI Event Subscription",
                   "expected_alerts": ["WMI", "Event Subscription", "Event Consumer", "Persistence", "CommandLineEventConsumer"]},
     # ── Atomic-test-backed stages (vetted Red Canary tests run by test number via the
@@ -332,6 +342,26 @@ TECHNIQUE_CATALOG = {
                   # Confirmed for pcalua on 2026-11-30; forfiles produced no distinct alert.
                   "expected_alerts": ["Indirect command execution using the Program Compatibility Assistant",
                                       "pcalua", "forfiles", "Indirect Command", "LOLBIN"]},
+
+    # ── Tranche 5: service execution, signed-binary proxy, Winlogon persistence.
+    # ── Names are best-effort until the first run; tune from the tenant's alert list.
+    "T1218.008": {"tactic": "Defense Evasion", "technique": "System Binary Proxy Execution: Odbcconf",
+                  # Confirmed 2026-12-03: two HIGH analytics, both keyed on the odbcconf
+                  # command line even though the process then blocked on a modal dialog.
+                  "expected_alerts": ["Uncommon execution of ODBCConf to load dll directly",
+                                      "Evasion Technique - 3048798454",
+                                      "Odbcconf", "odbcconf", "REGSVR",
+                                      "Signed Binary Proxy", "LOLBIN"]},
+    "T1218.007": {"tactic": "Defense Evasion", "technique": "System Binary Proxy Execution: Msiexec",
+                  # Confirmed 2026-12-03 for /q /i <http URL> (install itself failed 1619).
+                  "expected_alerts": ["Malicious Installer - 2216858168",
+                                      "Msiexec", "msiexec", "Remote Install",
+                                      "Signed Binary Proxy", "LOLBIN"]},
+    "T1547.004": {"tactic": "Persistence", "technique": "Boot or Logon Autostart Execution: Winlogon Helper DLL",
+                  # Confirmed 2026-12-03: the analytic names Userinit specifically.
+                  "expected_alerts": ["Malicious Registry Operation - 3774858619",
+                                      "Winlogon", "Shell", "Userinit",
+                                      "Logon Autostart", "Persistence"]},
 }
 
 
@@ -1517,8 +1547,8 @@ def get_cred_proxy_story() -> Story:
             Step("Credential Access - OS Credential Dumping: reg.exe saves the SAM, "
                  "SYSTEM and SECURITY hives, then deletes them.",
                  _builtin("T1003.002", "sam_hive_dump"), cleanup=True),
-            Step("Credential Access - OS Credential Dumping: esentutl /y /vss copies a "
-                 "database file (the ntds.dit path).",
+            Step("Credential Access - OS Credential Dumping: esentutl /y /vss copies the "
+                 "live SAM hive through VSS (the ntds.dit path).",
                  _builtin("T1003.003", "esentutl_copy"), cleanup=True),
             Step("Defense Evasion - System Binary Proxy Execution: msdt.exe runs a "
                  "diagnostic package.", _builtin("T1218", "msdt_diag"),
@@ -1526,6 +1556,40 @@ def get_cred_proxy_story() -> Story:
             Step("Defense Evasion - Indirect Command Execution: pcalua.exe -a and "
                  "forfiles /c each run a cmd child.",
                  _builtin("T1202", "pcalua_forfiles"), cleanup=True, post_delay=2.0),
+        ],
+    )
+
+
+# ── Tranche 5: service execution / signed-binary proxy / logon persistence ─────
+
+def get_service_proxy_story() -> Story:
+    """Four detector classes the earlier stories did not reach: an sc.exe service
+    that is created, started and deleted; odbcconf's REGSVR action (the last
+    practical signed-binary proxy sub-technique); an msiexec install from an HTTP
+    URL; and Winlogon Shell/Userinit persistence that self-reverts within seconds.
+    The service and the registry values are removed in cleanup, and the Winlogon
+    values are restored twice (immediately and again in cleanup)."""
+    return Story(
+        id="xdr_service_proxy",
+        name="XDR Service & Proxy: sc service execution -> odbcconf REGSVR -> msiexec URL -> Winlogon",
+        tactics=["Discovery", "Persistence", "Defense Evasion"],
+        anchor_dhcp=True, anchor_logon=True,
+        steps=[
+            Step("Discovery - System Owner/User (whoami).", _wa("T1033")),
+            Step("Persistence - Create or Modify System Process: sc.exe creates a "
+                 "LocalSystem service that runs a batch child, starts it, then stops "
+                 "and deletes it.", _builtin("T1543.003", "sc_service_exec"),
+                 cleanup=True, post_delay=2.0),
+            Step("Defense Evasion - System Binary Proxy Execution: odbcconf /a "
+                 "{REGSVR ...} invokes DllRegisterServer through a signed Microsoft "
+                 "binary.", _builtin("T1218.008", "odbcconf_regsvr"),
+                 cleanup=True),
+            Step("Defense Evasion - System Binary Proxy Execution: msiexec installs "
+                 "from an HTTP URL (attempt is the telemetry).",
+                 _builtin("T1218.007", "msiexec_web"), cleanup=True, post_delay=3.0),
+            Step("Persistence - Boot or Logon Autostart: Winlogon Shell/Userinit point "
+                 "at a marker command, then are restored from a saved copy.",
+                 _builtin("T1547.004", "winlogon_shell"), cleanup=True, post_delay=2.0),
         ],
     )
 
@@ -1563,6 +1627,7 @@ _STORY_BUILDERS = {
     "xdr_file_evasion":       get_file_evasion_story,
     "xdr_staged_tools":       get_staged_tools_story,
     "xdr_cred_proxy":         get_cred_proxy_story,
+    "xdr_service_proxy":      get_service_proxy_story,
 }
 # YAML stories add to / override the built-ins (user-authored canon lives in files).
 _STORY_BUILDERS.update(load_yaml_stories())
