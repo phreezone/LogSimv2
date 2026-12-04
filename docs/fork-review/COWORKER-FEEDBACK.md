@@ -90,11 +90,22 @@ has problems:
   - `txid` should be a UUID.
 - **Missing logs.** There are no administrator or telephony logs. Device enrolment and
   bypass codes live there.
-- **Alert names.** The four names in `ANALYTIC_ALERTS` do not appear in the Cortex alert
-  index.
+- **Alert names.** The four names in `ANALYTIC_ALERTS` are not Cortex alerts.
 
-We will rebuild it with Duo as the second factor for ASA VPN and Linux SSH, lined up with
-those sessions, with Okta staying as SSO MFA.
+The real list is
+[Alerts by data source → Duo](https://cortex-docs.paloaltonetworks.com/analytics-alerts/alerts-by-data-source/duo):
+- 25 Identity Analytics SSO alerts, such as SSO Brute Force, SSO Password Spray, IP
+  Rotation Pattern in SSO Spray, Impossible traveler - SSO, and SSO with abnormal user agent.
+- Each needs a 14-day activation period and a 30-day training period.
+- Each fires on behaviour outside a learned baseline: stable OS, browser, ASN, country,
+  apps and hours per user.
+
+A Duo generator therefore lives or dies on its benign baseline, which the fork's module
+doesn't have.
+
+We will rebuild it on the same design as the existing Okta module, which already targets
+19 of those 25 alerts. Duo will be the second factor for ASA VPN, Linux SSH and a few SaaS
+apps, with Okta staying as the main SSO.
 
 ## Not taking forward
 

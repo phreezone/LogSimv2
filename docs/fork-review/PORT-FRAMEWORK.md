@@ -132,11 +132,11 @@ Hosts and addresses come from `config.json`: `sites`, `domain_controller_hosts`,
 
 | # | Source | Why this position | Size | Depends on |
 |---|---|---|---|---|
-| 0 | **Duo research** (no code) | Analytics value is the reason to take Duo. Confirm the alert names and dataset before building. Can run alongside #1. | S | Tenant access |
+| 0 | **Duo Step 0 + benign baseline** | The 25 Duo alerts are Identity Analytics with a 30-day training period. Start the benign clock first. | S–M | Tenant check (Identity Analytics on), D3 |
 | 1 | **Linux Auth** | Closest to our conventions (built on our ESXi pattern) and stands alone. Opens up SSH and sudo stories. | M | D2 |
 | 2 | **Windows DHCP** | Small. Gives the IP→host→MAC binding that DNS and the correlation rules join on. | S–M | D1 |
 | 3 | **Windows DNS** | Needs the DHCP site split and our recurring rare-domain machinery. | M | D1, #2 |
-| 4 | **Cisco Duo** | Most valuable for analytics, but the fork's module is a sketch, so this is a rebuild. Ties into ASA VPN and Linux SSH. | L | #0, D3, #1 for the SSH tie-in |
+| 4 | **Cisco Duo threats** | The SSO-analytic set, mirroring Okta's 19 matching keys, plus Duo-only background threats. Lands once the baseline has trained. | M–L | #0 trained ≥30 days, #1 for the SSH tie-in |
 
 ---
 
@@ -276,21 +276,50 @@ Hosts and addresses come from `config.json`: `sites`, `domain_controller_hosts`,
 - **Structure.** Nested objects are JSON-stringified. There are no admin or telephony logs,
   and device and app are the same for every user.
 - **Alert names.** "Failed Authentication", "MFA Push Bombing", "Rare IP Authentication"
-  and "MFA Bomb then Success" were not found in the Cortex alert index.
+  and "MFA Bomb then Success" are not Cortex alerts. None of the real Duo alerts (below)
+  is MFA-specific.
 
 **What we keep:** the idea of a JSON auth-log feed over the HTTP collector, plus an optional
 CEF form (Duo's own log-sync tool emits both).
 
-**Step 0: research, no code.**
-1. List the Cortex analytics that consume Duo authentication data, by exact name, from the
-   tenant and the "Alerts by name" index.
-   - The Cisco Duo **connector** in the docs is posture-only (SaaS configuration
-     monitoring).
-   - Log ingestion is the Marketplace Duo event collector.
-2. Confirm the dataset name and the XDM mapping, and whether the analytics need Identity
-   Analytics, CIE or a baseline period. Entra credential attacks have exactly that
-   dependency.
+**The real Duo analytics.**
+- The Cortex list [Alerts by data source → Duo](https://cortex-docs.paloaltonetworks.com/analytics-alerts/alerts-by-data-source/duo)
+  has 25 alerts. All are the **SSO family** that Okta, Entra, OneLogin, PingOne and Idira
+  also feed.
+- They are **Identity Analytics** detections. Each has a **14-day activation period and a
+  30-day training period**, with a one-day dedup. The checked pages (abnormal OS, IP
+  rotation spray, first resource access) all show this.
+- So a Duo feed must run **benign-only for weeks** before any of its threats can fire.
+  Identity Analytics must also be on for the tenant. Entra credential attacks have the same
+  dependency.
+
+Our `okta_sso.py` already targets 19 of the 25 by exact name. The Duo port mirrors that
+design (our own code, not the fork's):
+
+| Duo alert | Okta key we already have | Duo needs from the generator |
+|---|---|---|
+| SSO Brute Force · Intense SSO failures | `sso_brute_force`, `intense_sso_failures` | One user, many `denied` from one IP, optionally ending in `success` |
+| SSO Password Spray · IP Rotation Pattern in SSO Spray | `sso_password_spray`, `ip_rotation_sso` | Many users; few attempts each; one IP versus rotating IPs in one ASN |
+| A successful SSO sign-in from TOR · Suspicious SSO access from ASN · tunnel-operator alerts (2) | `sso_tor`, `sso_suspicious_asn` | `access_device.ip` from Tor or VPS/tunnel ranges (`rare_asn_loc`, the Tor pool) |
+| Impossible traveler · Possible Impossible Travel Pattern | `sso_impossible_travel`, `sso_possible_imp_travel` | Two successes, far apart, close in time; location consistent with the IP |
+| A user connected from a new country · First connection from a country in organization · User attempted to connect from a suspicious country | `sso_suspicious_country` | Countries outside each user's stable baseline; benign traffic stays in the home country (`user_office`, `on_trip`) |
+| First SSO access from ASN for user / in organization | (no key; matched by name in Okta) | A narrow, stable ASN baseline per user; threats use the rare pool |
+| SSO with abnormal / new operating system · SSO with abnormal user agent | `sso_abnormal_ua` | Stable `access_device.os` and browser per user; threat uses an OS or browser outside it |
+| First SSO Resource Access in the Organization · A user accessed multiple unusual resources via SSO | `sso_multi_unusual` | `application.name` from a small per-user app baseline; the threat touches never-seen apps |
+| A user logged in at an unusual time via SSO | — | A working-hours baseline per user; the threat is off-hours, using the run clock when hermetic |
+| SSO authentication attempt by a honey user · by a machine account · by a service account | `honey_sso`, `service_account_login_abuse` | The username is a honey account, a `HOST$` account or a `svc_*` account |
+| A disabled user attempted to authenticate via SSO | — | A departed lifecycle-cohort user (`lifecycle_cohort`) attempting auth |
+
+**Step 0: research, no code (smaller now).**
+1. Confirm Identity Analytics is enabled and already scores Okta SSO.
+2. Confirm the dataset name and the XDM mapping that marks a Duo row as an SSO
+   authentication. In particular, which field carries the "resource" (`application.name`?)
+   and the OS (`access_device.os`?).
 3. Capture one real `duo_duo_raw` row shape: nested objects versus strings.
+
+**Order consequence.** Duo needs a 30-day training period, so the **benign baseline ships
+first, as a small early PR**, then the threats. That way the clock starts while Linux and
+the Windows DNS/DHCP work proceeds.
 
 **Design.**
 - **Where Duo sits.**
@@ -304,13 +333,22 @@ CEF form (Duo's own log-sync tool emits both).
     (`auth_device.name`) and a stable laptop (`access_device.hostname`).
   - Location follows `user_office` / `on_trip`.
   - The occasional `denied` (timeout or user mistake) stays below spray volume.
-- **Threats, all `wip_` until confirmed.**
-  - Push fatigue: repeated `denied`/`fraud`, then `success`, from one attacker IP.
-  - A user reporting `fraud`.
-  - Auth from a rare country or ASN (`rare_asn_loc`).
-  - A new device enrolled, then used.
-  - A bypass code generated (admin log), then used.
-  - Telephony sends (SMS) to a new number.
+- **Benign traffic must also build the baselines in the table above.** That means a stable
+  OS, browser, ASN, country, app set and working hours per user, because every analytic is
+  "outside that user's or the organization's baseline".
+- **Threats.** The SSO-analytic set in the table goes in `ANALYTIC_ALERTS` with the exact
+  Cortex names. Keys stay `wip_` until each is seen in the tenant.
+- **Duo-only threats**, background (no Cortex analytic):
+  - push fatigue (repeated `denied`/`fraud`, then `success`)
+  - a user-reported `fraud`
+  - a new device enrolled, then used
+  - a bypass code generated, then used
+  - telephony to a new number
+
+  They feed correlation rules and stories.
+- **Two identity providers, one person.** Under Identity Analytics, a Duo threat episode
+  must not reuse the same IP/time as an Okta episode for that user. Otherwise the two
+  vendors' alerts merge into one case by accident rather than by design.
 - **Logs.** Authentication v2 is primary. The administrator and telephony logs carry the
   device-enrol and bypass threats.
 - **Transport.** HTTP collector (vendor `duo`, product `duo`) with a generic-UUID Cribl
@@ -330,7 +368,7 @@ CEF form (Duo's own log-sync tool emits both).
 |---|---|---|
 | D1 | Infoblox already emits DNS **and** DHCP. How do Windows DNS/DHCP coexist? | **Split by site.** Infoblox serves the Columbus HQ subnets; Windows DNS/DHCP on the site DCs serves branch sites (Austin, Seattle, New York, Chicago, Fremont, Atlanta, London, Dublin, Toronto). This gives no duplicate rows and keeps the existing Infoblox baselines. |
 | D2 | Linux host inventory | Add a small fixed server set to `config.json` in site server subnets. Add Ubuntu user devices later, as a second pass. |
-| D3 | What Duo protects | ASA VPN plus Linux SSH. Okta stays SSO MFA. |
+| D3 | What Duo protects. This sets `application.name`, which drives the "first or unusual resource" alerts. | ASA VPN and Linux SSH, plus a handful of SaaS apps behind Duo SSO, so "unusual resource" has something to be unusual against. Okta stays the main SSO. |
 | D4 | What happens to this branch | Merge the docs into `main` as the design record, or keep the branch as the feedback package and delete it after the ports. |
 
 ## 6. Done means
