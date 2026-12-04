@@ -165,7 +165,17 @@ TECHNIQUE_CATALOG = {
     # Names the agent actually raised on 2026-11-18 (XDR Agent, box-tied):
     # "Credential Gathering Protection - <id>" (many ids, one per rule hit) and
     # "Memory dumping with comsvcs.dll". Matching is case-insensitive substring.
-    "T1003.001": {"tactic": "Credential Access", "technique": "OS Credential Dumping: LSASS Memory", "expected_alerts": ["Credential Gathering Protection", "Memory dumping", "LSASS", "Credential Dump", "comsvcs", "MiniDump"]},
+    # Confirmed 2026-12-03 (procdump_lsass): "Credential Gathering Protection" (several
+    # IDs, incl. MiniDumpWriteDump / Open handle to lsass.exe), "Possible LSASS memory
+    # dump", "LSASS dump file written to disk". Same day (comsvcs_minidump):
+    # "Memory dumping with comsvcs.dll" + "Credential Gathering Protection".
+    "T1003.001": {"tactic": "Credential Access", "technique": "OS Credential Dumping: LSASS Memory",
+                  "expected_alerts": ["Credential Gathering Protection",
+                                      "Possible LSASS memory dump",
+                                      "LSASS dump file written to disk",
+                                      "Memory dumping with comsvcs.dll",
+                                      "Memory dumping", "LSASS", "Credential Dump",
+                                      "comsvcs", "MiniDump"]},
     "T1552.001": {"tactic": "Credential Access", "technique": "Unsecured Credentials: Credentials In Files", "expected_alerts": ["Unsecured Credential", "Credentials In Files", "password"]},
     "T1070.004": {"tactic": "Defense Evasion", "technique": "Indicator Removal: File Deletion", "expected_alerts": ["Indicator Removal", "File Deletion"]},
     "T1074.001": {"tactic": "Collection", "technique": "Data Staged: Local Data Staging", "expected_alerts": ["Data Staged", "Staging", "Archive"]},
@@ -185,10 +195,14 @@ TECHNIQUE_CATALOG = {
     # confirm against the tenant on the first run and tune these substrings.
     "T1218.010": {"tactic": "Defense Evasion", "technique": "System Binary Proxy Execution: Regsvr32",
                   "expected_alerts": ["Regsvr32", "Squiblydoo", "scrobj", "Signed Binary Proxy", "LOLBIN"]},
-    # Builtin vss_shadow_delete payload. Best-effort names (ransomware / inhibit-
-    # recovery); confirm against the tenant on the first run and tune these.
+    # Confirmed 2026-12-03: `delete shadows /all` raised four HIGH analytics; a
+    # delete of a random non-existent id raised none, so the payload now creates its
+    # own shadow copy and deletes it via /all (net-zero, self-reverting).
     "T1490":     {"tactic": "Impact", "technique": "Inhibit System Recovery",
-                  "expected_alerts": ["Shadow Cop", "Volume Shadow", "Inhibit System Recovery", "vssadmin", "Ransomware"]},
+                  "expected_alerts": ["Volume Shadow Deletion Attempt",
+                                      "Process requests the deletion of Windows Shadowcopies",
+                                      "Shadow Cop", "Volume Shadow", "Inhibit System Recovery",
+                                      "vssadmin", "Ransomware"]},
     # ── P4 scenario techniques (builtin payloads). expected_alerts are best-effort
     # ── Cortex names; tune against the tenant after the first run.
     "T1486":     {"tactic": "Impact", "technique": "Data Encrypted for Impact",
@@ -614,10 +628,10 @@ def get_shadow_delete_story() -> Story:
         steps=[
             Step("Discovery — System Owner/User (whoami), the operator orienting first.",
                  _wa("T1033")),
-            Step("Impact — Inhibit System Recovery: invoke vssadmin to delete volume "
-                 "shadow copies (non-destructive — a non-existent shadow id).",
+            Step("Impact — Inhibit System Recovery: create a shadow copy, then delete "
+                 "it with vssadmin /all (only the copy we created; net-zero).",
                  _builtin("T1490", "vss_shadow_delete"),
-                 cleanup=False, post_delay=3.0),
+                 cleanup=True, post_delay=3.0),
         ],
     )
 
@@ -764,9 +778,9 @@ def get_ransomware_story() -> Story:
             Step("Discovery - System Owner/User (whoami).", _wa("T1033")),
             Step("Credential Access - LSASS MiniDump via comsvcs.dll; cleaned up after.",
                  _wa("T1003.001", "2"), cleanup=True),
-            Step("Impact - Inhibit System Recovery: vssadmin shadow-copy deletion "
-                 "(non-destructive; a non-existent shadow id).",
-                 _builtin("T1490", "vss_shadow_delete"), post_delay=2.0),
+            Step("Impact - Inhibit System Recovery: create a shadow copy, then delete "
+                 "it with vssadmin /all (only our own copy; net-zero).",
+                 _builtin("T1490", "vss_shadow_delete"), cleanup=True, post_delay=2.0),
             Step("Impact - Data Encrypted for Impact: simulate mass file encryption in a "
                  "scratch dir and drop a ransom note (scratch dir only, cleaned up after).",
                  _builtin("T1486", "ransomware_sim"), cleanup=True, post_delay=3.0),
@@ -1594,6 +1608,27 @@ def get_service_proxy_story() -> Story:
     )
 
 
+# ── Tranche 6: LSASS via comsvcs ──────────────────────────────────────────────
+
+def get_comsvcs_lsass_story() -> Story:
+    """The `rundll32 comsvcs.dll,MiniDump` LSASS path as a builtin, with no Atomic
+    dependency. The dump is deleted immediately and again in cleanup. An in-memory
+    AMSI patch was prototyped and dropped as WIP (see activities.py): it works, but
+    the runspace loses stdout at teardown, so the run cannot be scored."""
+    return Story(
+        id="xdr_comsvcs_lsass",
+        name="XDR Credential Access: comsvcs MiniDump (LSASS)",
+        tactics=["Discovery", "Credential Access"],
+        anchor_dhcp=True, anchor_logon=True,
+        steps=[
+            Step("Discovery - System Owner/User (whoami).", _wa("T1033")),
+            Step("Credential Access - OS Credential Dumping: rundll32 comsvcs.dll,"
+                 "MiniDump dumps LSASS memory, then deletes the dump.",
+                 _builtin("T1003.001", "comsvcs_minidump"), cleanup=True, post_delay=3.0),
+        ],
+    )
+
+
 # ── Registry ──────────────────────────────────────────────────────────────────
 
 _STORY_BUILDERS = {
@@ -1628,6 +1663,7 @@ _STORY_BUILDERS = {
     "xdr_staged_tools":       get_staged_tools_story,
     "xdr_cred_proxy":         get_cred_proxy_story,
     "xdr_service_proxy":      get_service_proxy_story,
+    "xdr_comsvcs_lsass":      get_comsvcs_lsass_story,
 }
 # YAML stories add to / override the built-ins (user-authored canon lives in files).
 _STORY_BUILDERS.update(load_yaml_stories())

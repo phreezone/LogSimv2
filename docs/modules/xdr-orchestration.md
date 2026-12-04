@@ -2,7 +2,7 @@
 
 **Type:** Coordinator / scenario (not a `generate_log` data-source module)
 **Transport:** WinRM to the target box (pywinrm) + LogSim's existing network transports
-**Status:** Phase 4 - 32 stories (31 Python + 1 YAML), 68 builtin payloads and 73 catalogued techniques, validated against a live Cortex-agent box
+**Status:** Phase 4 - 33 stories (32 Python + 1 YAML), 69 builtin payloads and 73 catalogued techniques, validated against a live Cortex-agent box
 
 Unlike every other module, this one does **not** fake telemetry. It triggers *real* [Atomic Red Team](https://github.com/redcanaryco/invoke-atomicredteam) techniques on a *real* Windows workstation running the **Cortex XDR agent** — so XSIAM's agent-bound **endpoint** behavioral analytics genuinely fire — while LogSim emits **synthetic network logs pinned to that same box's real host/user/IP** and timed around the real activity. XSIAM then stitches endpoint + network into one coherent incident. An XSIAM management-API key can flip the agent between alerting and blocking.
 
@@ -214,7 +214,7 @@ More **builtin-payload** stories, each a short arc (orient with `whoami`, then o
 |---|---|---|---|
 | `xdr_procdump` | T1003.001 — LSASS Memory | Downloads Sysinternals **ProcDump** to `C:\Users\Public\Downloads` and runs `procdump -accepteula -ma lsass.exe`. The dump (LSASS memory) is deleted immediately; the tool is cleaned up after. | Credential Gathering / LSASS access on a **Microsoft-signed** tool — proves the behavioral detection, not a file signature. Complements the comsvcs.dll MiniDump in `xdr_intrusion`/`xdr_lateral`. |
 | `xdr_squiblydoo` | T1218.010 — Regsvr32 | Stages a benign local COM scriptlet and runs `regsvr32 /s /n /u /i:<sct> scrobj.dll`; the scriptlet spawns `cmd.exe` to write a marker. Scriptlet + marker cleaned up after. | Behavioral Threat Protection: regsvr32 proxy-executing script and spawning a child. A **local** scriptlet is used (no fetch) so the stage is self-contained. |
-| `xdr_shadow_delete` | T1490 — Inhibit System Recovery | Invokes `vssadmin delete shadows /shadow={…} /quiet`. | Ransomware-prep behaviour the agent flags and usually **prevents**. **Non-destructive by design**: the shadow id is a random, non-existent GUID, so no real shadow copy is removed, while the command line the detector keys on is still produced. A hard wipe would use `delete shadows /all /quiet` — deliberately not the default. |
+| `xdr_shadow_delete` | T1490 — Inhibit System Recovery | Creates its own shadow copy, verifies the count went up, then runs `vssadmin delete shadows /all /quiet` (net-zero: only the copy it just made is removed). The created ID is recorded in `logsim-<tag>-vss.json` for cleanup. If copies already exist it falls back to `delete shadows /shadow={own-id}` and reports `safe_mode` instead. | Ransomware-prep behaviour the agent flags and usually **prevents**. The detector keys on `delete shadows /all`; deleting a random/non-existent ID raised **no alert** on 2026-12-03, so the payload creates what it deletes and leaves the box as it found it. |
 | `xdr_cradle` | T1059.001 — PowerShell | Stages a tiny local marker-writing `.ps1`, then launches a **child `powershell.exe`** whose command line is the canonical cradle `IEX (New-Object Net.WebClient).DownloadString('<url>')`. `.ps1` + marker cleaned up after. | PowerShell command-line / script-block analytics key on `System.Net.WebClient` + `DownloadString` + `Invoke-Expression` — the **command-line shape**, not what runs. **Benign + self-contained by default**: the URL is a `file://` pointing at the staged marker script, so no bytes leave the box and IEX only runs our own marker write. Run as a visible child process **deliberately** — not via the base64/certutil delivery that hides legit scripts (§ transport) — so the agent sees the artifact. Pass an `http(s)` `url` per run (`run_story(..., cradle_url=…)`) for a true-egress cradle (fetches + IEXes whatever that URL serves — point it only at trusted content; no marker then). **Only in that mode** the step also emits a synthetic perimeter half — a Zscaler web-proxy record naming the exact fetched URL/host plus the firewall egress fan-out (and the default PAN NGFW rendering), all pinned to that URL's host — so the scorecard shows a **network**-sourced detection alongside the endpoint one. A `file://` run emits none of it, and the scorecard scores only what was actually emitted (`summary["network_emitted"]`), so the common path never reads as a network miss. |
 | `xdr_encoded` | T1027.010 — Command Obfuscation | Builds a benign inner command (marker write + `Write-Host`), base64-encodes its UTF-16LE bytes on the box, and launches a **child `powershell.exe -EncodedCommand <base64>`**. Marker cleaned up after. | The near-universal "suspicious / encoded PowerShell" heuristic keys on the `-EncodedCommand`/`-enc` flag carrying a base64 blob on a powershell command line. **Benign**: the decoded command only writes a marker and prints a line (verified to contain no `IEX`/download/destructive verbs). Run as a visible child **deliberately** — the base64/certutil delivery exists to *avoid* this very alert, so here it is inverted. |
 | `xdr_tamper` | T1562.001 — Impair Defenses | `Set-MpPreference -DisableRealtimeMonitoring $true` + `Add-MpPreference -ExclusionPath`, then **reverts both immediately**; cleanup re-asserts the revert. | The Defender-tamper BIOC fires on the attempt; protection is left **ON**. **Reversible by design.** Reuses the `disable_defender` payload from the `xdr_evasion` chain, broken out as a one-shot. If **Tamper Protection** is enabled the disable is blocked — itself the detection. |
@@ -426,6 +426,30 @@ Notes:
 
 All four observed names now lead their catalog rows. The odbcconf payload was re-probed on its own after the `/s` fix (2 s, `invoked:true`, `rc:-10`, `registered:false`) to confirm it no longer stalls.
 
+### Tranche 6 — LSASS via comsvcs (`activities.py`)
+
+One more builtin, run as the `xdr_comsvcs_lsass` story:
+
+| Payload | Technique | What it does |
+|---|---|---|
+| `comsvcs_minidump` | T1003.001 | Finds `lsass.exe`, runs `rundll32.exe C:\Windows\System32\comsvcs.dll, MiniDump <pid> <dump> full` through `cmd.exe` (child output to NUL), waits for **process exit** (not file creation), records the dump size, then deletes the dump. Cleanup deletes it again. |
+
+Notes:
+
+- The same command already ran as Atomic T1003.001 test 2 inside `xdr_ransomware`/`xdr_intrusion`; this makes it a first-class payload with its own judge and cleanup, and removes the Atomic dependency for that detector.
+- The wait loop must key on **process exit**. `comsvcs` creates the dump at 0 bytes before writing, so a `Test-Path` break killed `rundll32` mid-dump and always left an empty file.
+- `rundll32` is launched through `cmd /c … >nul 2>&1`: a bare `Start-Process` child inherits the WinRM stdout handle, and `run_ps` then never sees EOF even after the script finishes.
+
+**Live run, 2026-12-03 (`xdr_comsvcs_lsass`).** Both steps OK, dump 77,895 bytes then deleted, cleanup rc=0. Observed:
+
+| Payload | Alert observed |
+|---|---|
+| `comsvcs_minidump` (T1003.001) | HIGH **"Memory dumping with comsvcs.dll"** (T1003/T1003.001; one row target `cmd.exe`, one target `rundll32.exe`); HIGH **"Credential Gathering Protection - 446170513"** (T1003.001, LSASS suspend); MEDIUM **"LSASS dump file written to disk"** (T1003) |
+
+All three names are in the T1003.001 `expected_alerts` (the comsvcs name is now explicit).
+
+**AMSI bypass — WIP, not shipped.** An in-memory patch of `AmsiUtils.amsiInitFailed` was prototyped and works (`before=False → after=True`), but every delivery loses the result: the WinRM call returns `rc=3225419877` (`0xC0400005`) with empty stdout at teardown. That held for a direct patch, a child process started from an on-disk `.ps1`, a child delivered via `-EncodedCommand`, a fire-and-forget child, and a patch-then-restore variant; splitting the literal strings at runtime did not help either. Since the runner judges **before** cleanup, a marker-file readback cannot rescue it. The payload was removed rather than scored as a detector miss; the story is now `xdr_comsvcs_lsass` (whoami → comsvcs) and T1562.001 is still covered by `disable_defender` in `xdr_tamper`/`xdr_evasion`.
+
 ### Atomic-test-backed stages (vetted, by test number)
 
 For techniques better served by a community-reviewed test than a bespoke payload, a story step just references an **Atomic Red Team** test by pinned number (`_wa("T1548.002", "4")`); the executor runs `Invoke-AtomicTest` on the box. Nothing offensive is authored here — the technique content is Atomic's, installed by the Kickstarter, and prereqs resolve **only** for the pinned test number (so the heavier variants' downloads, e.g. the UACME/WinPwn tests under T1548.002, are never pulled).
@@ -543,6 +567,6 @@ Adding another lab tool is one entry in `EXTRA_TOOLS` (name, on-disk file, URL, 
 ## Roadmap
 
 - **Phase 1 (done):** `connection.py` ✅ → `executor.py` (WinRMAtomic + DryRun) → one reference story → `orchestrator.py`; `/api/v1/attack/*` routes.
-- **Phase 4 (done):** 32 stories, 68 builtin payloads, 73 catalogued techniques. The 25 original advanced activities plus the 26 Tranche 2/3/4/5 payloads in `activities.py` use only built-in Windows binaries apart from the five Tranche-3 hacktools, which the Kickstarter stages into `C:\ProgramData\LogSim`; the manifest lists every payload like any other builtin.
+- **Phase 4 (done):** 33 stories, 69 builtin payloads, 73 catalogued techniques. The 25 original advanced activities plus the 27 Tranche 2/3/4/5/6 payloads in `activities.py` use only built-in Windows binaries apart from the five Tranche-3 hacktools, which the Kickstarter stages into `C:\ProgramData\LogSim`; the manifest lists every payload like any other builtin.
 - **Phase 2:** data-driven story files, closed-loop incident pull-back, tighter time alignment, MCP tools, the Kickstarter installer.
 - **Phase 3:** more executors (Caldera, SSH/Kali), multi-host lateral-movement stories — see the design note [Two-Agent Lateral Movement](xdr-two-agent-lateral-design.md) for the seams a real A→B pivot between two differently-named Cortex-agent boxes would need.

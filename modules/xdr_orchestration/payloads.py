@@ -301,44 +301,101 @@ def _squiblydoo_judge(rc, out: dict) -> tuple:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# vss_shadow_delete -- Inhibit System Recovery (T1490). A process invoking vssadmin
-#   to delete volume shadow copies is the ransomware-prep behaviour the Cortex agent
-#   flags and usually PREVENTS. NON-DESTRUCTIVE by design: the payload targets a
-#   random, non-existent shadow id, so no real shadow copy is removed, while the
-#   command line the behavioral detector keys on (`vssadmin delete shadows ...`) is
-#   still produced. vssadmin returns "no items found"; the detection fires on the
-#   attempt. To demo a hard wipe instead (deletes real restore points), the command
-#   would use `delete shadows /all /quiet` -- deliberately NOT the default.
-#   SUCCESS = vssadmin was invoked (an agent that blocks it from launching is itself
-#   the detection); only no output at all is a failure. No cleanup (nothing created).
+# vss_shadow_delete -- Inhibit System Recovery (T1490).
+#
+# Live finding (2026-12-03): `vssadmin delete shadows /shadow=<random id>` produces
+# NO analytic -- the tenant's detector keys on `delete shadows /all` (BIOC:
+# "Process requests the deletion of Windows Shadowcopies", target cmd
+# `*delete*shadows*all*`) and on the RPC shadow-delete path. So the payload must
+# perform a real /all deletion to be measurable.
+#
+# SAFE BY CONSTRUCTION: it only ever deletes a shadow copy it created itself.
+#   1. list shadows; if ANY pre-exist, never use /all -- create ours and delete it
+#      by id (safe mode; the detector may not fire, and that is reported, not a miss).
+#   2. if none pre-exist, create exactly one, verify the count is 1, record its id
+#      to a marker, then `delete shadows /all /quiet`.
+#   3. cleanup deletes the recorded id if it still exists (covers a crash mid-run)
+#      and removes the marker. It can never touch a shadow copy it did not create.
+# SUCCESS = vssadmin was invoked; an agent that blocks it is itself the detection.
+
+def _vss_marker(tag: str) -> str:
+    return WILDFIRE_DROP_DIR + "\\" + f"logsim-{tag}-vss.json"
+
 
 def _vss_execute(params: dict) -> str:
+    tag = params.get("tag") or "vss"
+    marker = _vss_marker(tag)
     return (
         "$ProgressPreference='SilentlyContinue'; $ErrorActionPreference='Continue'\n"
-        "$r = [ordered]@{ technique = 'inhibit_system_recovery'; destructive = $false }\n"
-        "$sid = '{' + [guid]::NewGuid().ToString() + '}'\n"
-        "$r.shadow_id = $sid\n"
-        "$r.command = \"vssadmin delete shadows /shadow=$sid /quiet\"\n"
+        "$marker = " + _q(marker) + "\n"
+        "$r = [ordered]@{ technique = 'inhibit_system_recovery' }\n"
+        "function Get-ShadowIds([string]$txt) { "
+        "@([regex]::Matches($txt, 'Shadow Copy ID:\\s*(\\{[0-9a-fA-F\\-]{36}\\})') "
+        "| ForEach-Object { $_.Groups[1].Value }) }\n"
+        "New-Item -ItemType Directory -Force -Path (Split-Path $marker) | Out-Null\n"
+        "if (Test-Path $marker) { Remove-Item -Force $marker -ErrorAction SilentlyContinue }\n"
+        "$pre = @(Get-ShadowIds ((& vssadmin list shadows 2>&1 | Out-String)))\n"
+        "$r.pre_count = $pre.Count\n"
+        "$r.created = $null\n"
         "try {\n"
-        "  $p = Start-Process -FilePath 'vssadmin.exe' -ArgumentList 'delete','shadows',\"/shadow=$sid\",'/quiet' -PassThru -WindowStyle Hidden -Wait -ErrorAction Stop\n"
-        "  $r.vssadmin_rc = $p.ExitCode; $r.executed = $true\n"
-        "} catch { $r.executed = $false; $r.exec_error = $_.Exception.Message }\n"
+        "  $out = & wmic shadowcopy call create Volume='C:\\' 2>&1 | Out-String\n"
+        "  $m = [regex]::Match($out, 'ShadowID\\s*=\\s*\"(\\{[0-9a-fA-F\\-]{36}\\})\"')\n"
+        "  if ($m.Success) { $r.created = $m.Groups[1].Value }\n"
+        "  $r.create_rc = $LASTEXITCODE\n"
+        "} catch { $r.create_error = $_.Exception.Message }\n"
+        "$mid = @(Get-ShadowIds ((& vssadmin list shadows 2>&1 | Out-String)))\n"
+        "$r.mid_count = $mid.Count\n"
+        "if ($r.created) {\n"
+        "  ($r.created | Set-Content -Path $marker -Encoding ASCII)\n"
+        "  if (($pre.Count -eq 0) -and ($mid.Count -eq 1)) {\n"
+        "    $r.mode = 'all'\n"
+        "    $r.command = 'vssadmin delete shadows /all /quiet'\n"
+        "    & vssadmin delete shadows /all /quiet 2>&1 | Out-Null\n"
+        "    $r.vssadmin_rc = $LASTEXITCODE\n"
+        "    $r.executed = $true\n"
+        "  } else {\n"
+        "    $r.mode = 'own-id'\n"
+        "    $r.safe_mode = 'pre-existing shadow copies present; deleted only our own'\n"
+        "    $r.command = ('vssadmin delete shadows /shadow=' + $r.created + ' /quiet')\n"
+        "    & vssadmin delete shadows /shadow=$($r.created) /quiet 2>&1 | Out-Null\n"
+        "    $r.vssadmin_rc = $LASTEXITCODE\n"
+        "    $r.executed = $true\n"
+        "  }\n"
+        "} else { $r.executed = $false }\n"
+        "$r.remaining = @(Get-ShadowIds ((& vssadmin list shadows 2>&1 | Out-String))).Count\n"
+        "if ($r.executed) { $r.result = ('vssadmin delete shadows ran (mode=' + $r.mode + ')') }\n"
         "$r | ConvertTo-Json -Compress\n"
     )
 
 
 def _vss_cleanup(params: dict) -> str:
-    return "@{ removed = $true } | ConvertTo-Json -Compress\n"
+    tag = params.get("tag") or "vss"
+    marker = _vss_marker(tag)
+    return (
+        "$marker = " + _q(marker) + "\n"
+        "if (Test-Path $marker) {\n"
+        "  $sid = (Get-Content -Path $marker -Raw).Trim()\n"
+        "  if ($sid) { & vssadmin delete shadows /shadow=$sid /quiet 2>&1 | Out-Null }\n"
+        "  Remove-Item -Force $marker -ErrorAction SilentlyContinue\n"
+        "}\n"
+        "@{ removed = $true } | ConvertTo-Json -Compress\n"
+    )
 
 
 def _vss_judge(rc, out: dict) -> tuple:
     if not out:
         return False, f"no result from payload (rc={rc})"
     if out.get("executed"):
-        return True, (f"vssadmin delete shadows invoked (non-destructive, shadow "
-                      f"{out.get('shadow_id')}); rc={out.get('vssadmin_rc')}")
-    return True, (f"vssadmin could not launch ({(out.get('exec_error') or '')[:80]}) "
-                  "-- the agent may have blocked it")
+        mode = out.get("mode")
+        extra = ""
+        if mode == "own-id":
+            extra = (" — SAFE MODE: pre-existing shadow copies, so /all was skipped "
+                     "and only our own copy was deleted")
+        return True, (f"vssadmin delete shadows ran (mode={mode}, "
+                      f"created={out.get('created')}); rc={out.get('vssadmin_rc')}{extra}")
+    return True, (f"vssadmin could not create/delete a shadow copy "
+                  f"({(str(out.get('create_error') or out.get('exec_error') or ''))[:90]}) "
+                  "-- reported as blocked, not a detector miss")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -535,11 +592,12 @@ PAYLOADS = {
         "needs": ("tag",),
     },
     "vss_shadow_delete": {
-        "description": "Non-destructive vssadmin shadow-copy deletion attempt (T1490)",
+        "description": "vssadmin deletes a shadow copy it creates itself via /all, "
+                       "then verifies none remain (T1490)",
         "execute": _vss_execute,
         "cleanup": _vss_cleanup,
         "judge": _vss_judge,
-        "needs": (),
+        "needs": ("tag",),
     },
     "download_cradle": {
         "description": "PowerShell IEX WebClient.DownloadString cradle; benign local file:// by default, optional http(s) url (T1059.001)",
