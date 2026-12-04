@@ -228,8 +228,15 @@ TECHNIQUE_CATALOG = {
                   "expected_alerts": ["Mshta", "mshta", "Signed Binary Proxy", "LOLBIN", "Suspicious"]},
     "T1127.001": {"tactic": "Defense Evasion", "technique": "Trusted Developer Utilities Proxy Execution: MSBuild",
                   "expected_alerts": ["MSBuild", "Trusted Developer", "LOLBIN", "Code Execution", "Suspicious"]},
+    # Confirmed 2026-12-03 (amsi_bypass): "Protection Against Security Measures
+    # Bypass Techniques - <id>" (HIGH, description "Suspicious script engine
+    # activity"; tagged T1059.001, so it matches this row by name). The rest are the
+    # Defender-tamper names from disable_defender, still best-effort.
     "T1562.001": {"tactic": "Defense Evasion", "technique": "Impair Defenses: Disable or Modify Tools",
-                  "expected_alerts": ["Impair", "Defender", "Tamper", "Real-time", "Disable", "Exclusion"]},
+                  "expected_alerts": ["Protection Against Security Measures Bypass",
+                                      "Security Measures Bypass", "AMSI",
+                                      "Impair", "Defender", "Tamper", "Real-time",
+                                      "Disable", "Exclusion"]},
     "T1070.001": {"tactic": "Defense Evasion", "technique": "Indicator Removal: Clear Windows Event Logs",
                   "expected_alerts": ["Clear", "Event Log", "wevtutil", "Indicator Removal", "Log Clear"]},
     "T1543.003": {"tactic": "Persistence", "technique": "Create or Modify System Process: Windows Service",
@@ -1608,13 +1615,11 @@ def get_service_proxy_story() -> Story:
     )
 
 
-# ── Tranche 6: LSASS via comsvcs ──────────────────────────────────────────────
+# ── Tranche 6: LSASS via comsvcs / AMSI bypass ────────────────────────────────
 
 def get_comsvcs_lsass_story() -> Story:
     """The `rundll32 comsvcs.dll,MiniDump` LSASS path as a builtin, with no Atomic
-    dependency. The dump is deleted immediately and again in cleanup. An in-memory
-    AMSI patch was prototyped and dropped as WIP (see activities.py): it works, but
-    the runspace loses stdout at teardown, so the run cannot be scored."""
+    dependency. The dump is deleted immediately and again in cleanup."""
     return Story(
         id="xdr_comsvcs_lsass",
         name="XDR Credential Access: comsvcs MiniDump (LSASS)",
@@ -1625,6 +1630,24 @@ def get_comsvcs_lsass_story() -> Story:
             Step("Credential Access - OS Credential Dumping: rundll32 comsvcs.dll,"
                  "MiniDump dumps LSASS memory, then deletes the dump.",
                  _builtin("T1003.001", "comsvcs_minidump"), cleanup=True, post_delay=3.0),
+        ],
+    )
+
+
+def get_amsi_bypass_story() -> Story:
+    """AMSI tamper from a detached SYSTEM task: the agent terminates the patch
+    process, but Task Scheduler keeps it outside the WinRM tree so the run still
+    reports whether the child started (blocked counts as the detection)."""
+    return Story(
+        id="xdr_amsi_bypass",
+        name="XDR Defense Evasion: AMSI Bypass (detached task)",
+        tactics=["Discovery", "Defense Evasion"],
+        anchor_dhcp=True, anchor_logon=True,
+        steps=[
+            Step("Discovery - System Owner/User (whoami).", _wa("T1033")),
+            Step("Defense Evasion - Impair Defenses: patch AmsiUtils.amsiInitFailed "
+                 "from a scheduled task outside the WinRM process tree.",
+                 _builtin("T1562.001", "amsi_bypass"), cleanup=True, post_delay=2.0),
         ],
     )
 
@@ -1664,6 +1687,7 @@ _STORY_BUILDERS = {
     "xdr_cred_proxy":         get_cred_proxy_story,
     "xdr_service_proxy":      get_service_proxy_story,
     "xdr_comsvcs_lsass":      get_comsvcs_lsass_story,
+    "xdr_amsi_bypass":        get_amsi_bypass_story,
 }
 # YAML stories add to / override the built-ins (user-authored canon lives in files).
 _STORY_BUILDERS.update(load_yaml_stories())

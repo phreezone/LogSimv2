@@ -2,7 +2,7 @@
 
 **Type:** Coordinator / scenario (not a `generate_log` data-source module)
 **Transport:** WinRM to the target box (pywinrm) + LogSim's existing network transports
-**Status:** Phase 4 - 33 stories (32 Python + 1 YAML), 69 builtin payloads and 73 catalogued techniques, validated against a live Cortex-agent box
+**Status:** Phase 4 - 34 stories (33 Python + 1 YAML), 70 builtin payloads and 73 catalogued techniques, validated against a live Cortex-agent box
 
 Unlike every other module, this one does **not** fake telemetry. It triggers *real* [Atomic Red Team](https://github.com/redcanaryco/invoke-atomicredteam) techniques on a *real* Windows workstation running the **Cortex XDR agent** — so XSIAM's agent-bound **endpoint** behavioral analytics genuinely fire — while LogSim emits **synthetic network logs pinned to that same box's real host/user/IP** and timed around the real activity. XSIAM then stitches endpoint + network into one coherent incident. An XSIAM management-API key can flip the agent between alerting and blocking.
 
@@ -426,19 +426,22 @@ Notes:
 
 All four observed names now lead their catalog rows. The odbcconf payload was re-probed on its own after the `/s` fix (2 s, `invoked:true`, `rc:-10`, `registered:false`) to confirm it no longer stalls.
 
-### Tranche 6 — LSASS via comsvcs (`activities.py`)
+### Tranche 6 — LSASS via comsvcs and AMSI bypass (`activities.py`)
 
-One more builtin, run as the `xdr_comsvcs_lsass` story:
+Two more builtins, run as the `xdr_comsvcs_lsass` and `xdr_amsi_bypass` stories:
 
 | Payload | Technique | What it does |
 |---|---|---|
 | `comsvcs_minidump` | T1003.001 | Finds `lsass.exe`, runs `rundll32.exe C:\Windows\System32\comsvcs.dll, MiniDump <pid> <dump> full` through `cmd.exe` (child output to NUL), waits for **process exit** (not file creation), records the dump size, then deletes the dump. Cleanup deletes it again. |
+| `amsi_bypass` | T1562.001 | Writes a base64 wrapper, registers a one-shot **SYSTEM scheduled task**, and runs it so the child patches `AmsiUtils.amsiInitFailed` outside the WinRM process tree. The wrapper marks "ran" before the encoded child, so the payload reports whether the child started (the agent kills it at the patch) or never launched. Cleanup deletes the task and wrapper. |
 
 Notes:
 
-- The same command already ran as Atomic T1003.001 test 2 inside `xdr_ransomware`/`xdr_intrusion`; this makes it a first-class payload with its own judge and cleanup, and removes the Atomic dependency for that detector.
-- The wait loop must key on **process exit**. `comsvcs` creates the dump at 0 bytes before writing, so a `Test-Path` break killed `rundll32` mid-dump and always left an empty file.
+- The comsvcs command already ran as Atomic T1003.001 test 2 inside `xdr_ransomware`/`xdr_intrusion`; this makes it a first-class payload with its own judge and cleanup, and removes the Atomic dependency for that detector.
+- The comsvcs wait loop must key on **process exit**. `comsvcs` creates the dump at 0 bytes before writing, so a `Test-Path` break killed `rundll32` mid-dump and always left an empty file.
 - `rundll32` is launched through `cmd /c … >nul 2>&1`: a bare `Start-Process` child inherits the WinRM stdout handle, and `run_ps` then never sees EOF even after the script finishes.
+- **AMSI must run outside the WinRM tree.** Patching `AmsiUtils.amsiInitFailed` works (`before=False → after=True`), but the agent terminates any process tree that runs it and the WinRM call returns `rc=3225419877` (`0xC0400005`) with no stdout — direct patch, `.ps1` child, `-EncodedCommand` child and fire-and-forget child all lost the result. The parent script now contains only the **base64** child (so it is not statically matched), and Task Scheduler starts the child detached; the parent survives and reports. The child is still killed at the patch, which is the detection.
+- The detached task adds a LOW **"Uncommon local scheduled task created"** (T1053) alert alongside the bypass alert. It is a side effect of the delivery, not a separate story step.
 
 **Live run, 2026-12-03 (`xdr_comsvcs_lsass`).** Both steps OK, dump 77,895 bytes then deleted, cleanup rc=0. Observed:
 
@@ -448,7 +451,13 @@ Notes:
 
 All three names are in the T1003.001 `expected_alerts` (the comsvcs name is now explicit).
 
-**AMSI bypass — WIP, not shipped.** An in-memory patch of `AmsiUtils.amsiInitFailed` was prototyped and works (`before=False → after=True`), but every delivery loses the result: the WinRM call returns `rc=3225419877` (`0xC0400005`) with empty stdout at teardown. That held for a direct patch, a child process started from an on-disk `.ps1`, a child delivered via `-EncodedCommand`, a fire-and-forget child, and a patch-then-restore variant; splitting the literal strings at runtime did not help either. Since the runner judges **before** cleanup, a marker-file readback cannot rescue it. The payload was removed rather than scored as a detector miss; the story is now `xdr_comsvcs_lsass` (whoami → comsvcs) and T1562.001 is still covered by `disable_defender` in `xdr_tamper`/`xdr_evasion`.
+**Live run, 2026-12-03 (`xdr_amsi_bypass`).** Both steps OK; the wrapper ran, the child was terminated at the patch, cleanup rc=0. Observed:
+
+| Payload | Alert observed |
+|---|---|
+| `amsi_bypass` (T1562.001) | HIGH **"Protection Against Security Measures Bypass Techniques - 4026899145"** and **"- 155172943"** (tagged T1059.001, description "Suspicious script engine activity", initiator `cmd.exe /c …logsim-<tag>-scan.cmd`); LOW **"Uncommon local scheduled task created"** (T1053) from the detached task |
+
+The bypass name now leads the T1562.001 `expected_alerts`. Its technique tag is T1059.001, so the scorecard matches the row **by name** rather than by MITRE id — the generic descriptor is why the name is the only reliable needle.
 
 ### Atomic-test-backed stages (vetted, by test number)
 
@@ -567,6 +576,6 @@ Adding another lab tool is one entry in `EXTRA_TOOLS` (name, on-disk file, URL, 
 ## Roadmap
 
 - **Phase 1 (done):** `connection.py` ✅ → `executor.py` (WinRMAtomic + DryRun) → one reference story → `orchestrator.py`; `/api/v1/attack/*` routes.
-- **Phase 4 (done):** 33 stories, 69 builtin payloads, 73 catalogued techniques. The 25 original advanced activities plus the 27 Tranche 2/3/4/5/6 payloads in `activities.py` use only built-in Windows binaries apart from the five Tranche-3 hacktools, which the Kickstarter stages into `C:\ProgramData\LogSim`; the manifest lists every payload like any other builtin.
+- **Phase 4 (done):** 34 stories, 70 builtin payloads, 73 catalogued techniques. The 25 original advanced activities plus the 28 Tranche 2/3/4/5/6 payloads in `activities.py` use only built-in Windows binaries apart from the five Tranche-3 hacktools, which the Kickstarter stages into `C:\ProgramData\LogSim`; the manifest lists every payload like any other builtin.
 - **Phase 2:** data-driven story files, closed-loop incident pull-back, tighter time alignment, MCP tools, the Kickstarter installer.
 - **Phase 3:** more executors (Caldera, SSH/Kali), multi-host lateral-movement stories — see the design note [Two-Agent Lateral Movement](xdr-two-agent-lateral-design.md) for the seams a real A→B pivot between two differently-named Cortex-agent boxes would need.
