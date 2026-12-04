@@ -94,6 +94,10 @@ _DEFAULT_APPLICATIONS = [
      "departments": ["Finance", "HR", "Legal", "Procurement", "Operations"]},
     {"name": "Duo Central",                     "kind": "web", "departments": ["*"]},
 ]
+# Duo Central is the self-service portal: everyone can reach it, few visit it.
+_PORTAL_APP = "Duo Central"
+_PORTAL_WEIGHT = 0.25          # against 2 for a work web app, 3 for SSH/RDP, 6 for the VPN
+_PORTAL_ONLY_VISIT = 0.08      # chance a VPN-only user at the office signs in to the portal
 # Known to the org but rarely used: "multiple unusual resources" draws from these plus
 # other departments' apps. Never part of anyone's benign baseline.
 _DEFAULT_RARE_APPS = [
@@ -593,12 +597,19 @@ def _benign_app_and_loc(config, user):
     apps = _user_apps(config, user)
     weights = []
     for a in apps:
-        if a["kind"] == "radius":
+        if a["name"] == _PORTAL_APP:
+            weights.append(_PORTAL_WEIGHT)
+        elif a["kind"] == "radius":
             weights.append(0 if at_office else 6)
         elif a["kind"] in ("unix", "rdp"):
             weights.append(3)
         else:
             weights.append(2)
+    # A department whose only Duo-protected app is the VPN has nothing to sign in to at
+    # the office. The self-service portal is an occasional visit, not their daily app.
+    work = sum(w for a, w in zip(apps, weights) if a["name"] != _PORTAL_APP)
+    if not work and random.random() >= _PORTAL_ONLY_VISIT:
+        return None, None
     if not any(weights):
         weights = [1] * len(apps)
     app = random.choices(apps, weights=weights, k=1)[0]
@@ -610,11 +621,16 @@ def _benign_app_and_loc(config, user):
 
 
 def _benign_auth(config, sc):
-    user = _pick_user(config, sc)
-    if not user:
+    for _ in range(6):
+        user = _pick_user(config, sc)
+        if not user:
+            return []
+        app, loc = _benign_app_and_loc(config, user)
+        if app:
+            break
+    else:
         return []
     prof = _profile(user)
-    app, loc = _benign_app_and_loc(config, user)
     internal = app["kind"] in ("unix", "rdp")
     phone_loc = _phone_loc(user, _user_loc(user) if internal else loc)
     factor = prof["factor"]
