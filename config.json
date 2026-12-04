@@ -61,6 +61,12 @@
       "url_env_var": "WINDOWS_EVENTS_COLLECTOR_URL",
       "api_key_env_var": "WINDOWS_EVENTS_KEY",
       "content_type": "application/json"
+    },
+    "duo_collector": {
+      "url_env_var": "DUO_COLLECTOR_URL",
+      "auth_type_env_var": "DUO_AUTH_TYPE",
+      "api_key_env_var": "DUO_KEY",
+      "content_type": "application/json"
     }
   },
   "aws_config": {
@@ -15296,6 +15302,30 @@
       ],
       "legacy_app_count": 101
     }
+  },
+  "cisco_duo_config": {
+    "transport": "http",
+    "collector_id": "duo_collector",
+    "api_hostname": "api-6f2a91c4.duosecurity.com",
+    "honey_users": [
+      "honey.user",
+      "canary.admin",
+      "test.account",
+      "honeypot.user"
+    ],
+    "service_accounts": [
+      "svc_jenkins",
+      "svc_ansible",
+      "svc_backup",
+      "svc_veeam",
+      "svc_monitoring",
+      "svc_deploy"
+    ],
+    "org_first_country_pool": [
+      "KR",
+      "SG",
+      "MD"
+    ]
   },
   "vmware_esxi_config": {
     "_comment": "VMware ESXi host syslog. PLAIN syslog (Format=Raw), not CEF. Broker VM Syslog applet: Protocol=TCP, Format=Raw, Vendor=VMware, Product=ESXi, listening on syslog_port. Lands in vmware_esxi_raw; the Marketplace 'VMware ESXi' content pack supplies the parsing + modeling rules (regexcapture -> parsed_fields -> XDM identity/user/process + Virtualization Stories). Threat mix is the module's _THREATS table.",

@@ -44,6 +44,7 @@ every product's logs.
 | Infoblox NIOS | `infoblox_infoblox_raw` | Syslog | [infoblox.md](docs/modules/infoblox.md) |
 | VMware ESXi | `vmware_esxi_raw` | Syslog | [vmware-esxi.md](docs/modules/vmware-esxi.md) |
 | Okta | `okta_sso_raw` | HTTP collector | [okta.md](docs/modules/okta.md) |
+| Cisco Duo | `duo_duo_raw` | HTTP collector | [cisco-duo.md](docs/modules/cisco-duo.md) |
 | Proofpoint TAP | `proofpoint_tap_raw` | HTTP collector | [proofpoint.md](docs/modules/proofpoint.md) |
 | Windows | `microsoft_windows_raw` | Windows Event Collector | [windows.md](docs/modules/windows.md) |
 | AWS CloudTrail | `amazon_aws_raw` | S3 | [aws.md](docs/modules/aws.md) |
