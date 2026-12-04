@@ -658,23 +658,41 @@ def _admin_role(username):
     return _ADMIN_ROLES[_h("duorole:" + username) % len(_ADMIN_ROLES)]
 
 
+def _sync_dc(config):
+    """The directory sync's configured name: the DC the Authentication Proxy reads from."""
+    fqdn = (config.get("windows_events_config") or {}).get("domain_controller_hostname") or "DC01"
+    return fqdn.split(".")[0].upper()
+
+
 def _benign_admin(config, sc):
     now = datetime.now(timezone.utc)
-    domain = (config.get("windows_events_config") or {}).get("domain_name") or "EXAMPLECORP"
     roll = random.random()
-    if roll < 0.35:
-        sync = f"AD Sync: {domain}"
-        return [_admin(config, now - timedelta(seconds=random.uniform(30, 90)), "ad_sync_begin", sync, ""),
-                _admin(config, now, "ad_sync_finish", sync, "",
+    if roll < 0.30:
+        # User directory sync. The username is "AD User Sync: <sync name>", as in real
+        # admin logs, and only the finish is logged for a user sync.
+        return [_admin(config, now, "ad_sync_finish", f"AD User Sync: {_sync_dc(config)}", "",
                        {"users_created": 0, "users_updated": random.randint(0, 12), "users_deleted": 0})]
+    if roll < 0.35:
+        # Admin directory sync: logged as a begin/finish pair.
+        sync = "AD Admin Sync: AD Admin Sync"
+        return [_admin(config, now - timedelta(seconds=random.uniform(20, 60)), "admin_sync_begin", sync, ""),
+                _admin(config, now, "admin_sync_finish", sync, "")]
     admin = random.choice(_it_admins(sc, config))
     admin_user = _user_from(sc, admin, config)
     if roll < 0.65:
         loc = ac.office_egress(admin_user)
-        return [_admin(config, now, "admin_login", admin_user["display_name"], "",
-                       {"ip_address": loc["ip"], "role": _admin_role(admin),
-                        "device": _profile(admin_user)["phone_number"], "factor": "push",
-                        "primary_auth_method": "Password"})]
+        prof = _profile(admin_user)
+        by_sms = prof["factor"] == "sms_passcode" or random.random() < 0.1
+        out = []
+        if by_sms:
+            # The Admin Panel login passcode goes out by SMS: a telephony record first.
+            out.append(_telephony(config, now - timedelta(seconds=random.uniform(10, 40)),
+                                  prof["phone_number"], "sms", "administrator login"))
+        out.append(_admin(config, now, "admin_login", admin_user["display_name"], "",
+                          {"ip_address": loc["ip"], "role": _admin_role(admin),
+                           "device": prof["phone_number"], "factor": "sms" if by_sms else "push",
+                           "primary_auth_method": "Password"}))
+        return out
     target = _pick_any_active(sc, config)
     if not target:
         return []
@@ -697,7 +715,13 @@ def _benign_enrollment(config, sc):
     user = _user_from(sc, random.choice(names), config)
     loc = ac.office_egress(user)
     app = _app_by_name(config, "Duo Central")
-    return [_auth(config, user, app, datetime.now(timezone.utc), loc=loc, result="success",
+    prof = _profile(user)
+    t1, t2, t3 = _times(3, gap=(40, 180))
+    # The activation link goes out by SMS, the new phone is recorded, then the user enrols.
+    return [_telephony(config, t1, prof["phone_number"], "sms", "enrollment"),
+            _admin(config, t2, "phone_create", user["username"], prof["phone_number"].split(" ", 1)[1],
+                   {"platform": prof["phone_os"], "name": prof["phone_name"]}),
+            _auth(config, user, app, t3, loc=loc, result="success",
                   reason=None, factor="not_available", sc=sc, event_type="enrollment")]
 
 
@@ -1119,7 +1143,7 @@ def _t_new_phone_takeover(config, sc):
     admin = _user_from(sc, random.choice(_it_admins(sc, config)), config)
     loc = _hosting_loc()
     new_number = f"+44 7700 900{random.randint(500, 999)}"
-    t1, t2 = _times(2, gap=(300, 900))
+    t1, t_verify, t2 = _times(3, gap=(120, 450))
     app = random.choice(_web_apps(config, user))
     rec = _auth(config, user, app, t2, loc=loc, result="success", reason="user_approved",
                 factor="duo_push", sc=sc, access=_attack_access(loc))
@@ -1128,6 +1152,8 @@ def _t_new_phone_takeover(config, sc):
     return [_admin(config, t1, "phone_create", admin["display_name"], new_number.split(" ", 1)[1],
                    {"number": new_number.replace(" ", ""), "os": "Generic Smartphone",
                     "country_code": "44", "user": user["username"]}),
+            # Duo texts the new number to verify it before it is activated.
+            _telephony(config, t_verify, new_number, "sms", "verify"),
             rec]
 
 
@@ -1137,9 +1163,10 @@ def _t_bypass_code(config, sc):
     loc = _hosting_loc()
     t1, t2 = _times(2, gap=(120, 600))
     app = random.choice(_web_apps(config, user))
-    return [_admin(config, t1, "bypass_create", admin["display_name"], user["username"],
-                   {"bypass": "", "count": 1, "remaining_uses": 1, "valid_secs": 3600,
-                    "user_id": _profile(user)["user_key"]}),
+    # Bypass codes are issued from the user's page, so the admin log records a user_update
+    # (a documented action); the description keys are best effort.
+    return [_admin(config, t1, "user_update", admin["display_name"], user["username"],
+                   {"bypass_codes": 1, "remaining_uses": 1, "valid_secs": 3600}),
             _auth(config, user, app, t2, loc=loc, result="success", reason="valid_passcode",
                   factor="bypass_code", sc=sc, access=_attack_access(loc))]
 
@@ -1154,11 +1181,17 @@ def _t_sms_pumping(config, sc):
 
 
 def _t_policy_weakened(config, sc):
+    """An admin relaxes a high-value application's policy: unenrolled users allowed,
+    remembered devices for 30 days. Logged as integration_update (a documented action);
+    the description keys are best effort."""
     admin = _user_from(sc, random.choice(_it_admins(sc, config)), config)
-    return [_admin(config, datetime.now(timezone.utc), "policy_update", admin["display_name"],
-                   "Global Policy",
-                   {"name": "Global Policy", "new_user_policy": "allow",
-                    "authentication_policy": "bypass", "remembered_devices_days": 30})]
+    app = random.choice([a["name"] for a in _apps(config)
+                         if a["name"] in ("VMware vCenter", "Palo Alto Networks Panorama",
+                                          "Veeam Backup Enterprise Manager", "Microsoft RDP")]
+                        or ["Microsoft RDP"])
+    return [_admin(config, datetime.now(timezone.utc), "integration_update", admin["display_name"],
+                   app, {"name": app, "new_user_policy": "allow",
+                         "remembered_devices_days": 30})]
 
 
 # ── Registry ────────────────────────────────────────────────────────────────────────────

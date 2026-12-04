@@ -21,8 +21,12 @@ The three log types the Marketplace "DUO Admin" pack's event collector pulls:
 
 Every record also carries `isotimestamp`, `timestamp` (epoch seconds), `eventtype`
 (`authentication`, `administrator` or `telephony`), `host` (the Duo API hostname) and
-`_time`. The pack's modeling rule filters on `eventtype` and maps `host` to the observer.
-A record without them is never modeled.
+`_time`:
+- `eventtype` and `host` are added by the `duo_client` library the collector calls.
+- `_time` is set by the collector, from `isotimestamp`.
+
+The pack's modeling rule (`DuoModelingRule_2_11`) filters on those three `eventtype`
+values and maps `host` to `xdm.observer.name`. A record without them is never modeled.
 
 `result` is only `success`, `denied` or `fraud`. `reason` uses the Duo v2 values:
 - `user_approved`, `valid_passcode`, `remembered_device`
@@ -71,10 +75,12 @@ What stays the same for each user:
 
 Background noise:
 - missed pushes and wrong passcodes, each followed by the real approval
-- AD sync runs
+- directory syncs: `ad_sync_finish` by `AD User Sync: <DC>`, and an
+  `admin_sync_begin`/`admin_sync_finish` pair by `AD Admin Sync: AD Admin Sync`
 - help-desk user and phone updates
-- admin logins
-- new hires enrolling
+- admin logins, some with an SMS passcode (telephony context `administrator login`)
+- new hires enrolling: an activation SMS (context `enrollment`), `phone_create`, then an
+  `enrollment` authentication record
 
 ## Threats
 
@@ -117,10 +123,10 @@ for correlation rules.
 |---|---|
 | `wip_push_fatigue` | 6–12 unanswered or cancelled pushes from attacker infrastructure, then an approval |
 | `wip_fraud_report` | the user presses "Report" on a push: `result` is `fraud` |
-| `wip_new_phone_takeover` | help desk adds a new phone (`phone_create`), then it approves a sign-in from hosting |
-| `wip_bypass_code_abuse` | help desk creates a bypass code (`bypass_create`), then it is used from hosting |
+| `wip_new_phone_takeover` | help desk adds a new phone (`phone_create`), Duo texts it to verify (context `verify`), then it approves a sign-in from hosting |
+| `wip_bypass_code_abuse` | help desk issues a bypass code (`user_update`), then it is used from hosting |
 | `wip_sms_pumping` | a burst of SMS passcodes to premium international numbers |
-| `wip_policy_weakened` | the Global Policy is set to allow new users and bypass |
+| `wip_policy_weakened` | a high-value application's policy is relaxed (`integration_update`) |
 
 In Bad User mode only these run, from the target's own egress:
 - `wip_sso_abnormal_os`
@@ -133,15 +139,9 @@ In Bad User mode only these run, from the target's own egress:
 
 ## Things to check in testing
 
-- **`eventtype` and `host`.** The modeling rule needs both. We believe the collector's
-  `duo_client` library adds them, but the pack's own code does not set them. If a real Duo
-  feed is ever available, compare one record.
-- **Administrator action names.** These come from Duo's documentation:
-  - `admin_login`, `ad_sync_begin`, `ad_sync_finish`
-  - `user_update`, `phone_update`, `phone_create`
-  - `bypass_create`, `policy_update`
-
-  The `description` keys are best effort.
+- **Administrator `description` keys.** Every `action` value appears in `duo_client`'s
+  action list or in Elastic's sample records. The keys inside `description` are best
+  effort. The modeling rule reads only `ip_address`, `email`, `factor` and `role` from it.
 - **Unusual time.** The paced picker only chooses `wip_sso_unusual_time` while some office
   is between 01:00 and 05:00 local time. That happens roughly between 01:00 and 13:00 UTC,
   depending on DST.
@@ -160,8 +160,16 @@ In Bad User mode only these run, from the target's own egress:
 
 ## Sources
 
-- Duo Admin API: Authentication Logs v2, Administrator Logs, Telephony Logs (v1 and v2).
-- Duo Log Sync (`duo_log_sync`): JSON output and field set.
-- Cortex Marketplace "DUO Admin" pack: `DuoEventCollector`, and the `duo_duo_raw` modeling
-  rule.
+- [Duo Admin API](https://duo.com/docs/adminapi): allowed values for v2 authentication
+  `result`, `reason`, `factor` and `event_type`, and telephony `type` and `context`.
+- [duo_client_python `admin.py`](https://github.com/duosecurity/duo_client_python/blob/master/duo_client/admin.py):
+  adds `eventtype` and `host`; lists the administrator actions.
+- [DuoAdminApi pack](https://github.com/demisto/content/tree/master/Packs/DuoAdminApi): the
+  `DuoEventCollector` (vendor and product `duo`, `_time` from `isotimestamp`) and
+  `DuoModelingRule_2_11`.
+- [Elastic Cisco Duo test samples](https://github.com/elastic/integrations/tree/main/packages/cisco_duo/data_stream):
+  raw auth, admin and telephony records.
+- [Sekoia Cisco Duo](https://docs.sekoia.com/integration/categories/iam/cisco_duo_security):
+  sample records.
+- [Duo Log Sync](https://github.com/duosecurity/duo_log_sync): JSON or CEF output.
 - Cortex documentation: Analytics alerts by data source, Duo.
