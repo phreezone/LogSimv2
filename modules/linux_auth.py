@@ -38,13 +38,13 @@ from datetime import datetime, timedelta, timezone
 
 try:
     from modules import mgmt_plane
-    from modules.azure_common import activity_weight
+    from modules.azure_common import activity_weight, eastern_now
     from modules.session_utils import (correlated_or_random_user, focus_source_ip,
                                         get_user_by_name, pickable_users,
                                         random_external_ip, rare_external_ip, user_rid)
 except ImportError:
     import mgmt_plane
-    from azure_common import activity_weight
+    from azure_common import activity_weight, eastern_now
     from session_utils import (correlated_or_random_user, focus_source_ip,
                                get_user_by_name, pickable_users,
                                random_external_ip, rare_external_ip, user_rid)
@@ -70,7 +70,7 @@ ANALYTIC_ALERTS = {}
 last_threat_event_time = 0
 
 # ── Syslog facilities and severities ──────────────────────────────────────────
-_KERN, _USER, _DAEMON, _AUTH, _CRON, _AUTHPRIV = 0, 1, 3, 4, 9, 10
+_KERN, _USER, _DAEMON, _AUTH, _SYSLOG, _CRON, _AUTHPRIV = 0, 1, 3, 4, 5, 9, 10
 _ALERT, _ERR, _WARNING, _NOTICE, _INFO = 1, 3, 4, 5, 6
 
 
@@ -149,7 +149,8 @@ _ROLE_DEPTS = {
 _DEPT_SHARE = {"IT": 60, "DevOps": 70, "Security": 35, "DataScience": 15, "Engineering": 4}
 
 # Local accounts and where they come from.
-_LOCAL_UIDS = {"root": 0, "ansible": 1001, "deploy": 1002, "svc_backup": 1003, "postgres": 26}
+_LOCAL_UIDS = {"root": 0, "ansible": 1001, "deploy": 1002, "svc_backup": 1003, "svc_nessus": 1004,
+               "postgres": 26}
 
 
 def _h(s):
@@ -175,6 +176,7 @@ class _Seq:
         self.host = host
         self.t = 0.0
         self.items = []
+        self.sudo_cached = set()       # users whose sudo timestamp is fresh in this session
 
     def gap(self, lo, hi=None):
         self.t += lo if hi is None else random.uniform(lo, hi)
@@ -214,9 +216,22 @@ def _systemd_ident(host, unit, description):
     return description if _rhel(host) else f"{unit} - {description}"
 
 
-def _systemd(seq, msg):
+def _systemd(seq, msg, severity=_INFO):
     """systemd[1] through rsyslog: facility daemon."""
-    seq.add(_DAEMON, _INFO, "systemd[1]", msg)
+    seq.add(_DAEMON, severity, "systemd[1]", msg)
+
+
+# rsyslog's own version string: Ubuntu 24.04 ships 8.2312.0, RHEL 9 adds its release.
+_RSYSLOG_VERSION = {"ubuntu": "8.2312.0", "rhel": "8.2310.0-4.el9"}
+
+
+def _rsyslogd(seq, what, xpid=None):
+    """rsyslogd's internal messages (start, HUP, exit): facility syslog, no PID in the tag."""
+    h = seq.host
+    xpid = xpid or _stable("rsyslogd:" + h["hostname"], 600, 1400)
+    seq.add(_SYSLOG, _INFO, "rsyslogd",
+            f'[origin software="rsyslogd" swVersion="{_RSYSLOG_VERSION[_distro(h)]}" '
+            f'x-pid="{xpid}" x-info="https://www.rsyslog.com"] {what}')
 
 
 def _iface(host):
@@ -405,18 +420,77 @@ def _home(user):
 
 # ── Line groups ──────────────────────────────────────────────────────────────────
 
-def _ssh_open(seq, user, src, method, pid, port, key=None, duo=True, uid=None):
-    """A successful SSH logon: (pam_duo,) Accepted, pam session opened, logind session."""
+def _domain_user(user):
+    """An AD account resolved through SSSD (not a local /etc/passwd account)."""
+    return user not in _LOCAL_UIDS and user_rid(user) is not None
+
+
+def _pam_auth(seq, tag, service, tty, user, ok, rhost="", logname="", uid=0, ruser=""):
+    """The auth stack's verdict on a password. Domain users go through pam_sss:
+      - Ubuntu's common-auth tries pam_unix first, which fails (no local shadow entry)
+        and logs it, then pam_sss decides.
+      - RHEL's authselect sssd profile skips pam_unix for non-local users
+        (pam_localuser), so only pam_sss logs.
+    Local accounts get pam_unix alone (a failure line; pam_unix logs no success)."""
+    domain = _domain_user(user)
+    ids = f"logname={logname} uid={uid} euid=0 tty={tty} ruser={ruser} rhost={rhost}"
+    if not domain or not _rhel(seq.host):
+        if not domain and ok:
+            return
+        seq.add(_AUTHPRIV, _NOTICE, tag,
+                f"pam_unix({service}:auth): authentication failure; {ids}  user={user}")
+    if not domain:
+        return
+    if ok:
+        seq.add(_AUTHPRIV, _INFO, tag, f"pam_sss({service}:auth): authentication success; {ids} user={user}")
+    else:
+        seq.add(_AUTHPRIV, _NOTICE, tag, f"pam_sss({service}:auth): authentication failure; {ids} user={user}")
+        seq.add(_AUTHPRIV, _NOTICE, tag,
+                f"pam_sss({service}:auth): received for user {user}: 7 (Authentication failure)")
+
+
+_USER_MANAGER_DAY = {}
+
+
+def _user_manager(seq, user, uid):
+    """pam_systemd starts the user's slice, runtime dir and systemd --user manager on their
+    first session. Throttled to the first logon per host per day: the stop half (10 s after
+    the last session ends) and the manager's own unit lines are left out for volume."""
     h = seq.host
-    if method == "keyboard-interactive/pam" and duo:
-        seq.add(_AUTHPRIV, _INFO, f"sshd[{pid}]", f"Successful Duo login for '{user}' from {src}")
+    key = (h["hostname"], user)
+    day = datetime.now(timezone.utc).date()
+    if _USER_MANAGER_DAY.get(key) == day:
+        return
+    _USER_MANAGER_DAY[key] = day
+    rt = ("user-runtime-dir@%d.service" % uid, f"User Runtime Directory /run/user/{uid}")
+    mgr = ("user@%d.service" % uid, f"User Manager for UID {uid}")
+    _systemd(seq, "Created slice " + _systemd_ident(h, f"user-{uid}.slice", f"User Slice of UID {uid}") + ".")
+    _systemd(seq, "Starting " + _systemd_ident(h, *rt) + "...")
+    _systemd(seq, "Finished " + _systemd_ident(h, *rt) + ".")
+    _systemd(seq, "Starting " + _systemd_ident(h, *mgr) + "...")
+    seq.add(_AUTHPRIV, _INFO, f"(systemd)[{_pid()}]",
+            f"pam_unix(systemd-user:session): session opened for user {user}(uid={uid}) by {user}(uid=0)")
+    seq.gap(0.05, 0.4)
+    _systemd(seq, "Started " + _systemd_ident(h, *mgr) + ".")
+
+
+def _ssh_open(seq, user, src, method, pid, port, key=None, duo=True, uid=None):
+    """A successful SSH logon: (pam_sss, pam_duo,) Accepted, pam session opened, logind
+    session, (user manager,) session scope."""
+    h = seq.host
+    uid = _uid(user) if uid is None else uid
+    if method == "keyboard-interactive/pam":
+        _pam_auth(seq, f"sshd[{pid}]", "sshd", "ssh", user, True, rhost=src)
+        if duo:
+            seq.add(_AUTHPRIV, _INFO, f"sshd[{pid}]", f"Successful Duo login for '{user}' from {src}")
     tail = f": {key}" if method == "publickey" else ""
     seq.add(_sshd_fac(h), _INFO, f"sshd[{pid}]",
             f"Accepted {method} for {user} from {src} port {port} ssh2{tail}")
     seq.add(_AUTHPRIV, _INFO, f"sshd[{pid}]",
-            f"pam_unix(sshd:session): session opened for user {user}(uid={_uid(user) if uid is None else uid}) by (uid=0)")
+            f"pam_unix(sshd:session): session opened for user {user}(uid={uid}) by (uid=0)")
     sid = _login_session(h)
     seq.add(_AUTH, _INFO, f"systemd-logind[{_logind_pid(h)}]", f"New session {sid} of user {user}.")
+    _user_manager(seq, user, uid)
     _systemd(seq, "Started " + _systemd_ident(h, f"session-{sid}.scope", f"Session {sid} of User {user}") + ".")
     return sid
 
@@ -438,6 +512,12 @@ def _sudo(seq, user, cmd, tty=None, run_as="root", pwd=None):
     callable taking the line's datetime."""
     where = f"TTY=pts/{tty} ; " if tty is not None else ""
     head = f"   {user} : {where}PWD={pwd or _home(user)} ; USER={run_as} ; COMMAND="
+    if tty is not None and _domain_user(user) and user not in seq.sudo_cached:
+        # The first sudo of a session asks for the password (timestamp_timeout 15 min).
+        uid = _uid(user)
+        _pam_auth(seq, "sudo", "sudo", f"/dev/pts/{tty}", user, True, logname=user, uid=uid, ruser=user)
+        seq.gap(1, 4)
+        seq.sudo_cached.add(user)
     seq.add(_AUTHPRIV, _NOTICE, "sudo",
             (lambda dt: head + cmd(dt)) if callable(cmd) else head + cmd)
     seq.add(_AUTHPRIV, _INFO, "sudo",
@@ -549,9 +629,7 @@ def _b_admin_session(config, ctx):
     pid, port, method = _pid(), _port(), _auth_method(user)
     if method == "keyboard-interactive/pam" and random.random() < 0.08:
         # a mistyped password first, then the real one
-        seq.add(_AUTHPRIV, _NOTICE, f"sshd[{pid}]",
-                f"pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh "
-                f"ruser= rhost={src}  user={user}")
+        _pam_auth(seq, f"sshd[{pid}]", "sshd", "ssh", user, False, rhost=src)
         seq.add(_sshd_fac(host), _INFO, f"sshd[{pid}]",
                 f"Failed keyboard-interactive/pam for {user} from {src} port {port} ssh2")
         seq.gap(3, 9)
@@ -563,6 +641,8 @@ def _b_admin_session(config, ctx):
         _sudo(seq, user, cmd, tty=tty)
         seq.gap(0.2, 4)
         _sudo_end(seq)
+    if _dept(config, ctx, user) in ("IT", "DevOps"):
+        _admin_extra(seq, config, ctx, user, tty)
     if host.get("role") == "db" and random.random() < 0.15:
         seq.gap(10, 60)
         seq.add(_AUTHPRIV if _rhel(host) else _AUTH, _NOTICE, "su", f"(to postgres) {user} on pts/{tty}")
@@ -575,7 +655,67 @@ def _b_admin_session(config, ctx):
     return seq.lines()
 
 
-_ANSIBLE_MODULES = ("setup", "apt", "dnf", "copy", "template", "systemd", "file", "lineinfile", "stat")
+def _admin_extra(seq, config, ctx, user, tty):
+    """The everyday look-alikes of the inside threats, from the people who do them for a
+    living: a root shell, a short capture on the web port, a netfilter module."""
+    host = seq.host
+    roll = random.random()
+    if roll < 0.06:                    # sudo -i: sudo logs the target shell
+        seq.gap(8, 90)
+        _sudo(seq, user, "/bin/bash", tty=tty)
+        seq.gap(30, 900)
+        _sudo_end(seq)
+    elif roll < 0.10:                  # sudo su -: su runs as root, so pam_unix says uid=0
+        seq.gap(8, 90)
+        _sudo(seq, user, "/usr/bin/su -", tty=tty)
+        spid = _pid()
+        seq.add(_AUTHPRIV if _rhel(host) else _AUTH, _NOTICE, f"su[{spid}]", f"(to root) {user} on pts/{tty}")
+        seq.add(_AUTHPRIV, _INFO, f"su[{spid}]",
+                f"pam_unix(su-l:session): session opened for user root(uid=0) by {user}(uid=0)")
+        seq.gap(30, 900)
+        seq.add(_AUTHPRIV, _INFO, f"su[{spid}]", "pam_unix(su-l:session): session closed for user root")
+        _sudo_end(seq)
+    elif roll < 0.13 and host.get("role") in ("web", "app") and _dept(config, ctx, user) == "IT":
+        seq.gap(8, 90)
+        _sudo(seq, user, f"/usr/bin/tcpdump -i {_iface(host)} -nn -c 500 port 443", tty=tty)
+        seq.gap(0.05, 0.3)
+        _kernel(seq, _INFO, _promisc_line(host, True))
+        seq.gap(2, 25)
+        _kernel(seq, _INFO, _promisc_line(host, False))
+        _sudo_end(seq)
+    elif roll < 0.16 and host.get("role") in ("app", "ci"):
+        seq.gap(8, 90)
+        _sudo(seq, user, "/usr/sbin/modprobe " + random.choice(("br_netfilter", "nf_conntrack")), tty=tty)
+        seq.gap(0.1, 1)
+        _sudo_end(seq)
+
+
+_ANSIBLE_MODULES = ("setup", "apt", "dnf", "copy", "template", "systemd", "file", "lineinfile", "stat",
+                    "authorized_key")
+
+# System accounts an Ansible role creates for the agent or service it installs.
+_SERVICE_ACCOUNTS = ("node_exporter", "promtail", "prometheus", "grafana-agent", "svc_orders",
+                     "filebeat", "telegraf")
+_SERVICE_CREATED = {}
+
+
+def _ansible_user_task(seq):
+    """The user module with system: yes: useradd -r takes the next free UID below 1000.
+    Each name is created once per host."""
+    h = seq.host
+    made = _SERVICE_CREATED.setdefault(h["hostname"], {})
+    free = [n for n in _SERVICE_ACCOUNTS if n not in made]
+    if not free:
+        return False
+    name = random.choice(free)
+    sid = _stable("sysuid:" + h["hostname"], 985, 994) - len(made)
+    made[name] = sid
+    upid = _pid()
+    shell = "/sbin/nologin" if _rhel(h) else "/usr/sbin/nologin"
+    seq.add(_AUTH, _INFO, f"useradd[{upid}]", f"new group: name={name}, GID={sid}")
+    seq.add(_AUTH, _INFO, f"useradd[{upid}]",
+            f"new user: name={name}, UID={sid}, GID={sid}, home=/home/{name}, shell={shell}, from=none")
+    return True
 
 
 def _automation_host(config):
@@ -593,16 +733,21 @@ def _b_ansible(config, ctx):
     tmp_pid = random.randint(10000, 99999)
     reloaded = False
     mods = [m for m in _ANSIBLE_MODULES if not (m == "apt" and _rhel(host)) and not (m == "dnf" and not _rhel(host))]
-    for mod in ["setup"] + random.sample(mods, k=random.randint(1, 5)):
+    tasks = ["setup"] + random.sample(mods, k=random.randint(1, 5))
+    if random.random() < 0.04:
+        tasks.append("user")
+    for mod in tasks:
         seq.gap(1.5, 12)
         become = "".join(random.choice("abcdefghijklmnopqrstuvwxyz") for _ in range(32))
         rnd = random.randint(10**14, 10**15 - 1)
         # The temp dir is named from the controller's clock a moment before the sudo line.
         _sudo(seq, "ansible",
               lambda dt, b=become, m=mod, r=rnd: (
-                  f"/bin/sh -c 'echo BECOME-SUCCESS-{b} ; /usr/bin/python3 /home/ansible/.ansible/"
-                  f"tmp/ansible-tmp-{dt.timestamp() - 0.4:.4f}-{tmp_pid}-{r}/AnsiballZ_{m}.py'"))
+                  f"/bin/sh -c echo BECOME-SUCCESS-{b} ; /usr/bin/python3 /home/ansible/.ansible/"
+                  f"tmp/ansible-tmp-{dt.timestamp() - 0.4:.4f}-{tmp_pid}-{r}/AnsiballZ_{m}.py"))
         seq.gap(0.5, 6)
+        if mod == "user":
+            _ansible_user_task(seq)
         if mod in ("template", "lineinfile") and not reloaded and random.random() < 0.15:
             _sshd_reload(seq)          # the task changed sshd_config; its handler reloads sshd
             reloaded = True
@@ -663,11 +808,42 @@ def _b_backup(config, ctx):
     return seq.lines()
 
 
+_ANACRON_DONE = {}
+
+
+def _anacron(seq):
+    """RHEL's /etc/cron.hourly/0anacron: until cron.daily has run today it starts anacron,
+    which waits for START_HOURS_RANGE (3-22) and then runs the daily job after its delay
+    (5 min + RANDOM_DELAY up to 45). Once it has run, 0anacron exits silently."""
+    h = seq.host
+    now = datetime.now(timezone.utc)
+    if _ANACRON_DONE.get(h["hostname"]) == now.date():
+        return
+    tag = f"anacron[{_pid()}]"
+    seq.gap(0.05, 0.5)
+    seq.add(_CRON, _NOTICE, tag, f"Anacron started on {now:%Y-%m-%d}")
+    if now.hour < 3:
+        seq.add(_CRON, _NOTICE, tag, "Normal exit (0 jobs run)")
+        return
+    _ANACRON_DONE[h["hostname"]] = now.date()
+    delay = 5 + random.randint(0, 45)
+    seq.add(_CRON, _NOTICE, tag, f"Will run job `cron.daily' in {delay} min.")
+    seq.add(_CRON, _NOTICE, tag, "Jobs will be executed sequentially")
+    seq.gap(delay * 60)
+    seq.add(_CRON, _NOTICE, tag, "Job `cron.daily' started")
+    seq.gap(5, 120)
+    seq.add(_CRON, _NOTICE, tag, "Job `cron.daily' terminated")
+    seq.add(_CRON, _NOTICE, tag, "Normal exit (1 job run)")
+
+
 def _b_cron(config, ctx):
     host = random.choice(_hosts(config))
     seq = _Seq(host)
     jobs = _DISTRO_CRON[_distro(host)] + _ROLE_CRON.get(host.get("role"), [])
-    _cron_run(seq, random.choice(jobs))
+    job = random.choice(jobs)
+    _cron_run(seq, job)
+    if _rhel(host) and job == "run-parts /etc/cron.hourly":
+        _anacron(seq)
     return seq.lines()
 
 
@@ -702,9 +878,13 @@ def _b_internet_noise(config, ctx):
         seq.add(fac, _INFO, f"sshd[{pid}]", f"Received disconnect from {src} port {port}:11: Bye Bye [preauth]")
         seq.add(fac, _INFO, f"sshd[{pid}]", f"Disconnected from {src} port {port} [preauth]")
     elif roll < 0.8:
-        seq.add(fac, _ERR, f"sshd[{pid}]",
-                f"error: kex_exchange_identification: Connection closed by remote host")
-        seq.add(fac, _INFO, f"sshd[{pid}]", f"Connection closed by {src} port {port}")
+        if _rhel(host):
+            # OpenSSH 8.7 (RHEL 9) logs this at error; 9.6 (Ubuntu 24.04) only at verbose.
+            seq.add(fac, _ERR, f"sshd[{pid}]",
+                    f"error: kex_exchange_identification: Connection closed by remote host")
+            seq.add(fac, _INFO, f"sshd[{pid}]", f"Connection closed by {src} port {port}")
+        else:
+            seq.add(fac, _INFO, f"sshd[{pid}]", f"Connection closed by {src} port {port} [preauth]")
     else:
         user = random.choice(("admin", "test", "user", "ubuntu", "oracle"))
         seq.add(fac, _INFO, f"sshd[{pid}]", f"Invalid user {user} from {src} port {port}")
@@ -739,6 +919,9 @@ def _b_systemd_timer(config, ctx):
     for tag, msg in output:
         seq.gap(0.5, 8)
         seq.add(_DAEMON, _INFO, f"{tag}[{_pid()}]", msg)
+    if unit == "logrotate.service":
+        seq.gap(0.5, 10)
+        _rsyslogd(seq, "rsyslogd was HUPed")    # the rsyslog postrotate script's SIGHUP
     seq.gap(0.05, 20)
     _systemd(seq, f"{unit}: Deactivated successfully.")
     _systemd(seq, f"Finished {ident}.")
@@ -778,6 +961,237 @@ def _b_chrony(config, ctx):
     return seq.lines()
 
 
+# ── Scheduled work: the weekly scan and the monthly patch reboot ────────────────────
+
+def _scan_window():
+    """The credentialed vulnerability scan runs Saturday 01:00-04:00 Eastern."""
+    t = eastern_now()
+    return t.weekday() == 5 and 1 <= t.hour < 4
+
+
+def _scanner_ip(config):
+    return _conf(config).get("scanner_ip") or "10.0.30.50"
+
+
+_SCAN_COMMANDS = {
+    "ubuntu": ["/usr/bin/dpkg-query -W -f ${Package} ${Version}\\n", "/usr/bin/cat /etc/os-release",
+               "/usr/bin/ss -tulpn", "/usr/bin/cat /etc/ssh/sshd_config", "/usr/bin/uname -a",
+               "/usr/bin/find / -xdev -perm -4000 -type f", "/usr/sbin/sysctl -a",
+               "/usr/bin/cat /etc/sudoers"],
+    "rhel": ["/usr/bin/rpm -qa --qf %{NAME}-%{VERSION}-%{RELEASE}\\n", "/usr/bin/cat /etc/redhat-release",
+             "/usr/bin/ss -tulpn", "/usr/bin/cat /etc/ssh/sshd_config", "/usr/bin/uname -a",
+             "/usr/bin/find / -xdev -perm -4000 -type f", "/usr/sbin/sysctl -a",
+             "/usr/bin/cat /etc/sudoers"],
+}
+
+
+def _b_vuln_scan(config, ctx):
+    """The weekly credentialed scan from the scanner: unauthenticated probes for weak
+    key exchange first, then svc_nessus signs in with its key and runs read-only commands
+    through sudo, including the SUID sweep and a sudoers read an intruder would also do."""
+    host = random.choice([h for h in _hosts(config) if not h.get("exposed")] or _hosts(config))
+    src = _scanner_ip(config)
+    seq = _Seq(host)
+    fac = _sshd_fac(host)
+    for _ in range(random.randint(1, 3)):
+        pid, port = _pid(), _port()
+        if random.random() < 0.5:
+            seq.add(fac, _INFO, f"sshd[{pid}]",
+                    f"Unable to negotiate with {src} port {port}: no matching key exchange method found. "
+                    f"Their offer: diffie-hellman-group1-sha1 [preauth]")
+        else:
+            seq.add(fac, _INFO, f"sshd[{pid}]", f"Connection closed by {src} port {port} [preauth]")
+        seq.gap(0.5, 6)
+    pid, port = _pid(), _port()
+    sid = _ssh_open(seq, "svc_nessus", src, "publickey", pid, port, key=_key("svc_nessus"))
+    pool = _SCAN_COMMANDS[_distro(host)]
+    for cmd in random.sample(pool, k=random.randint(3, len(pool))):
+        seq.gap(0.3, 5)
+        _sudo(seq, "svc_nessus", cmd)
+        seq.gap(0.1, 8)
+        _sudo_end(seq)
+    seq.gap(1, 5)
+    _ssh_close(seq, "svc_nessus", src, pid, port, sid)
+    return seq.lines()
+
+
+def _reboot_window():
+    """Monthly patching: the second Sunday of the month, 02:00-05:00 Eastern."""
+    t = eastern_now()
+    return t.weekday() == 6 and 8 <= t.day <= 14 and 2 <= t.hour < 5
+
+
+_REBOOTED = {}
+
+_KERNEL_BANNER = {
+    "ubuntu": ("Linux version 6.8.0-49-generic (buildd@lcy02-amd64-103) (x86_64-linux-gnu-gcc-13 "
+               "(Ubuntu 13.2.0-23ubuntu4) 13.2.0, GNU ld (GNU Binutils for Ubuntu) 2.42) #49-Ubuntu SMP "
+               "PREEMPT_DYNAMIC Mon Nov  4 02:06:24 UTC 2024 (Ubuntu 6.8.0-49.49-generic 6.8.12)"),
+    "rhel": ("Linux version 5.14.0-503.14.1.el9_5.x86_64 (mockbuild@x86-64-01.build.eng.rdu2.redhat.com) "
+             "(gcc (GCC) 11.5.0 20240719 (Red Hat 11.5.0-2), GNU ld version 2.35.2-54.el9) #1 SMP "
+             "PREEMPT_DYNAMIC Fri Nov 8 05:38:39 EST 2024"),
+}
+
+
+def _b_patch_reboot(config, ctx):
+    """Ansible's reboot module after patching: shutdown -r through sudo, rsyslog exits,
+    the host comes back (kernel banner, sshd listening, startup time), and Ansible signs
+    in again to check the boot. Each server once per window; never the Ansible server."""
+    today = eastern_now().date()
+    hosts = [h for h in _hosts(config)
+             if h.get("role") != "automation" and _REBOOTED.get(h["hostname"]) != today]
+    if not hosts:
+        return _b_cron(config, ctx)
+    host = random.choice(hosts)
+    _REBOOTED[host["hostname"]] = today
+    src = _automation_host(config)
+    seq = _Seq(host)
+    pid, port = _pid(), _port()
+    _ssh_open(seq, "ansible", src, "publickey", pid, port, key=_key("ansible"))
+    seq.gap(2, 10)
+    become = "".join(random.choice("abcdefghijklmnopqrstuvwxyz") for _ in range(32))
+    _sudo(seq, "ansible", f'/bin/sh -c echo BECOME-SUCCESS-{become} ; /sbin/shutdown -r 0 '
+                          f'"Reboot initiated by Ansible"')
+    seq.gap(1, 4)
+    _rsyslogd(seq, "exiting on signal 15.")
+    seq.gap(40, 120)
+    # Back up: new PIDs, logind numbering restarts, every user manager is gone.
+    _rsyslogd(seq, "start", xpid=random.randint(600, 1400))
+    _kernel(seq, _NOTICE, _KERNEL_BANNER[_distro(host)])
+    seq.gap(0.5, 3)
+    if _rhel(host):
+        # Ubuntu 24.04 starts sshd from ssh.socket on the first connection instead.
+        mpid = random.randint(700, 1500)
+        seq.add(_sshd_fac(host), _INFO, f"sshd[{mpid}]", "Server listening on 0.0.0.0 port 22.")
+        seq.add(_sshd_fac(host), _INFO, f"sshd[{mpid}]", "Server listening on :: port 22.")
+    seq.gap(1, 6)
+    k, i, u = random.uniform(0.9, 2.5), random.uniform(1.5, 4.0), random.uniform(5, 25)
+    _systemd(seq, f"Startup finished in {k:.3f}s (kernel) + {i:.3f}s (initrd) + {u:.3f}s (userspace) "
+                  f"= {k + i + u:.3f}s.")
+    _LOGIN_SEQ[host["hostname"]] = 1
+    for key in [k2 for k2 in _USER_MANAGER_DAY if k2[0] == host["hostname"]]:
+        del _USER_MANAGER_DAY[key]
+    seq.gap(5, 40)
+    pid, port = _pid(), _port()
+    sid = _ssh_open(seq, "ansible", src, "publickey", pid, port, key=_key("ansible"))
+    seq.gap(1, 4)
+    _ssh_close(seq, "ansible", src, pid, port, sid)
+    return seq.lines()
+
+
+# ── Platform noise: containers, the OOM killer, snapd, resolved ─────────────────────
+
+def _go_time(dt, trim):
+    """Go RFC 3339 nano stamps: dockerd keeps all 9 digits; containerd trims trailing zeros."""
+    frac = f"{dt.microsecond * 1000 + random.randint(0, 999):09d}"
+    if trim:
+        frac = frac.rstrip("0") or "0"
+    return dt.strftime("%Y-%m-%dT%H:%M:%S.") + frac + "Z"
+
+
+_CONTAINERS = {"app": ("orders-api", "inventory-worker", "redis", "nginx-sidecar")}
+
+
+def _veth():
+    return "veth" + "".join(random.choice("0123456789abcdef") for _ in range(7))
+
+
+def _b_docker_restart(config, ctx):
+    """A container on an app server exits and its restart policy brings it back:
+    containerd cleans up the shim, dockerd ignores the TaskDelete, and the kernel tears
+    down one veth and plugs a new one into docker0 (which enters promiscuous mode)."""
+    hosts = _hosts_by_role(config, "app")
+    if not hosts:
+        return _b_cron(config, ctx)
+    host = random.choice(hosts)
+    name = random.choice(_CONTAINERS["app"])
+    cid = hashlib.sha256(f"ctr:{host['hostname']}:{name}".encode()).hexdigest()
+    port_no = 1 + _CONTAINERS["app"].index(name)
+    dpid = _stable("dockerd:" + host["hostname"], 900, 1600)
+    cpid = _stable("containerd:" + host["hostname"], 700, 899)
+    seq = _Seq(host)
+    seq.add(_DAEMON, _INFO, f"containerd[{cpid}]",
+            lambda dt: f'time="{_go_time(dt, True)}" level=warning msg="cleaning up after shim '
+                       f'disconnected" id={cid} namespace=moby')
+    seq.add(_DAEMON, _INFO, f"dockerd[{dpid}]",
+            lambda dt: f'time="{_go_time(dt, False)}" level=info msg="ignoring event" container={cid} '
+                       f'module=libcontainerd namespace=moby topic=/tasks/delete type="*events.TaskDelete"')
+    old, new, peer = _veth(), _veth(), _veth()
+    _kernel(seq, _INFO, f"docker0: port {port_no}({old}) entered disabled state")
+    seq.gap(0.3, 3)
+    _kernel(seq, _INFO, f"docker0: port {port_no}({new}) entered blocking state")
+    _kernel(seq, _INFO, f"docker0: port {port_no}({new}) entered disabled state")
+    _kernel(seq, _INFO, f"{new}: entered allmulticast mode")
+    _kernel(seq, _INFO, f"{new}: entered promiscuous mode")
+    seq.gap(0.05, 0.4)
+    _kernel(seq, _INFO, f"eth0: renamed from {peer}")
+    _kernel(seq, _INFO, f"docker0: port {port_no}({new}) entered blocking state")
+    _kernel(seq, _INFO, f"docker0: port {port_no}({new}) entered forwarding state")
+    return seq.lines()
+
+
+_JAVA_SERVICES = {"ci": ("jenkins.service", "Jenkins Continuous Integration Server", 113),
+                  "scm": ("bitbucket.service", "Atlassian Bitbucket", 1010)}
+
+
+def _b_oom_kill(config, ctx):
+    """The JVM on the CI or Bitbucket server runs the VM out of memory: the kernel's OOM
+    killer takes java, and systemd restarts the service."""
+    hosts = _hosts_by_role(config, *_JAVA_SERVICES)
+    if not hosts:
+        return _b_cron(config, ctx)
+    host = random.choice(hosts)
+    unit, desc, juid = _JAVA_SERVICES[host["role"]]
+    jpid = random.randint(1000, 60000)
+    seq = _Seq(host)
+    _kernel(seq, _WARNING, "java invoked oom-killer: gfp_mask=0x140cca(GFP_HIGHUSER_MOVABLE|__GFP_COMP), "
+                           "order=0, oom_score_adj=0")
+    seq.gap(0.001, 0.02)
+    _kernel(seq, _INFO, f"oom-kill:constraint=CONSTRAINT_NONE,nodemask=(null),cpuset=/,mems_allowed=0,"
+                        f"global_oom,task_memcg=/system.slice/{unit},task=java,pid={jpid},uid={juid}")
+    _kernel(seq, _ERR, f"Out of memory: Killed process {jpid} (java) total-vm:{random.randint(9, 14) * 1048576}kB, "
+                       f"anon-rss:{random.randint(6500000, 7900000)}kB, file-rss:{random.randint(0, 2048)}kB, "
+                       f"shmem-rss:0kB, UID:{juid} pgtables:{random.randint(14000, 19000)}kB oom_score_adj:0")
+    seq.gap(0.05, 0.5)
+    _systemd(seq, f"{unit}: A process of this unit has been killed by the OOM killer.", _NOTICE)
+    _systemd(seq, f"{unit}: Main process exited, code=killed, status=9/KILL", _NOTICE)
+    _systemd(seq, f"{unit}: Failed with result 'oom-kill'.", _WARNING)
+    seq.gap(5, 6)
+    ident = _systemd_ident(host, unit, desc)
+    _systemd(seq, f"{unit}: Scheduled restart job, restart counter is at 1.")
+    _systemd(seq, f"Stopped {ident}.")
+    _systemd(seq, f"Starting {ident}...")
+    seq.gap(25, 90)
+    _systemd(seq, f"Started {ident}.")
+    return seq.lines()
+
+
+def _b_snapd(config, ctx):
+    """snapd's periodic refresh check on Ubuntu (snapd 2.66.1 logs the Go source line)."""
+    hosts = [h for h in _hosts(config) if not _rhel(h)]
+    if not hosts:
+        return _b_cron(config, ctx)
+    host = random.choice(hosts)
+    seq = _Seq(host)
+    seq.add(_DAEMON, _INFO, f"snapd[{_stable('snapd:' + host['hostname'], 700, 1400)}]",
+            "autorefresh.go:649: auto-refresh: all snaps are up-to-date")
+    return seq.lines()
+
+
+def _b_resolved(config, ctx):
+    """systemd-resolved on Ubuntu drops to plain UDP for a DC after an EDNS0 hiccup. The
+    DCs come from netplan, so they are per-link servers: %2 is ens160's ifindex."""
+    hosts = [h for h in _hosts(config) if not _rhel(h)]
+    if not hosts:
+        return _b_cron(config, ctx)
+    host = random.choice(hosts)
+    ip, _ = random.choice(_ntp_sources(config))
+    seq = _Seq(host)
+    seq.add(_DAEMON, _NOTICE, f"systemd-resolved[{_stable('resolved:' + host['hostname'], 500, 900)}]",
+            f"Using degraded feature set UDP instead of UDP+EDNS0 for DNS server {ip}%2.")
+    return seq.lines()
+
+
 # (generator, weight, human-driven)
 _BENIGN_MIX = [
     (_b_admin_session, 30, True),
@@ -790,14 +1204,23 @@ _BENIGN_MIX = [
     (_b_systemd_timer, 10, False),
     (_b_ufw_noise, 3, False),
     (_b_chrony, 1, False),
+    (_b_vuln_scan, 6, False),
+    (_b_patch_reboot, 4, False),
+    (_b_docker_restart, 2, False),
+    (_b_oom_kill, 0.4, False),
+    (_b_snapd, 2, False),
+    (_b_resolved, 1, False),
 ]
+# Generators that run only inside their schedule window.
+_WINDOWS = {_b_vuln_scan: _scan_window, _b_patch_reboot: _reboot_window}
 
 
 def _benign(config, ctx):
     """Human-driven events follow office hours (activity_weight); machine events run
     around the clock and carry the nights."""
     human_ok = random.random() <= activity_weight()
-    pool = [(f, w) for f, w, human in _BENIGN_MIX if human_ok or not human]
+    pool = [(f, w) for f, w, human in _BENIGN_MIX
+            if (human_ok or not human) and (f not in _WINDOWS or _WINDOWS[f]())]
     fn = random.choices([f for f, _ in pool], weights=[w for _, w in pool], k=1)[0]
     return fn(config, ctx)
 
@@ -924,9 +1347,8 @@ def _t_sudo_brute(config, ctx):
     for _ in range(random.randint(2, 4)):
         seq.gap(5, 40)
         for _ in range(3):
-            seq.add(_AUTHPRIV, _NOTICE, "sudo",
-                    f"pam_unix(sudo:auth): authentication failure; logname={user} uid={uid} euid=0 "
-                    f"tty=/dev/pts/{tty} ruser={user} rhost=  user={user}")
+            _pam_auth(seq, "sudo", "sudo", f"/dev/pts/{tty}", user, False, logname=user, uid=uid,
+                      ruser=user)
             seq.gap(2, 6)
         seq.add(_AUTHPRIV, _ALERT, "sudo",
                 f"   {user} : 3 incorrect password attempts ; TTY=pts/{tty} ; PWD={_home(user)} ; "
@@ -1033,7 +1455,7 @@ def _t_user_backdoor(config, ctx):
     admin_group = "wheel" if _rhel(host) else "sudo"
     uid0 = random.random() < 0.35
     upid = _pid()
-    new_id = random.randint(1004, 1012)
+    new_id = random.randint(1005, 1013)   # 1001-1004 are the service logins
     seq.gap(20, 120)
     if uid0:
         _sudo(seq, user, f"/usr/sbin/useradd -o -u 0 -g 0 -M -d /root -s /bin/bash {name}", tty=tty)

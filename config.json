@@ -15317,7 +15317,9 @@
       {"hostname": "cmh-log01", "ip": "10.0.20.127", "role": "log", "distro": "rhel", "auditd": true}
     ],
     "_comment_sftp_partners": "Local partner accounts on the SFTP server. Each signs in from its own fixed internet address (seeded from the name).",
-    "sftp_partners": ["acme_edi", "globex_ftp", "initech_xfer"]
+    "sftp_partners": ["acme_edi", "globex_ftp", "initech_xfer"],
+    "_comment_scanner_ip": "The vulnerability scanner (admin subnet) behind the weekly credentialed scan as svc_nessus, Saturday 01:00-04:00 Eastern.",
+    "scanner_ip": "10.0.30.50"
   },
   "vmware_esxi_config": {
     "_comment": "VMware ESXi host syslog. PLAIN syslog (Format=Raw), not CEF. Broker VM Syslog applet: Protocol=TCP, Format=Raw, Vendor=VMware, Product=ESXi, listening on syslog_port. Lands in vmware_esxi_raw; the Marketplace 'VMware ESXi' content pack supplies the parsing + modeling rules (regexcapture -> parsed_fields -> XDM identity/user/process + Virtualization Stories). Threat mix is the module's _THREATS table.",

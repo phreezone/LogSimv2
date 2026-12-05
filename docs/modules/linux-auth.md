@@ -1,8 +1,10 @@
 # Linux Auth
 
-Authentication and system syslog from a dozen Linux servers: `sshd`, PAM, `sudo`, `su`,
-cron, `systemd-logind`, `useradd`/`passwd`, `pam_duo`, systemd, the kernel (ufw drops, module
-loads, promiscuous mode), `chronyd`, and the auditd records `audisp-syslog` forwards.
+Authentication and system syslog from a dozen Linux servers: `sshd`, PAM (`pam_unix`,
+`pam_sss`, `pam_duo`), `sudo`, `su`, cron and anacron, `systemd-logind`, `useradd`/`passwd`,
+systemd, the kernel (ufw drops, module loads, promiscuous mode, docker bridge ports, the OOM
+killer), `rsyslogd`, `chronyd`, `dockerd`/`containerd`, `snapd`, `systemd-resolved`, and the
+auditd records `audisp-syslog` forwards.
 
 | | |
 |---|---|
@@ -34,11 +36,12 @@ A burst is one SSH session, Ansible job, deploy or cron run, so it is several li
   | Facility | Lines | Pack branch |
   |---|---|---|
   | auth (4) | `sshd` on Ubuntu, `systemd-logind`, `useradd` | authentication |
-  | authpriv (10) | `sshd` on RHEL, every `pam_unix` line, `sudo`, `pam_duo` | authentication |
-  | cron (9) | `CRON`/`CROND` `CMD`, `crontab` | cron |
+  | authpriv (10) | `sshd` on RHEL, every `pam_unix`/`pam_sss` line, `sudo`, `pam_duo` | authentication |
+  | cron (9) | `CRON`/`CROND` `CMD`, `crontab`, `anacron` | cron |
+  | syslog (5) | `rsyslogd` start, HUP and exit | general |
   | user (1) | `audisp-syslog` | general |
-  | daemon (3) | `systemd[1]`, `chronyd`, `dnf` | general |
-  | kern (0) | `kernel`: ufw drops, module taint, promiscuous mode | general |
+  | daemon (3) | `systemd[1]`, `chronyd`, `dnf`, `dockerd`, `containerd`, `snapd`, `systemd-resolved` | general |
+  | kern (0) | `kernel`: ufw drops, module taint, promiscuous mode, bridge ports, OOM killer, boot banner | general |
 
   The general branch keeps only host, process and message text: it does not extract the
   `SRC=`/`DST=` of a ufw line. Correlation rules can still match the raw text.
@@ -50,6 +53,17 @@ A burst is one SSH session, Ansible job, deploy or cron run, so it is several li
   (Ubuntu 24.04) logs promiscuous mode as `vmxnet3 0000:0b:00.0 ens160: entered promiscuous
   mode`; 5.14 (RHEL 9) as `device ens192 entered promiscuous mode`.
 
+- **pam_sss.** People are SSSD users, so their passwords go through `pam_sss`:
+  - Ubuntu's `common-auth` tries `pam_unix` first. It fails for a domain user and says so,
+    then `pam_sss` logs `authentication success` (or `failure` plus `received for user x: 7
+    (Authentication failure)`).
+  - RHEL's authselect `sssd` profile skips `pam_unix` for non-local users
+    (`pam_localuser`), so only the `pam_sss` lines appear.
+  - The same applies to `sudo`: the first `sudo` of a session asks for the password.
+  - Local accounts (ansible, deploy, partners, root) show only `pam_unix`.
+- **The `(systemd)` tag.** The user manager's PAM line is tagged `(systemd)[pid]`. The pack's
+  process regex does not match a tag that starts with `(`, so those lines keep host and
+  message only. Real data behaves the same.
 - **sudo severity.** Permitted commands are `notice`. Refusals and three wrong passwords are
   `alert`, as sudo's `syslog_goodpri` and `syslog_badpri` defaults have it.
 
@@ -88,6 +102,8 @@ new connection inside 30 s as `[UFW LIMIT BLOCK]`, logged at most 3 a minute).
 - **ansible** (UID 1001) from cmh-ansible01, key login, a `sudo` BECOME line per task.
 - **deploy** (UID 1002) from cmh-jenkins01, restarting app or web services.
 - **svc_backup** (UID 1003) from backup01 (10.1.5.20), dumping PostgreSQL.
+- **svc_nessus** (UID 1004) from the vulnerability scanner (`linux_auth_config.scanner_ip`,
+  10.0.30.50 in the admin subnet), for the weekly credentialed scan.
 - **SFTP partners** (`linux_auth_config.sftp_partners`): local accounts, each from its own
   fixed internet address.
 
@@ -98,8 +114,21 @@ clock.
 
 - **Admin sessions:** sign in, a few `sudo` commands for the server's role, sometimes `su` to
   `postgres`, sign out. About 8% start with a mistyped password.
-- **Ansible jobs, deploys and backups.**
-- **Cron:** the distro's hourly and sysstat jobs and one job per role.
+  - **A user manager** (`user-UID.slice`, `user-runtime-dir@`, `user@UID.service`) starts on
+    a user's first logon per server per day. Real hosts start it on every logon with no other
+    session open and stop it 10 seconds after the last one ends. The stop half and the
+    manager's own unit lines are left out for volume.
+  - **Look-alikes of the inside threats,** from IT and DevOps: `sudo -i` (logged as
+    `COMMAND=/bin/bash`), `sudo su -`, a 500-packet `tcpdump` on port 443 on a web or app
+    server (promiscuous mode for a few seconds), and `modprobe br_netfilter`/`nf_conntrack`
+    on app and CI servers.
+- **Ansible jobs, deploys and backups.** Ansible tasks include `authorized_key` (deploy's
+  keys), and now and then the `user` module creating a system account for an agent
+  (`node_exporter`, `promtail`, …): `useradd` with a UID below 1000, `/usr/sbin/nologin`,
+  `from=none`, each name once per server.
+- **Cron:** the distro's hourly and sysstat jobs and one job per role. On RHEL the hourly
+  run starts anacron, which runs `cron.daily` once a day after 03:00 and otherwise exits
+  with `0 jobs run`.
 - **Partner SFTP** sessions.
 - **Internet noise** on the SFTP server: scanners that connect and leave, and the odd unknown
   user.
@@ -110,6 +139,22 @@ clock.
   SIGHUP; restarting.`, `Server listening on …`, `Reloaded`.
 - **ufw:** the gateway's IGMP query dropped as `[UFW BLOCK]` on the ufw hosts.
 - **chronyd** switching to another Columbus DC as its time source.
+- **rsyslog** `rsyslogd was HUPed` after each logrotate run.
+- **Weekly credentialed scan,** Saturday 01:00–04:00 Eastern: weak key-exchange probes
+  (`Unable to negotiate … diffie-hellman-group1-sha1`), then `svc_nessus` runs read-only
+  `sudo` commands: package list, `sshd_config`, `sudoers`, the SUID sweep.
+- **Monthly patch reboot,** second Sunday 02:00–05:00 Eastern, each server once (never the
+  Ansible server): Ansible's `shutdown -r 0 "Reboot initiated by Ansible"`, rsyslog exits,
+  then the kernel banner, sshd listening (RHEL only; Ubuntu 24.04 starts sshd from
+  `ssh.socket`), `Startup finished`, and Ansible signing in again. logind session numbers
+  restart at 1.
+- **Docker** on the app servers: a container exits and restarts. containerd cleans up the
+  shim, dockerd logs `ignoring event … TaskDelete`, and the kernel swaps the container's veth
+  on `docker0`. The new veth `entered promiscuous mode`, a common harmless promiscuous line.
+- **OOM killer** on the Jenkins or Bitbucket server: java killed, then systemd's `oom-kill`
+  result and an automatic restart.
+- **snapd** `auto-refresh: all snaps are up-to-date`, and **systemd-resolved** falling back
+  from EDNS0 to plain UDP for a DC (Ubuntu).
 
 ## Threats
 
@@ -159,4 +204,17 @@ In Bad User mode only the seven inside threats run (`wip_sudo_brute`, `wip_sudo_
 - systemd source (`unit_status_string`, `status-unit-format-default`), Debian's
   `debian/rules` (combined) and the CentOS Stream 9 spec (upstream default).
 - chrony 4.5 `sources.c` (`Selected source <ip> (<name>)`).
+- SSSD `pam_sss.c` (authentication success/failure and `received for user` lines); the
+  Ubuntu `common-auth` and RHEL authselect `sssd` profile stacks.
+- systemd v255: `user-runtime-dir@`/`user@` unit descriptions, job status texts, the
+  service OOM-kill and restart messages, `Startup finished`, and resolved's
+  `Using degraded feature set` (notice for EDNS0 → UDP; the server string carries the
+  link's ifindex).
+- Linux 6.8 `mm/oom_kill.c`, `net/bridge/br_stp.c` and `net/core/dev.c`.
+- cronie `anacron` (job and exit messages, `0anacron`), rsyslog 8.2312.0 (internal
+  `[origin …]` messages), OpenSSH 9.6 and 8.7 (`Unable to negotiate`; `kex_exchange_identification`
+  is error-level only on 8.7, so it is RHEL-only), snapd 2.66.1 `autorefresh.go`, moby
+  27.3.1 and containerd 1.7.24.
+- The kernel banners are representative builds (6.8.0-49 for Ubuntu, 5.14.0-503 for RHEL),
+  not taken from a specific host.
 - Ansible's `become` implementation for the `BECOME-SUCCESS` sudo command shape.
