@@ -125,6 +125,16 @@ clock.
     `gpasswd -a`, a throwaway non-privileged `docker run --rm -it alpine sh` on the app
     servers, `sestatus` and `firewall-cmd --list-all` on RHEL, and about 4% of IT/DevOps
     sessions opened from the Ansible server's address instead of the person's computer.
+    Also a single failed `su -` before the person falls back to `sudo -i` (twin of
+    `wip_su_brute`), and `usermod -aG docker deploy` adding the local service account to
+    a group once per app/CI server (twin of `wip_sudo_group_add`).
+  - **Benign account and permission changes:** IT onboarding a new partner's chrooted SFTP
+    login (a `nologin` account in `sftponly`, a password, its upload dir — twin of
+    `wip_user_backdoor`, but no shell, no admin group, never used interactively), `chown`/
+    `chmod` fixing ownership on app, web, CI and SFTP directories (twins of
+    `wip_suid_backdoor`), a one-off application `segfault` (twin of `wip_setuid_crash_loop`),
+    and a developer attaching `gdb`/`py-spy`/`strace` to the app's own process, refused by
+    Yama (twin of `wip_ptrace_attach`).
 - **Ansible jobs, deploys and backups.** Ansible tasks include `authorized_key` (deploy's
   keys), and now and then the `user` module creating a system account for an agent
   (`node_exporter`, `promtail`, …): `useradd` with a UID below 1000, `/usr/sbin/nologin`,
@@ -224,14 +234,27 @@ on them has been seen to alert. Pacing follows `threat_generation_levels`, like 
 | `wip_systemd_persistence` | a unit written with `tee /etc/systemd/system/<name>.service`, `daemon-reload`, `enable --now`, then `Started <unit>.` with no description |
 | `wip_faillock_lockout` | repeated sssd password failures on RHEL until `pam_faillock(sshd:auth): Consecutive login failures for user … account temporarily locked`, then refused retries |
 | `wip_privileged_container` | `docker run --rm -it --privileged -v /:/host <image> chroot /host`, the container's veth up, then down |
+| `wip_cryptominer` | a root cron job fetches a loader from a rare address and pipes it to a shell, then the kernel warns `msr: Write to unrecognized MSR 0x1a4 by <comm>` (XMRig and its renamed copies write the Intel prefetch MSR). Not tied to a session; cron-driven |
+| `wip_setuid_crash_loop` | the same setuid binary (`sudoedit`, `pkexec`, `su`, `chsh`) faulting 4–9 times in under a minute (`segfault … error 4 … in libc.so.6`, with the `Code:` dump) — a local exploit being tuned |
+| `wip_ptrace_attach` | Yama refusing a `ptrace attach` to another session's sensitive process (the keyring, `ssh-agent`, a privd `sshd`) from a tool that is not a debugger, inside the person's own session (Ubuntu) |
+| `wip_suid_backdoor` | `sudo cp /bin/bash <scratch path>`, then `sudo chmod 4755` on it (plus the auditd record where auditd runs): a setuid-root shell copy |
+| `wip_ld_preload` | `sudo tee /etc/ld.so.preload` (plus the auditd `CREATE` record): the loader then maps that library into every dynamically linked program, the userland-rootkit step |
+| `wip_root_password_su` | `sudo passwd root` (`password changed for root`), then `su -` into root with the new password — the su opener names the person's own UID, not `uid=0` as `sudo su -` shows |
+| `wip_sshd_backdoor_config` | `sudo tee /etc/ssh/sshd_config.d/99-maint.conf` turning root login on and opening port 2222, the daemon restarted (`Server listening on … port 2222`), then a root password login; on RHEL, forgetting `semanage port` makes sshd log `Bind to port 2222 … Permission denied` |
+| `wip_internal_ssh_scan` | one inside workstation sweeping sshd across 6–12 servers within seconds — each logs a bare connection or `banner exchange … invalid format` from the same internal source, no auth attempt |
+| `wip_internal_password_spray` | one inside workstation trying a shared password against 3–6 domain accounts across 3–6 RHEL servers (a few `pam_sss` failures per account), the same source on server after server |
+| `wip_log_clearing` | `journalctl --vacuum-time=1s` (the sudo line is the only record — journald's `Vacuuming done` is debug now), or `truncate -s 0` on the auth log, or `sed -i` removing rsyslog's forwarding rule and a restart (after which the burst ships nothing) |
+| `wip_su_brute` | repeated wrong-password `su` attempts in one session (`FAILED SU (to root)`), sometimes landing at the end |
 
 A successful `wip_ssh_brute_force` now ends with the partner account pulling every file it can
 reach over SFTP: opendir on `/`, `/inbound`, `/outbound`, `/archive`, then 24–75 `flags READ`
 opens and closes. Benign partners write to `/inbound` and read only from `/outbound`.
 
-In Bad User mode only the 16 inside threats run, from the target's own computer.
+In Bad User mode only the inside threats run, from the target's own computer.
 `modules/bad_user_policy.py` excludes the three internet-sourced ones (`wip_ssh_brute_force`,
-`wip_ssh_user_spray`, `wip_root_ssh_external`).
+`wip_ssh_user_spray`, `wip_root_ssh_external`) and the two with no session attribution
+(`wip_cryptominer`, cron-driven; `wip_setuid_crash_loop`, kernel-only). The internal scan
+and spray run from the target's own workstation address under focus.
 
 ## Things to check in testing
 
@@ -273,6 +296,13 @@ In Bad User mode only the 16 inside threats run, from the target's own computer.
   `[origin …]` messages), OpenSSH 9.6 and 8.7 (`Unable to negotiate`; `kex_exchange_identification`
   is error-level only on 8.7, so it is RHEL-only), snapd 2.66.1 `autorefresh.go`, moby
   27.3.1 and containerd 1.7.24.
+- Linux kernel `arch/x86/kernel/msr.c` (`Write to unrecognized MSR 0x1a4 by <comm>`, a
+  rate-limited warning; XMRig's MSR mod for the register it writes), `kernel/signal.c`
+  `show_signal_msg` (the `segfault`/`Code:` shape), and `security/yama/yama_lsm.c`
+  (`ptrace attach of … was attempted by …`, `ptrace_scope` default 1 on Ubuntu).
+- util-linux `su`/`login` (`FAILED SU (to …)`, `pam_unix(su-l:*)`), shadow-utils `usermod`,
+  OpenSSH `sshd_config.d` drop-ins and the `Server listening on … port N` / `Bind to port N
+  … Permission denied` bind path, `semanage port` for the SELinux `ssh_port_t` label.
 - The kernel banners are representative builds (6.8.0-49 for Ubuntu, 5.14.0-503 for RHEL),
   not taken from a specific host.
 - Ansible's `become` implementation for the `BECOME-SUCCESS` sudo command shape.
