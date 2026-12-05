@@ -4,7 +4,8 @@ Authentication and system syslog from a dozen Linux servers: `sshd`, PAM (`pam_u
 `pam_sss`, `pam_duo`), `sudo`, `su`, cron and anacron, `systemd-logind`, `useradd`/`passwd`,
 systemd, the kernel (ufw drops, module loads, promiscuous mode, docker bridge ports, the OOM
 killer), `rsyslogd`, `chronyd`, `dockerd`/`containerd`, `snapd`, `systemd-resolved`, and the
-auditd records `audisp-syslog` forwards, including the `SYSCALL`/`EXECVE`/`PROCTITLE`
+auditd records the audit `audisp-syslog` plugin forwards (tagged `audispd`, facility user),
+including the `SYSCALL`/`EXECVE`/`PROCTITLE`
 triple for a command (where auditd runs) — the richest hunting record, emitted for the
 notable command in several threats and, benignly, for the weekly credentialed scan.
 
@@ -41,7 +42,7 @@ A burst is one SSH session, Ansible job, deploy or cron run, so it is several li
   | authpriv (10) | `sshd` on RHEL, every `pam_unix`/`pam_sss` line, `sudo`, `pam_duo` | authentication |
   | cron (9) | `CRON`/`CROND` `CMD`, `crontab`, `anacron` | cron |
   | syslog (5) | `rsyslogd` start, HUP and exit | general |
-  | user (1) | `audisp-syslog` | general |
+  | user (1) | `audispd` (auditd records via the audisp-syslog plugin) | general |
   | daemon (3) | `systemd[1]`, `chronyd`, `dnf`, `dockerd`, `containerd`, `snapd`, `systemd-resolved` | general |
   | kern (0) | `kernel`: ufw drops, module taint, promiscuous mode, bridge ports, OOM killer, boot banner | general |
 

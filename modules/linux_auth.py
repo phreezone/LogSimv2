@@ -640,8 +640,8 @@ def _audit(seq, path, key, auid, comm, exe, ses, nametype="NORMAL", syscall=257)
                 f"ouid=0 ogid=0 rdev=00:00 obj=system_u:object_r:admin_home_t:s0 "
                 f"nametype={nametype} cap_fp=0 cap_fi=0 cap_fe=0 cap_fver=0 cap_frootid=0")
 
-    seq.add(_USER, _INFO, "audisp-syslog", syscall_rec)
-    seq.add(_USER, _INFO, "audisp-syslog", path_rec)
+    seq.add(_USER, _INFO, "audispd", syscall_rec)
+    seq.add(_USER, _INFO, "audispd", path_rec)
 
 
 _SUBJ = "subj=unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023"
@@ -677,9 +677,9 @@ def _audit_execve(seq, argv, auid, ses, exe=None, key="exec"):
         e = stamp.get("e", f"{dt.timestamp():.3f}")
         return f'type=PROCTITLE msg=audit({e}:{serial}): proctitle={proctitle}'
 
-    seq.add(_USER, _INFO, "audisp-syslog", syscall_rec)
-    seq.add(_USER, _INFO, "audisp-syslog", execve_rec)
-    seq.add(_USER, _INFO, "audisp-syslog", proctitle_rec)
+    seq.add(_USER, _INFO, "audispd", syscall_rec)
+    seq.add(_USER, _INFO, "audispd", execve_rec)
+    seq.add(_USER, _INFO, "audispd", proctitle_rec)
 
 
 def _pub_ext_flow(seq, dst_ip, dst_port, app, bytes_sent, bytes_received, dur):
@@ -702,7 +702,7 @@ def _audit_rec(seq, rtype, body):
     if not seq.host.get("auditd"):
         return
     serial = random.randint(100000, 999999)
-    seq.add(_USER, _INFO, "audisp-syslog",
+    seq.add(_USER, _INFO, "audispd",
             lambda dt: f"type={rtype} msg=audit({dt.timestamp():.3f}:{serial}): {body}")
 
 
@@ -835,7 +835,7 @@ def _b_admin_session(config, ctx):
         _admin_extra(seq, config, ctx, user, tty)
     if host.get("role") == "db" and random.random() < 0.15:
         seq.gap(10, 60)
-        seq.add(_AUTHPRIV if _rhel(host) else _AUTH, _NOTICE, "su", f"(to postgres) {user} on pts/{tty}")
+        seq.add(_AUTH, _NOTICE, "su", f"(to postgres) {user} on pts/{tty}")
         seq.add(_AUTHPRIV, _INFO, "su",
                 f"pam_unix(su-l:session): session opened for user postgres(uid=26) by {user}(uid={_uid(user)})")
         seq.gap(30, 300)
@@ -859,7 +859,7 @@ def _admin_extra(seq, config, ctx, user, tty):
         seq.gap(8, 90)
         _sudo(seq, user, "/usr/bin/su -", tty=tty)
         spid = _pid()
-        seq.add(_AUTHPRIV if _rhel(host) else _AUTH, _NOTICE, f"su[{spid}]", f"(to root) {user} on pts/{tty}")
+        seq.add(_AUTH, _NOTICE, f"su[{spid}]", f"(to root) {user} on pts/{tty}")
         seq.add(_AUTHPRIV, _INFO, f"su[{spid}]",
                 f"pam_unix(su-l:session): session opened for user root(uid=0) by {user}(uid=0)")
         seq.gap(30, 900)
@@ -929,7 +929,9 @@ _USERMOD_DONE = {}
 
 
 def _su_fac(host):
-    return _AUTHPRIV if _rhel(host) else _AUTH
+    # util-linux su calls openlog(..., LOG_AUTH) on every distro, so its own "(to X)" and
+    # "FAILED SU" lines are facility auth -- unlike sshd, whose facility differs by distro.
+    return _AUTH
 
 
 def _su_fail(seq, user, tty, target="root", tag=None):
