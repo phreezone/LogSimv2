@@ -41,13 +41,15 @@ try:
     from modules.azure_common import activity_weight, eastern_now
     from modules.session_utils import (correlated_or_random_user, focus_source_ip,
                                         get_user_by_name, pickable_users,
-                                        random_external_ip, rare_external_ip, user_rid)
+                                        random_external_ip, rare_external_ip, user_rid,
+                                        xfeed_publish)
 except ImportError:
     import mgmt_plane
     from azure_common import activity_weight, eastern_now
     from session_utils import (correlated_or_random_user, focus_source_ip,
                                get_user_by_name, pickable_users,
-                               random_external_ip, rare_external_ip, user_rid)
+                               random_external_ip, rare_external_ip, user_rid,
+                               xfeed_publish)
 
 
 NAME = "Linux Auth"
@@ -177,6 +179,13 @@ class _Seq:
         self.t = 0.0
         self.items = []
         self.sudo_cached = set()       # users whose sudo timestamp is fresh in this session
+        self.hooks = []                # (t, fn(epoch)) run with each point's real time
+        self.opened = {}               # sshd pid -> epoch of the Accepted line
+
+    def hook(self, fn):
+        """Run fn(epoch) at lines() time with the clock time of this point in the burst:
+        how other feeds learn when an SSH session or a Kerberos request happened."""
+        self.hooks.append((self.t, fn))
 
     def gap(self, lo, hi=None):
         self.t += lo if hi is None else random.uniform(lo, hi)
@@ -193,6 +202,8 @@ class _Seq:
             dt = now - timedelta(seconds=self.t - t)
             body = msg(dt) if callable(msg) else msg
             out.append(f"<{pri}>{_ts(dt)} {self.host['hostname']} {tag}: {body}")
+        for t, fn in self.hooks:
+            fn((now - timedelta(seconds=self.t - t)).timestamp())
         return out
 
 
@@ -443,10 +454,40 @@ def _pam_auth(seq, tag, service, tty, user, ok, rhost="", logname="", uid=0, rus
         return
     if ok:
         seq.add(_AUTHPRIV, _INFO, tag, f"pam_sss({service}:auth): authentication success; {ids} user={user}")
+        _kerberos(seq, user)
     else:
         seq.add(_AUTHPRIV, _NOTICE, tag, f"pam_sss({service}:auth): authentication failure; {ids} user={user}")
         seq.add(_AUTHPRIV, _NOTICE, tag,
                 f"pam_sss({service}:auth): received for user {user}: 7 (Authentication failure)")
+
+
+def _kerberos(seq, user):
+    """SSSD's krb5_child gets the user a TGT from the DC with their password, then checks it
+    with a ticket for the server's own host principal (krb5_validate, the AD provider
+    default). The Windows module logs both on the DC: 4768 and 4769 from this server's IP."""
+    h = seq.host
+    seq.hook(lambda ts: xfeed_publish("kerberos_password_logon", {
+        "username": user, "client_ip": h["ip"], "host": h["hostname"], "ts": ts - 0.05}))
+
+
+def _flow_open(seq, pid):
+    seq.hook(lambda ts: seq.opened.__setitem__(pid, ts))
+
+
+def _flow_close(seq, src, port, pid):
+    """The finished SSH session as a firewall sees it: src:port -> server:22. Consumed by the
+    firewall modules (topic network_flow), which log it with their own format."""
+    h = seq.host
+
+    def publish(ts):
+        start = seq.opened.get(pid)
+        if start is None:
+            return
+        xfeed_publish("network_flow", {
+            "src_ip": src, "src_port": port, "dst_ip": h["ip"], "dst_port": 22, "proto": "tcp",
+            "app": "ssh", "dst_host": h["hostname"], "start_ts": start, "end_ts": ts,
+            "bytes_sent": random.randint(4000, 60000), "bytes_received": random.randint(6000, 400000)})
+    seq.hook(publish)
 
 
 _USER_MANAGER_DAY = {}
@@ -483,9 +524,13 @@ def _ssh_open(seq, user, src, method, pid, port, key=None, duo=True, uid=None):
         _pam_auth(seq, f"sshd[{pid}]", "sshd", "ssh", user, True, rhost=src)
         if duo:
             seq.add(_AUTHPRIV, _INFO, f"sshd[{pid}]", f"Successful Duo login for '{user}' from {src}")
+            if _domain_user(user):
+                seq.hook(lambda ts: xfeed_publish("duo_unix_auth", {
+                    "username": user, "client_ip": src, "host": h["hostname"], "ts": ts - 0.4}))
     tail = f": {key}" if method == "publickey" else ""
     seq.add(_sshd_fac(h), _INFO, f"sshd[{pid}]",
             f"Accepted {method} for {user} from {src} port {port} ssh2{tail}")
+    _flow_open(seq, pid)
     seq.add(_AUTHPRIV, _INFO, f"sshd[{pid}]",
             f"pam_unix(sshd:session): session opened for user {user}(uid={uid}) by (uid=0)")
     sid = _login_session(h)
@@ -501,6 +546,7 @@ def _ssh_close(seq, user, src, pid, port, sid):
             f"Received disconnect from {src} port {port}:11: disconnected by user")
     seq.add(_sshd_fac(h), _INFO, f"sshd[{pid}]", f"Disconnected from user {user} {src} port {port}")
     seq.add(_AUTHPRIV, _INFO, f"sshd[{pid}]", f"pam_unix(sshd:session): session closed for user {user}")
+    _flow_close(seq, src, port, pid)
     lp = _logind_pid(h)
     seq.add(_AUTH, _INFO, f"systemd-logind[{lp}]", f"Session {sid} logged out. Waiting for processes to exit.")
     _systemd(seq, f"session-{sid}.scope: Deactivated successfully.")

@@ -112,6 +112,10 @@ try:
     from modules.session_utils import focus_egress_ip as _focus_egress_ip, focus_ips as _focus_ips
 except ImportError:  # pragma: no cover - script-style import
     from session_utils import focus_egress_ip as _focus_egress_ip, focus_ips as _focus_ips
+try:
+    from modules.session_utils import xfeed_take as _xfeed_take
+except ImportError:  # pragma: no cover - script-style import
+    from session_utils import xfeed_take as _xfeed_take
 
 # ---------------------------------------------------------------------------
 # Static data — App-ID catalog (Applipedia, cross-checked against live tenant rows)
@@ -1571,6 +1575,24 @@ def _benign_inbound_block(config):
     f = _traffic_fields(config, ext, random.choice(servers), dpt, "incomplete", action="deny",
                         from_zone="untrust", to_zone="trust", rule="Deny-Inbound-Default")
     return _format_cef(config, "deny", f)
+
+
+def _handed_off_flows(config, session_context=None):
+    """traffic:end lines for sessions another module already logged at the far end
+    (session_utils topic network_flow: the Linux servers' SSH sessions), with the same
+    source port, bytes and duration, so the server's sshd line and this session join."""
+    lines = []
+    for f in _xfeed_take("network_flow", "panw_ngfw", limit=20):
+        user = None
+        if _is_internal(f["src_ip"]) and session_context:
+            user, _ = find_user_by_ip(session_context, f["src_ip"])
+        fields = _traffic_fields(
+            config, f["src_ip"], f["dst_ip"], f["dst_port"], f.get("app", "ssh"), suser=user,
+            dhost=resolver.internal_fqdn(config, f["dst_ip"]), spt=f["src_port"],
+            bytes_sent=f.get("bytes_sent"), bytes_received=f.get("bytes_received"),
+            duration_s=max(1, int(f["end_ts"] - f["start_ts"])))
+        lines.append(_format_cef(config, "end", fields, ts=f["end_ts"]))
+    return lines
 
 
 def _generate_benign_log(config, session_context=None):
@@ -3833,6 +3855,10 @@ def generate_log(config, scenario=None, threat_level="Realistic", benign_only=Fa
             return _sim_large_upload_https(config, session_context), "large_upload_https"
         if scenario_event in _THREAT_DISPATCH or scenario_event.lower() in _THREAT_DISPATCH:
             return _generate_threat_log(config, session_context, forced_event=scenario_event)
+
+    flows = _handed_off_flows(config, session_context)
+    if flows:
+        return flows
 
     if benign_only:
         return _generate_benign_log(config, session_context)

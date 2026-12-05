@@ -75,6 +75,11 @@ except ImportError:
     _HAS_LXML = False
 
 try:
+    from modules.session_utils import xfeed_take as _xfeed_take
+except ImportError:  # pragma: no cover - script-style import
+    from session_utils import xfeed_take as _xfeed_take
+
+try:
     from modules.session_utils import (get_random_user, get_user_by_name, get_random_anon_ip_ctx,
                                         publish_activity, pick_active_session, CORRELATE_PROB,
                                         carry_focus as _carry_focus, focus_user as _focus_user,
@@ -11217,7 +11222,7 @@ def generate_log(config, scenario=None, scenario_event=None,
     # by the workers' own pacing (dc/wks_interval_multiplier in windows_events_
     # config), like every other module. The snapshot keeps one call finite while
     # backpressured workers refill the queue behind it.
-    batch = []
+    batch = _linux_kerberos_events(config)
     try:
         for _ in range(_output_queue.qsize()):
             batch.append(_output_queue.get_nowait())
@@ -11226,6 +11231,23 @@ def generate_log(config, scenario=None, scenario_event=None,
     if not batch:
         return None
     return batch if len(batch) > 1 else batch[0]
+
+
+def _linux_kerberos_events(config):
+    """The DC's side of a Linux password logon (session_utils topic
+    kerberos_password_logon, from the Linux Auth module): SSSD's krb5_child gets the user a
+    TGT from the server's address (4768), then validates it with a ticket for the server's
+    own host principal (4769, service CMH-xxx$)."""
+    out = []
+    dns = _get_dns_domain(config).lower()
+    for k in _xfeed_take("kerberos_password_logon", "windows_events", limit=50):
+        u = {"username": k["username"], "ip": k["client_ip"]}
+        out.append(json.dumps(_build_4768(u, config, ip_override=k["client_ip"], encryption="0x12",
+                                          ts=k["ts"])))
+        out.append(json.dumps(_build_4769(u, config, service_spn=f"host/{k['host'].lower()}.{dns}",
+                                          encryption="0x12", ip_override=k["client_ip"],
+                                          ts=k["ts"] + 0.02)))
+    return out
 
 
 # Per-host worker generation
