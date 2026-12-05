@@ -133,6 +133,10 @@ EXCLUDED = {
     "Infoblox NIOS": {
         "DHCP_STARVATION",                                                 # not a user action
     },
+    "Linux Auth": {
+        # outside-in: an internet address against the exposed SFTP server, never the target
+        "wip_ssh_brute_force", "wip_ssh_user_spray", "wip_root_ssh_external",
+    },
     "Office 365 Azure AD": {
         "password_spray", "brute_force", "impossible_travel", "tor_signin",
     },

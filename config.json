@@ -15297,6 +15297,28 @@
       "legacy_app_count": 101
     }
   },
+  "linux_auth_config": {
+    "_comment": "Linux auth syslog (modules/linux_auth.py). Plain syslog, not CEF. Broker VM Syslog applet: Protocol=TCP, Format=Raw, Vendor=linux, Product=linux, on syslog_port. Lands in linux_linux_raw; the Marketplace 'Linux Events Collection' pack parses (ISO 8601 stamps with an offset set _time exactly) and models it. Cortex publishes no analytic for this data source: threats feed correlation rules only.",
+    "syslog_port": 1520,
+    "event_interval": 15,
+    "_comment_hosts": "The Linux servers. cmh-web01..03 are the Apache httpd module's published web servers (apache_config.server_ips), so web, firewall and SSH logs name the same machines. exposed: sshd reachable from the internet (brute force, spray and root-from-internet threats land there). auditd: the host forwards auditd records through audisp-syslog. role picks the commands, cron jobs and which departments administer the host.",
+    "hosts": [
+      {"hostname": "cmh-web01", "ip": "10.0.10.50", "role": "web", "distro": "ubuntu"},
+      {"hostname": "cmh-web02", "ip": "10.0.10.51", "role": "web", "distro": "ubuntu"},
+      {"hostname": "cmh-web03", "ip": "10.0.10.52", "role": "web", "distro": "ubuntu"},
+      {"hostname": "cmh-sftp01", "ip": "10.0.10.55", "role": "sftp", "distro": "rhel", "exposed": true, "auditd": true},
+      {"hostname": "cmh-app01", "ip": "10.0.20.120", "role": "app", "distro": "ubuntu"},
+      {"hostname": "cmh-app02", "ip": "10.0.20.121", "role": "app", "distro": "ubuntu"},
+      {"hostname": "cmh-db01", "ip": "10.0.20.122", "role": "db", "distro": "rhel", "auditd": true},
+      {"hostname": "cmh-jenkins01", "ip": "10.0.20.123", "role": "ci", "distro": "ubuntu"},
+      {"hostname": "cmh-bitbucket01", "ip": "10.0.20.124", "role": "scm", "distro": "ubuntu"},
+      {"hostname": "cmh-grafana01", "ip": "10.0.20.125", "role": "monitoring", "distro": "ubuntu"},
+      {"hostname": "cmh-ansible01", "ip": "10.0.20.126", "role": "automation", "distro": "rhel", "auditd": true},
+      {"hostname": "cmh-log01", "ip": "10.0.20.127", "role": "log", "distro": "rhel", "auditd": true}
+    ],
+    "_comment_sftp_partners": "Local partner accounts on the SFTP server. Each signs in from its own fixed internet address (seeded from the name).",
+    "sftp_partners": ["acme_edi", "globex_ftp", "initech_xfer"]
+  },
   "vmware_esxi_config": {
     "_comment": "VMware ESXi host syslog. PLAIN syslog (Format=Raw), not CEF. Broker VM Syslog applet: Protocol=TCP, Format=Raw, Vendor=VMware, Product=ESXi, listening on syslog_port. Lands in vmware_esxi_raw; the Marketplace 'VMware ESXi' content pack supplies the parsing + modeling rules (regexcapture -> parsed_fields -> XDM identity/user/process + Virtualization Stories). Threat mix is the module's _THREATS table.",
     "syslog_port": 1518,
