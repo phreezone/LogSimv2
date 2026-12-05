@@ -61,6 +61,9 @@ except ImportError:  # pragma: no cover - flat import when run from modules/
     import azure_common as ac
     import session_utils as su
 
+# Cross-feed hand-offs (session_utils.xfeed_*): absent on branches without them.
+_xfeed_take = getattr(su, "xfeed_take", None) or (lambda topic, consumer, limit=100: [])
+
 NAME = "Cisco Duo"
 DESCRIPTION = ("Simulates Cisco Duo authentication (v2), administrator and telephony logs "
                "for the XSIAM duo_duo_raw dataset.")
@@ -199,6 +202,39 @@ def _local_now(city, now=None):
 def _is_working_time(city, now=None):
     lt = _local_now(city, now)
     return lt.weekday() < 5 and 7 <= lt.hour < 19
+
+
+def _unix_server_fqdn(config, user=None, host=None):
+    """FQDN of a Linux server behind the UNIX Application (linux_auth_config.hosts): the
+    named host, else a stable one per user; None when no Linux inventory is configured."""
+    hosts = [h.get("hostname") for h in ((config or {}).get("linux_auth_config") or {}).get("hosts") or []
+             if isinstance(h, dict) and h.get("hostname")]
+    if host is None:
+        if not hosts:
+            return None
+        host = hosts[_h("duounix:" + ((user or {}).get("username") or "")) % len(hosts)]
+    dom = ((config or {}).get("windows_events_config") or {}).get("dns_domain") or "examplecorp.local"
+    return f"{str(host).lower()}.{dom}"
+
+
+def _linux_logons(config, sc):
+    """Duo records for SSH logons the Linux Auth module already logged with
+    `Successful Duo login` (topic duo_unix_auth): same user, client address, server and
+    time, so the two feeds join exactly."""
+    app = _app_by_name(config, "UNIX Application")
+    out = []
+    for k in _xfeed_take("duo_unix_auth", "cisco_duo", limit=50):
+        user = _user_from(sc, k["username"], config)
+        loc = {"ip": k["client_ip"], "city": "", "state": "", "countryOrRegion": "",
+               "asn": None, "isp": None}
+        factor = _profile(user)["factor"]
+        access = dict(_access_device(user, loc, sc, kind="unix"),
+                      hostname=_unix_server_fqdn(config, host=k["host"]))
+        out.append(_auth(config, user, app, datetime.fromtimestamp(k["ts"], tz=timezone.utc),
+                         loc=loc, result="success",
+                         reason="valid_passcode" if "passcode" in factor else "user_approved",
+                         sc=sc, access=access, phone_loc=_phone_loc(user, _user_loc(user))))
+    return out
 
 
 def _jsonl(records):
@@ -561,6 +597,10 @@ def _auth(config, user, app, dt, *, loc, result, reason, factor=None, sc=None,
             "hostname": None, "ip": loc.get("ip"), "is_encryption_enabled": "unknown",
             "is_firewall_enabled": "unknown", "is_password_set": "unknown", "java_version": None,
             "location": _location(loc), "os": None, "os_version": None, "security_agents": "unknown"}
+    if kind == "unix" and not access.get("hostname"):
+        # pam_duo sends the server's own FQDN as `hostname` (duo_unix lib/duo.c) next to
+        # the SSH client's address, so the record names the Linux server signed in to.
+        access = dict(access, hostname=_unix_server_fqdn(config, user))
     un = username or user["username"]
     rec = {
         "access_device": access,
@@ -1373,6 +1413,10 @@ def generate_log(config, scenario=None, threat_level="Realistic", benign_only=Fa
         scenario_event = scenario if isinstance(scenario, str) else scenario.get("name", "")
     if scenario_event:
         return _generate_threat(config, sc, forced=scenario_event)
+
+    linux = _linux_logons(config, sc)
+    if linux:
+        return _jsonl(linux)
 
     if benign_only or threat_level == "Benign Traffic Only":
         return _jsonl(_generate_benign(config, sc))
