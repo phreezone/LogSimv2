@@ -4,7 +4,9 @@ Authentication and system syslog from a dozen Linux servers: `sshd`, PAM (`pam_u
 `pam_sss`, `pam_duo`), `sudo`, `su`, cron and anacron, `systemd-logind`, `useradd`/`passwd`,
 systemd, the kernel (ufw drops, module loads, promiscuous mode, docker bridge ports, the OOM
 killer), `rsyslogd`, `chronyd`, `dockerd`/`containerd`, `snapd`, `systemd-resolved`, and the
-auditd records `audisp-syslog` forwards.
+auditd records `audisp-syslog` forwards, including the `SYSCALL`/`EXECVE`/`PROCTITLE`
+triple for a command (where auditd runs) — the richest hunting record, emitted for the
+notable command in several threats and, benignly, for the weekly credentialed scan.
 
 | | |
 |---|---|
@@ -128,6 +130,10 @@ clock.
     Also a single failed `su -` before the person falls back to `sudo -i` (twin of
     `wip_su_brute`), and `usermod -aG docker deploy` adding the local service account to
     a group once per app/CI server (twin of `wip_sudo_group_add`).
+  - **A config-management sweep:** the Ansible control node opening a short publickey
+    session on 5–10 servers within seconds (fact gather) — the false-positive neighbour of
+    `wip_internal_ssh_scan`: same many-hosts-one-source shape, but authenticated and from
+    the known automation host, not bare connections from a workstation.
   - **Benign account and permission changes:** IT onboarding a new partner's chrooted SFTP
     login (a `nologin` account in `sftponly`, a password, its upload dir — twin of
     `wip_user_backdoor`, but no shell, no admin group, never used interactively), `chown`/
@@ -199,7 +205,11 @@ These links are in-process, so they only appear when the other modules run in th
 dashboard.
 
 - **Firewalls:** each SSH session is handed to Cisco ASA and Palo Alto NGFW as a TCP/22 flow
-  with the same source port, start and end times (outside→inside for internet sources).
+  with the same source port, start and end times (outside→inside for internet sources). The
+  threats' own **outbound** connections now ride the same feed: the miner's HTTP loader
+  fetch, the reverse shells in `wip_cron_persistence` and `wip_linux_killchain`, each show
+  up as an internal host → rare external IP session (inside→outside), so a rule can join the
+  syslog story to a firewall flow to the same destination.
 - **Windows:** a domain user's password logon makes the DC log a 4768 from the server's
   address and a 4769 for `host/<server>.<domain>` (AES256, `0x12`).
 - **Duo:** a person's logon on a Duo-protected server shows up as a Duo UNIX Application
@@ -245,16 +255,21 @@ on them has been seen to alert. Pacing follows `threat_generation_levels`, like 
 | `wip_internal_password_spray` | one inside workstation trying a shared password against 3–6 domain accounts across 3–6 RHEL servers (a few `pam_sss` failures per account), the same source on server after server |
 | `wip_log_clearing` | `journalctl --vacuum-time=1s` (the sudo line is the only record — journald's `Vacuuming done` is debug now), or `truncate -s 0` on the auth log, or `sed -i` removing rsyslog's forwarding rule and a restart (after which the burst ships nothing) |
 | `wip_su_brute` | repeated wrong-password `su` attempts in one session (`FAILED SU (to root)`), sometimes landing at the end |
+| `wip_sudoers_nopasswd` | a `NOPASSWD: ALL` rule written into `/etc/sudoers.d/` through sudo, then `visudo -cf` to check it (plus the auditd exec/create records) |
+| `wip_pam_backdoor` | a PAM stack file under `/etc/pam.d/` edited through sudo (an added `sufficient` line) — nothing benign rewrites these by hand here |
+| `wip_wtmp_tamper` | the binary login records (`wtmp`/`btmp`/`lastlog`) truncated through sudo, so `last`/`lastb` no longer show the sessions — distinct from `wip_log_clearing`'s text/journal logs |
+| `wip_account_manipulation` | a dormant or service account armed: `usermod -s /bin/bash` (a `nologin` account given a shell), `chage -E -1 -M -1`, and `passwd -u` to unlock |
+| `wip_linux_killchain` | the full chain across feeds: an internet source brute-forces the SFTP server, a partner account falls and its files are pulled, the credential is reused to pivot to an internal host, and a user crontab there installs a reverse shell and a miner. The pivot (SSH) and both C2 connections are published to the firewall feed |
 
 A successful `wip_ssh_brute_force` now ends with the partner account pulling every file it can
 reach over SFTP: opendir on `/`, `/inbound`, `/outbound`, `/archive`, then 24–75 `flags READ`
 opens and closes. Benign partners write to `/inbound` and read only from `/outbound`.
 
 In Bad User mode only the inside threats run, from the target's own computer.
-`modules/bad_user_policy.py` excludes the three internet-sourced ones (`wip_ssh_brute_force`,
-`wip_ssh_user_spray`, `wip_root_ssh_external`) and the two with no session attribution
-(`wip_cryptominer`, cron-driven; `wip_setuid_crash_loop`, kernel-only). The internal scan
-and spray run from the target's own workstation address under focus.
+`modules/bad_user_policy.py` excludes the internet-sourced ones (`wip_ssh_brute_force`,
+`wip_ssh_user_spray`, `wip_root_ssh_external`, `wip_linux_killchain`) and the two with no
+session attribution (`wip_cryptominer`, cron-driven; `wip_setuid_crash_loop`, kernel-only).
+The internal scan and spray run from the target's own workstation address under focus.
 
 ## Things to check in testing
 
@@ -300,6 +315,9 @@ and spray run from the target's own workstation address under focus.
   rate-limited warning; XMRig's MSR mod for the register it writes), `kernel/signal.c`
   `show_signal_msg` (the `segfault`/`Code:` shape), and `security/yama/yama_lsm.c`
   (`ptrace attach of … was attempted by …`, `ptrace_scope` default 1 on Ubuntu).
+- auditd `EXECVE`/`PROCTITLE` record shapes (argc + quoted argv; proctitle as the NUL-joined
+  argv, hex-encoded) and syscall=59 (execve); shadow-utils `usermod` log line, Linux-PAM
+  stack files under `/etc/pam.d`, `wtmp`/`btmp`/`lastlog` as the binary login records.
 - util-linux `su`/`login` (`FAILED SU (to …)`, `pam_unix(su-l:*)`), shadow-utils `usermod`,
   OpenSSH `sshd_config.d` drop-ins and the `Server listening on … port N` / `Bind to port N
   … Permission denied` bind path, `semanage port` for the SELinux `ssh_port_t` label.

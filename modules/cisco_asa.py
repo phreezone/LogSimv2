@@ -718,18 +718,27 @@ def _handed_off_flows(config, session_context=None):
     for f in _xfeed_take("network_flow", "cisco_asa", limit=20):
         try:
             outside = not ip_network(f["src_ip"]).is_private
+            dst_external = bool(f.get("external")) or not ip_network(f["dst_ip"]).is_private
         except ValueError:
             continue
         user = None if outside else _get_user_from_ip(config, f["src_ip"], session_context)
         if user == "N/A":
             user = None
         start = datetime.fromtimestamp(f["start_ts"], tz=timezone.utc)
+        # A flow to the internet (an internal host beaconing out) leaves on the outside
+        # interface; an inbound session from the internet enters on it; internal<->internal
+        # stays inside.
+        if outside:
+            direction, src_if, dst_if = "inbound", "outside", "inside"
+        elif dst_external:
+            direction, src_if, dst_if = "outbound", "inside", "outside"
+        else:
+            direction, src_if, dst_if = "outbound", "inside", "inside"
         lines += _generate_connection_session(
             config, "TCP", f["src_ip"], f["dst_ip"], f["dst_port"], user,
             f.get("bytes_sent", 5000), f.get("bytes_received", 20000),
             max(1, int(f["end_ts"] - f["start_ts"])),
-            direction="inbound" if outside else "outbound",
-            src_interface="outside" if outside else "inside", dest_interface="inside",
+            direction=direction, src_interface=src_if, dest_interface=dst_if,
             event_time=start, src_port=f["src_port"])
     return lines
 

@@ -136,6 +136,7 @@ EXCLUDED = {
     "Linux Auth": {
         # outside-in: an internet address against the exposed SFTP server, never the target
         "wip_ssh_brute_force", "wip_ssh_user_spray", "wip_root_ssh_external",
+        "wip_linux_killchain",                                             # starts from the internet
         # no person attribution: a cron-dropped miner and a crashing setuid binary run on a host,
         # not from the target's session (ptrace-attach does, so it stays allowed)
         "wip_cryptominer", "wip_setuid_crash_loop",

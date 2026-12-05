@@ -1586,9 +1586,13 @@ def _handed_off_flows(config, session_context=None):
         user = None
         if _is_internal(f["src_ip"]) and session_context:
             user, _ = find_user_by_ip(session_context, f["src_ip"])
+        # A flow to an internet address (external) has no internal FQDN; let _traffic_fields
+        # derive the untrust zone from the public destination.
+        dst_external = bool(f.get("external")) or not _is_internal(f["dst_ip"])
+        dhost = None if dst_external else resolver.internal_fqdn(config, f["dst_ip"])
         fields = _traffic_fields(
             config, f["src_ip"], f["dst_ip"], f["dst_port"], f.get("app", "ssh"), suser=user,
-            dhost=resolver.internal_fqdn(config, f["dst_ip"]), spt=f["src_port"],
+            dhost=dhost, spt=f["src_port"],
             bytes_sent=f.get("bytes_sent"), bytes_received=f.get("bytes_received"),
             duration_s=max(1, int(f["end_ts"] - f["start_ts"])))
         lines.append(_format_cef(config, "end", fields, ts=f["end_ts"]))
