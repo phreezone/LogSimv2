@@ -15,7 +15,8 @@
 #     the cron branch takes 9; everything else falls to the generic branch. The facility
 #     on each line is the one the daemon really uses (sshd AUTH on Ubuntu and AUTHPRIV on
 #     RHEL, pam_unix and sudo AUTHPRIV, systemd-logind and shadow-utils AUTH, cron CRON,
-#     audisp-syslog USER).
+#     audisp-syslog USER, systemd and chronyd DAEMON, kernel/ufw KERN). The daemon and
+#     kernel lines land in the pack's generic branch: host, process and message only.
 #
 # Analytics: Cortex publishes no analytic for this data source (it is not in "Alerts by
 # data source"). Every threat feeds correlation rules and hunting only, so ANALYTIC_ALERTS
@@ -69,8 +70,8 @@ ANALYTIC_ALERTS = {}
 last_threat_event_time = 0
 
 # ── Syslog facilities and severities ──────────────────────────────────────────
-_USER, _AUTH, _CRON, _AUTHPRIV = 1, 4, 9, 10
-_ALERT, _ERR, _NOTICE, _INFO = 1, 3, 5, 6
+_KERN, _USER, _DAEMON, _AUTH, _CRON, _AUTHPRIV = 0, 1, 3, 4, 9, 10
+_ALERT, _ERR, _WARNING, _NOTICE, _INFO = 1, 3, 4, 5, 6
 
 
 def _pri(facility, severity):
@@ -87,6 +88,8 @@ _THREATS = [
     {"event": "wip_authorized_keys",   "weight": 7},
     {"event": "wip_cron_persistence",  "weight": 7},
     {"event": "wip_user_backdoor",     "weight": 6},
+    {"event": "wip_kernel_module_load", "weight": 5},
+    {"event": "wip_promiscuous_sniff", "weight": 5},
 ]
 
 
@@ -202,6 +205,75 @@ def _sshd_fac(host):
 
 def _logind_pid(host):
     return _stable("logind:" + host["hostname"], 600, 1400)
+
+
+def _systemd_ident(host, unit, description):
+    """How systemd names a unit in its job messages. Debian and Ubuntu build systemd with
+    status-unit-format-default=combined ("unit - Description"); CentOS Stream / RHEL 9
+    keep the upstream default, the description alone."""
+    return description if _rhel(host) else f"{unit} - {description}"
+
+
+def _systemd(seq, msg):
+    """systemd[1] through rsyslog: facility daemon."""
+    seq.add(_DAEMON, _INFO, "systemd[1]", msg)
+
+
+def _iface(host):
+    """VMXNET3 NIC name: ens160 on the Ubuntu VMs, ens192 on the RHEL ones."""
+    return host.get("iface") or ("ens192" if _rhel(host) else "ens160")
+
+
+def _mac(seed):
+    """A stable VMware MAC (OUI 00:50:56)."""
+    c = _h("mac:" + seed)
+    return f"00:50:56:{(c >> 16) & 0x3f:02x}:{(c >> 8) & 0xff:02x}:{c & 0xff:02x}"
+
+
+def _gateway(host):
+    return host["ip"].rsplit(".", 1)[0] + ".1"
+
+
+def _kernel(seq, severity, msg):
+    """A kernel line through rsyslog imklog. keepKernelTimestamp is off by default, so the
+    [uptime] prefix is not kept."""
+    seq.add(_KERN, severity, "kernel", msg)
+
+
+def _ufw_line(host, label, src, dst, proto_tail, ttl, dst_mac=None):
+    return (f"[{label}] IN={_iface(host)} OUT= MAC={dst_mac or _mac(host['hostname'])}:"
+            f"{_mac('gw:' + _gateway(host))}:08:00 SRC={src} DST={dst} {proto_tail.format(ttl=ttl)}")
+
+
+class _UfwLimit:
+    """ufw's `limit 22/tcp`: the recent module drops a source's 6th new connection inside
+    30 s, and the drop is logged as [UFW LIMIT BLOCK] at most 3/min (burst 5). Hosts without
+    `firewall: ufw` never block."""
+
+    def __init__(self, seq, src):
+        self.seq, self.src = seq, src
+        self.on = seq.host.get("firewall") == "ufw"
+        self.hits = []
+        self.tokens, self.refill_at = 5.0, 0.0
+
+    def connect(self, port):
+        """True when the SYN reaches sshd; False (and a log line, rate-limited) when dropped."""
+        if not self.on:
+            return True
+        now = self.seq.t
+        self.hits = [t for t in self.hits if now - t < 30] + [now]
+        if len(self.hits) < 6:
+            return True
+        self.tokens = min(5.0, self.tokens + (now - self.refill_at) / 20.0)
+        self.refill_at = now
+        if self.tokens >= 1:
+            self.tokens -= 1
+            h = self.seq.host
+            _kernel(self.seq, _WARNING, _ufw_line(
+                h, "UFW LIMIT BLOCK", self.src, h["ip"],
+                f"LEN=60 TOS=0x00 PREC=0x00 TTL={{ttl}} ID={random.randint(1, 65535)} DF PROTO=TCP "
+                f"SPT={port} DPT=22 WINDOW=64240 RES=0x00 SYN URGP=0", ttl=random.randint(42, 54)))
+        return False
 
 
 _LOGIN_SEQ = {}
@@ -345,6 +417,7 @@ def _ssh_open(seq, user, src, method, pid, port, key=None, duo=True, uid=None):
             f"pam_unix(sshd:session): session opened for user {user}(uid={_uid(user) if uid is None else uid}) by (uid=0)")
     sid = _login_session(h)
     seq.add(_AUTH, _INFO, f"systemd-logind[{_logind_pid(h)}]", f"New session {sid} of user {user}.")
+    _systemd(seq, "Started " + _systemd_ident(h, f"session-{sid}.scope", f"Session {sid} of User {user}") + ".")
     return sid
 
 
@@ -356,6 +429,7 @@ def _ssh_close(seq, user, src, pid, port, sid):
     seq.add(_AUTHPRIV, _INFO, f"sshd[{pid}]", f"pam_unix(sshd:session): session closed for user {user}")
     lp = _logind_pid(h)
     seq.add(_AUTH, _INFO, f"systemd-logind[{lp}]", f"Session {sid} logged out. Waiting for processes to exit.")
+    _systemd(seq, f"session-{sid}.scope: Deactivated successfully.")
     seq.add(_AUTH, _INFO, f"systemd-logind[{lp}]", f"Removed session {sid}.")
 
 
@@ -517,6 +591,7 @@ def _b_ansible(config, ctx):
     pid, port = _pid(), _port()
     sid = _ssh_open(seq, "ansible", src, "publickey", pid, port, key=_key("ansible"))
     tmp_pid = random.randint(10000, 99999)
+    reloaded = False
     mods = [m for m in _ANSIBLE_MODULES if not (m == "apt" and _rhel(host)) and not (m == "dnf" and not _rhel(host))]
     for mod in ["setup"] + random.sample(mods, k=random.randint(1, 5)):
         seq.gap(1.5, 12)
@@ -528,10 +603,28 @@ def _b_ansible(config, ctx):
                   f"/bin/sh -c 'echo BECOME-SUCCESS-{b} ; /usr/bin/python3 /home/ansible/.ansible/"
                   f"tmp/ansible-tmp-{dt.timestamp() - 0.4:.4f}-{tmp_pid}-{r}/AnsiballZ_{m}.py'"))
         seq.gap(0.5, 6)
+        if mod in ("template", "lineinfile") and not reloaded and random.random() < 0.15:
+            _sshd_reload(seq)          # the task changed sshd_config; its handler reloads sshd
+            reloaded = True
         _sudo_end(seq)
     seq.gap(1, 4)
     _ssh_close(seq, "ansible", src, pid, port, sid)
     return seq.lines()
+
+
+def _sshd_reload(seq):
+    """systemctl reload of sshd: the master process re-execs on SIGHUP and logs its
+    listeners again."""
+    h = seq.host
+    unit, desc = ("sshd.service", "OpenSSH server daemon") if _rhel(h) else \
+        ("ssh.service", "OpenBSD Secure Shell server")
+    ident = _systemd_ident(h, unit, desc)
+    mpid = _stable("sshd-master:" + h["hostname"], 700, 1500)
+    _systemd(seq, f"Reloading {ident}...")
+    seq.add(_sshd_fac(h), _INFO, f"sshd[{mpid}]", "Received SIGHUP; restarting.")
+    seq.add(_sshd_fac(h), _INFO, f"sshd[{mpid}]", "Server listening on 0.0.0.0 port 22.")
+    seq.add(_sshd_fac(h), _INFO, f"sshd[{mpid}]", "Server listening on :: port 22.")
+    _systemd(seq, f"Reloaded {ident}.")
 
 
 def _b_deploy(config, ctx):
@@ -619,6 +712,72 @@ def _b_internet_noise(config, ctx):
     return seq.lines()
 
 
+# Timer-driven units: (unit, description, lines the unit itself logs)
+_TIMER_UNITS = {
+    "ubuntu": [("apt-daily.service", "Daily apt download activities", []),
+               ("apt-daily-upgrade.service", "Daily apt upgrade and clean activities", []),
+               ("logrotate.service", "Rotate log files", []),
+               ("man-db.service", "Daily man-db regeneration", []),
+               ("sysstat-collect.service", "system activity accounting tool", []),
+               ("systemd-tmpfiles-clean.service", "Cleanup of Temporary Directories", []),
+               ("motd-news.service", "Message of the Day", [])],
+    "rhel": [("dnf-makecache.service", "dnf makecache",
+              [("dnf", "Metadata cache refreshed recently.")]),
+             ("logrotate.service", "Rotate log files", []),
+             ("sysstat-collect.service", "system activity accounting tool", []),
+             ("systemd-tmpfiles-clean.service", "Cleanup of Temporary Directories", [])],
+}
+
+
+def _b_systemd_timer(config, ctx):
+    """A timer fires a oneshot unit: Starting, its own output, Deactivated, Finished."""
+    host = random.choice(_hosts(config))
+    unit, desc, output = random.choice(_TIMER_UNITS[_distro(host)])
+    ident = _systemd_ident(host, unit, desc)
+    seq = _Seq(host)
+    _systemd(seq, f"Starting {ident}...")
+    for tag, msg in output:
+        seq.gap(0.5, 8)
+        seq.add(_DAEMON, _INFO, f"{tag}[{_pid()}]", msg)
+    seq.gap(0.05, 20)
+    _systemd(seq, f"{unit}: Deactivated successfully.")
+    _systemd(seq, f"Finished {ident}.")
+    return seq.lines()
+
+
+def _b_ufw_noise(config, ctx):
+    """The commonest [UFW BLOCK] line on a server LAN: the gateway's IGMP membership
+    query, which ufw's default policy drops (mDNS and SSDP it allows)."""
+    hosts = [h for h in _hosts(config) if h.get("firewall") == "ufw"]
+    if not hosts:
+        return _b_cron(config, ctx)
+    host = random.choice(hosts)
+    seq = _Seq(host)
+    _kernel(seq, _WARNING, _ufw_line(host, "UFW BLOCK", _gateway(host), "224.0.0.1",
+                                     "LEN=36 TOS=0x00 PREC=0xC0 TTL={ttl} ID=0 DF PROTO=2", ttl=1,
+                                     dst_mac="01:00:5e:00:00:01"))
+    return seq.lines()
+
+
+def _ntp_sources(config):
+    """The site DCs the servers sync time from: (ip, fqdn)."""
+    domain = _conf(config).get("ad_domain", "corp.examplecorp.local")
+    dcs = [(h["ip"], f"{n.lower()}.{domain}")
+           for n, h in sorted((config.get("domain_controller_hosts") or {}).items())
+           if isinstance(h, dict) and h.get("site") == "Columbus" and h.get("ip")]
+    return dcs or [("10.0.10.10", f"dc01.{domain}")]
+
+
+def _b_chrony(config, ctx):
+    """chronyd switches to another DC as its time source."""
+    host = random.choice(_hosts(config))
+    ip, fqdn = random.choice(_ntp_sources(config))
+    seq = _Seq(host)
+    seq.add(_DAEMON, _INFO, f"chronyd[{_stable('chronyd:' + host['hostname'], 600, 1400)}]",
+            f"Selected source {ip} ({fqdn})")
+    return seq.lines()
+
+
 # (generator, weight, human-driven)
 _BENIGN_MIX = [
     (_b_admin_session, 30, True),
@@ -628,6 +787,9 @@ _BENIGN_MIX = [
     (_b_cron, 30, False),
     (_b_partner_sftp, 6, True),
     (_b_internet_noise, 9, False),
+    (_b_systemd_timer, 10, False),
+    (_b_ufw_noise, 3, False),
+    (_b_chrony, 1, False),
 ]
 
 
@@ -670,8 +832,12 @@ def _t_ssh_brute_force(config, ctx):
     partner = random.choice(_partners(config))
     targets = ["root", "root", partner, "admin"]
     remaining = random.randint(12, 24)
+    ufw = _UfwLimit(seq, src)
     while remaining > 0:
         pid, port = _pid(), _port()
+        if not ufw.connect(port):
+            seq.gap(1, 3)              # the client's SYN retry
+            continue
         user = random.choice(targets)
         tries = min(remaining, 6)
         for _ in range(tries):
@@ -694,6 +860,8 @@ def _t_ssh_brute_force(config, ctx):
         seq.gap(2, 15)
     if random.random() < 0.65:
         pid, port = _pid(), _port()
+        while not ufw.connect(port):
+            seq.gap(3, 8)
         _ssh_fail(seq, partner, src, pid, port)
         seq.gap(2, 5)
         _ssh_open(seq, partner, src, "password", pid, port)
@@ -713,8 +881,12 @@ def _t_ssh_user_spray(config, ctx):
     src = _attacker("spray")
     seq = _Seq(host)
     fac = _sshd_fac(host)
+    ufw = _UfwLimit(seq, src)
     for user in random.sample(_SPRAY_USERS, k=random.randint(15, 30)):
         pid, port = _pid(), _port()
+        if not ufw.connect(port):      # dropped by ufw limit: this name never reaches sshd
+            seq.gap(1, 8)
+            continue
         _ssh_fail(seq, user, src, pid, port, invalid=True)
         seq.add(fac, _INFO, f"sshd[{pid}]", f"Connection closed by invalid user {user} {src} port {port} [preauth]")
         seq.gap(1, 8)
@@ -890,6 +1062,59 @@ def _t_user_backdoor(config, ctx):
     return seq.lines()
 
 
+_ROOTKIT_MODULES = ("diamorphine", "reptile_module", "kovid", "nfnetlink_xt", "vmw_vsock_ext",
+                    "ext4_cache", "bpf_helper", "snd_hda_ext", "pcspkr2", "xt_audit")
+
+
+def _t_kernel_module_load(config, ctx):
+    """An unsigned out-of-tree kernel module loaded through sudo from /tmp: the classic
+    LKM rootkit step. The kernel taints itself and says so."""
+    seq, user, src, pid, port, sid, tty = _human_session(config, ctx)
+    name = random.choice(_ROOTKIT_MODULES)
+    path = f"/tmp/.{random.choice(('mod', 'km', 'x', 'cache'))}/{name}.ko"
+    seq.gap(20, 180)
+    _sudo(seq, user, f"/usr/sbin/insmod {path}", tty=tty)
+    _audit(seq, path, "modules", _uid(user), "insmod", "/usr/bin/kmod", ses=sid % 10000, syscall=313)
+    seq.gap(0.05, 0.4)
+    _kernel(seq, _WARNING, f"{name}: loading out-of-tree module taints kernel.")
+    _kernel(seq, _NOTICE, f"{name}: module verification failed: signature and/or required key "
+                          f"missing - tainting kernel")
+    seq.gap(0.2, 2)
+    _sudo_end(seq)
+    seq.gap(10, 120)
+    _ssh_close(seq, user, src, pid, port, sid)
+    return seq.lines()
+
+
+def _promisc_line(host, entered):
+    """Kernel 6.x (Ubuntu 24.04) logs it through netdev_info with the driver and PCI
+    address; 5.14 (RHEL 9) still says 'device <if> entered promiscuous mode'."""
+    state = "entered" if entered else "left"
+    if _rhel(host):
+        return f"device {_iface(host)} {state} promiscuous mode"
+    return f"vmxnet3 0000:0b:00.0 {_iface(host)}: {state} promiscuous mode"
+
+
+def _t_promiscuous_sniff(config, ctx):
+    """A packet capture of authentication traffic (Kerberos, LDAP, the DB port) to a hidden
+    file: the NIC enters promiscuous mode, and leaves it when the capture stops."""
+    seq, user, src, pid, port, sid, tty = _human_session(config, ctx)
+    host = seq.host
+    filt = random.choice(("port 88 or port 389", "port 5432", "port 21 or port 23 or port 110",
+                          "tcp port 389 or tcp port 636"))
+    out = random.choice(("/tmp/.cap.pcap", "/dev/shm/.d", "/var/tmp/.x11.pcap"))
+    seq.gap(20, 180)
+    _sudo(seq, user, f"/usr/bin/tcpdump -i {_iface(host)} -s 0 -w {out} {filt}", tty=tty)
+    seq.gap(0.05, 0.3)
+    _kernel(seq, _INFO, _promisc_line(host, True))
+    seq.gap(60, 1200)
+    _kernel(seq, _INFO, _promisc_line(host, False))
+    _sudo_end(seq)
+    seq.gap(10, 120)
+    _ssh_close(seq, user, src, pid, port, sid)
+    return seq.lines()
+
+
 _THREAT_FUNCS = {
     "wip_ssh_brute_force":   _t_ssh_brute_force,
     "wip_ssh_user_spray":    _t_ssh_user_spray,
@@ -899,6 +1124,8 @@ _THREAT_FUNCS = {
     "wip_authorized_keys":   _t_authorized_keys,
     "wip_cron_persistence":  _t_cron_persistence,
     "wip_user_backdoor":     _t_user_backdoor,
+    "wip_kernel_module_load": _t_kernel_module_load,
+    "wip_promiscuous_sniff": _t_promiscuous_sniff,
 }
 
 

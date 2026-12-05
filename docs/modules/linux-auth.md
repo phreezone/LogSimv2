@@ -1,8 +1,8 @@
 # Linux Auth
 
-Authentication syslog from a dozen Linux servers: `sshd`, PAM, `sudo`, `su`, cron,
-`systemd-logind`, `useradd`/`passwd`, `pam_duo`, and the auditd records `audisp-syslog`
-forwards.
+Authentication and system syslog from a dozen Linux servers: `sshd`, PAM, `sudo`, `su`,
+cron, `systemd-logind`, `useradd`/`passwd`, `pam_duo`, systemd, the kernel (ufw drops, module
+loads, promiscuous mode), `chronyd`, and the auditd records `audisp-syslog` forwards.
 
 | | |
 |---|---|
@@ -37,6 +37,18 @@ A burst is one SSH session, Ansible job, deploy or cron run, so it is several li
   | authpriv (10) | `sshd` on RHEL, every `pam_unix` line, `sudo`, `pam_duo` | authentication |
   | cron (9) | `CRON`/`CROND` `CMD`, `crontab` | cron |
   | user (1) | `audisp-syslog` | general |
+  | daemon (3) | `systemd[1]`, `chronyd`, `dnf` | general |
+  | kern (0) | `kernel`: ufw drops, module taint, promiscuous mode | general |
+
+  The general branch keeps only host, process and message text: it does not extract the
+  `SRC=`/`DST=` of a ufw line. Correlation rules can still match the raw text.
+- **systemd unit names.** Debian and Ubuntu build systemd with
+  `status-unit-format-default=combined`, so Ubuntu hosts write
+  `Started session-5.scope - Session 5 of User x.`. RHEL 9 keeps the upstream default and
+  writes `Started Session 5 of User x.`.
+- **Kernel lines.** rsyslog's imklog drops the `[uptime]` prefix by default. Kernel 6.8
+  (Ubuntu 24.04) logs promiscuous mode as `vmxnet3 0000:0b:00.0 ens160: entered promiscuous
+  mode`; 5.14 (RHEL 9) as `device ens192 entered promiscuous mode`.
 
 - **sudo severity.** Permitted commands are `notice`. Refusals and three wrong passwords are
   `alert`, as sudo's `syslog_goodpri` and `syslog_badpri` defaults have it.
@@ -44,12 +56,14 @@ A burst is one SSH session, Ansible job, deploy or cron run, so it is several li
 ## The servers
 
 `linux_auth_config.hosts`. Each host has a `role`, a `distro` (`ubuntu` or `rhel`), and
-optionally `exposed` (sshd reachable from the internet) and `auditd`.
+optionally `exposed` (sshd reachable from the internet), `auditd`, and `firewall: ufw`
+(logs `[UFW BLOCK]` drops; on the exposed host its `limit 22/tcp` rule drops a source's 6th
+new connection inside 30 s as `[UFW LIMIT BLOCK]`, logged at most 3 a minute).
 
 | Host | Address | Role | Notes |
 |---|---|---|---|
-| cmh-web01–03 | 10.0.10.50–52 | web | The Apache httpd module's published web servers |
-| cmh-sftp01 | 10.0.10.55 | sftp | Partner file exchange; the only internet-facing sshd |
+| cmh-web01–03 | 10.0.10.50–52 | web | The Apache httpd module's published web servers; ufw |
+| cmh-sftp01 | 10.0.10.55 | sftp | Partner file exchange on Ubuntu; the only internet-facing sshd; ufw with `limit 22/tcp` |
 | cmh-app01–02 | 10.0.20.120–121 | app | |
 | cmh-db01 | 10.0.20.122 | db | PostgreSQL on RHEL |
 | cmh-jenkins01 | 10.0.20.123 | ci | Source of the deploy jobs |
@@ -89,6 +103,13 @@ clock.
 - **Partner SFTP** sessions.
 - **Internet noise** on the SFTP server: scanners that connect and leave, and the odd unknown
   user.
+- **systemd:** a session scope started and stopped with every SSH login, and timer jobs
+  (`apt-daily`, `logrotate`, `man-db`, `sysstat-collect`, `dnf-makecache`, …) as
+  Starting / Deactivated successfully / Finished.
+- **sshd reloads** when an Ansible task changes `sshd_config`: `Reloading`, `Received
+  SIGHUP; restarting.`, `Server listening on …`, `Reloaded`.
+- **ufw:** the gateway's IGMP query dropped as `[UFW BLOCK]` on the ufw hosts.
+- **chronyd** switching to another Columbus DC as its time source.
 
 ## Threats
 
@@ -98,18 +119,20 @@ on them has been seen to alert. Pacing follows `threat_generation_levels`, like 
 
 | Threat | What it sends |
 |---|---|
-| `wip_ssh_brute_force` | 12–24 password guesses on the SFTP server from one of three recurring addresses, in connections of up to six tries (`Too many authentication failures`), then usually a partner account falls |
-| `wip_ssh_user_spray` | 15–30 unknown account names from one address, none lands |
+| `wip_ssh_brute_force` | 12–24 password guesses on the SFTP server from one of three recurring addresses, in connections of up to six tries (`Too many authentication failures`), then usually a partner account falls. The connections are spaced widely enough that ufw's limit rarely trips |
+| `wip_ssh_user_spray` | 15–30 unknown account names from one address, none lands. Fast enough that ufw's limit drops about half the connections (`[UFW LIMIT BLOCK]`), so those names never reach sshd |
 | `wip_root_ssh_external` | root signs in with a password from the internet |
 | `wip_sudo_brute` | 2–4 rounds of `3 incorrect password attempts` |
 | `wip_sudo_shell` | a root shell, `/etc/shadow` read or `sudoers` edit; sometimes on a server outside the person's set, refused with `user NOT in sudoers` |
 | `wip_authorized_keys` | a key appended to `/root/.ssh/authorized_keys` through sudo (plus the auditd record where auditd runs), then root signs in with a new key from another employee's computer |
 | `wip_cron_persistence` | root's crontab edited through sudo, then the new job runs: a downloader or reverse shell to a rare address |
 | `wip_user_backdoor` | a local account created through sudo, in `sudo`/`wheel` or with UID 0, given a password, then used to sign in; the name is drawn from 18 per run |
+| `wip_kernel_module_load` | an unsigned module loaded with `sudo insmod /tmp/.…/<name>.ko`: the kernel logs `loading out-of-tree module taints kernel` and `module verification failed` (plus the auditd `init_module` record where auditd runs) |
+| `wip_promiscuous_sniff` | `sudo tcpdump` of Kerberos/LDAP or the DB port to a hidden file: the NIC enters promiscuous mode, and leaves it 1–20 minutes later |
 
-In Bad User mode only the five inside threats run (`wip_sudo_brute`, `wip_sudo_shell`,
-`wip_authorized_keys`, `wip_cron_persistence`, `wip_user_backdoor`), from the target's own
-computer. `modules/bad_user_policy.py` excludes the three internet-sourced ones.
+In Bad User mode only the seven inside threats run (`wip_sudo_brute`, `wip_sudo_shell`,
+`wip_authorized_keys`, `wip_cron_persistence`, `wip_user_backdoor`,
+`wip_kernel_module_load`, `wip_promiscuous_sniff`), from the target's own computer. `modules/bad_user_policy.py` excludes the three internet-sourced ones.
 
 ## Things to check in testing
 
@@ -131,4 +154,9 @@ computer. `modules/bad_user_policy.py` excludes the three internet-sourced ones.
   and the README (Broker VM settings, UTC note).
 - OpenSSH `sshd`, `pam_unix`, sudo (`syslog_goodpri`/`syslog_badpri`), cronie, shadow-utils
   and `duo_unix` source for the message texts and facilities.
+- Linux kernel source: `net/core/dev.c` (promiscuous mode, v5.14 and v6.8) and
+  `kernel/module/main.c` (module taint messages).
+- systemd source (`unit_status_string`, `status-unit-format-default`), Debian's
+  `debian/rules` (combined) and the CentOS Stream 9 spec (upstream default).
+- chrony 4.5 `sources.c` (`Selected source <ip> (<name>)`).
 - Ansible's `become` implementation for the `BECOME-SUCCESS` sudo command shape.
