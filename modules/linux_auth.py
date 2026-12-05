@@ -708,7 +708,8 @@ _ROLE_COMMANDS = {
                    "/usr/bin/journalctl -u grafana-server -n 100 --no-pager"],
     "automation": ["/usr/bin/systemctl status awx-task", "/usr/bin/du -sh /var/lib/awx/projects"],
     "log": ["/usr/bin/systemctl status rsyslog", "/usr/bin/du -sh /var/log/remote",
-            "/usr/bin/systemctl restart rsyslog"],
+            "/usr/bin/systemctl restart rsyslog", "/usr/bin/journalctl --disk-usage",
+            "/usr/bin/journalctl --vacuum-size=2G"],
     "sftp": ["/usr/bin/du -sh /srv/sftp", "/usr/bin/ls -la /srv/sftp/inbound"],
 }
 _COMMON_COMMANDS = {
@@ -932,6 +933,29 @@ def _ansible_service_deploy(seq, sid):
     _systemctl_reload(seq, sid)
     seq.gap(0.2, 1.5)
     _systemd(seq, "Started " + _systemd_ident(h, unit, desc) + ".")
+    if unit == "node_exporter.service":
+        _node_exporter_start(seq)
+
+
+def _slog_time(dt):
+    return dt.strftime("%Y-%m-%dT%H:%M:%S.") + f"{dt.microsecond // 1000:03d}Z"
+
+
+def _node_exporter_start(seq):
+    """node_exporter 1.9's start-up lines (log/slog text handler) as journald hands them
+    to rsyslog: facility daemon, ident node_exporter."""
+    tag = f"node_exporter[{_pid()}]"
+    lines = (
+        ("node_exporter.go:216", 'msg="Starting node_exporter" version="(version=1.9.1, branch=HEAD, '
+                                 'revision=f2ec547b49af53815038a50265aa2adcd1275959)"'),
+        ("node_exporter.go:217", 'msg="Build context" build_context="(go=go1.23.7, platform=linux/amd64, '
+                                 'user=root@7e5b1f9e7ad6, date=20250401-15:19:01, tags=unknown)"'),
+        ("tls_config.go:347", 'msg="Listening on" address=[::]:9100'),
+        ("tls_config.go:350", 'msg="TLS is disabled." http2=false address=[::]:9100'),
+    )
+    seq.gap(0.05, 0.3)
+    for src, rest in lines:
+        seq.add(_DAEMON, _INFO, tag, lambda dt, s_=src, r=rest: f"time={_slog_time(dt)} level=INFO source={s_} {r}")
 
 
 def _ansible_rsyslog_restart(seq):
@@ -1489,6 +1513,112 @@ def _b_nic_flap(config, ctx):
     return seq.lines()
 
 
+
+# ── Applications that log through the journal (rsyslog imjournal / ForwardToSyslog) ──
+
+_JENKINS_JOBS = ("orders-api-build", "orders-api-deploy", "web-frontend-build", "inventory-worker",
+                 "nightly-integration-tests", "infra-terraform-plan", "db-migrations")
+_JENKINS_NEXT = {}
+_JENKINS_PERIODIC = ("Download metadata", "Workspace clean-up", "Periodic background build discarder",
+                     "Fingerprint cleanup")
+
+
+def _jenkins_line(level, logger, msg):
+    """Jenkins' java.util.logging format on stdout (journald): stamp, [id=thread], level,
+    Class#method: message, tab-separated."""
+    tid = random.randint(30, 400)
+    return lambda dt: (f"{dt:%Y-%m-%d %H:%M:%S}.{dt.microsecond // 1000:03d}+0000 [id={tid}]\t{level}\t"
+                       f"{logger}: {msg}")
+
+
+def _b_jenkins(config, ctx):
+    """The CI server's own log: a build finishing (Run#execute 'main build action
+    completed'), or a periodic task starting and finishing (AsyncPeriodicWork)."""
+    hosts = _hosts_by_role(config, "ci")
+    if not hosts:
+        return _b_cron(config, ctx)
+    host = hosts[0]
+    seq = _Seq(host)
+    tag = f"jenkins[{_stable('jenkins:' + host['hostname'], 1000, 60000)}]"
+    if random.random() < 0.65:
+        job = random.choice(_JENKINS_JOBS)
+        n = _JENKINS_NEXT.get(job) or _stable("jnum:" + job, 120, 2400)
+        _JENKINS_NEXT[job] = n + 1
+        result = random.choices(("SUCCESS", "FAILURE", "UNSTABLE", "ABORTED"), weights=(85, 9, 4, 2))[0]
+        seq.add(_DAEMON, _INFO, tag, _jenkins_line("INFO", "hudson.model.Run#execute",
+                                                   f"{job} #{n} main build action completed: {result}"))
+    else:
+        task = random.choice(_JENKINS_PERIODIC)
+        logger = "hudson.model.AsyncPeriodicWork#lambda$doRun$1"
+        seq.add(_DAEMON, _INFO, tag, _jenkins_line("INFO", logger, f"Started {task}"))
+        ms = random.randint(4, 900) if task != "Download metadata" else random.randint(3000, 25000)
+        seq.gap(ms / 1000, ms / 1000 + 0.01)
+        seq.add(_DAEMON, _INFO, tag, _jenkins_line("INFO", logger, f"Finished {task}. {ms:,} ms"))
+    return seq.lines()
+
+
+def _go_nano(dt):
+    return dt.strftime("%Y-%m-%dT%H:%M:%S.") + f"{dt.microsecond:06d}{random.randint(0, 999):03d}Z"
+
+
+def _b_grafana(config, ctx):
+    """Grafana's logfmt lines through the journal: the cleanup job every ten minutes and
+    the update checks."""
+    hosts = _hosts_by_role(config, "monitoring")
+    if not hosts:
+        return _b_cron(config, ctx)
+    host = hosts[0]
+    seq = _Seq(host)
+    tag = f"grafana[{_stable('grafana:' + host['hostname'], 700, 9000)}]"
+    if random.random() < 0.75:
+        dur = f"{random.uniform(2.0, 12.0):.6g}ms"
+        seq.add(_DAEMON, _INFO, tag,
+                lambda dt: f'logger=cleanup t={_go_nano(dt)} level=info msg="Completed cleanup jobs" duration={dur}')
+    else:
+        checker = "plugins.update.checker"
+        dur = f"{random.uniform(80, 900):.6g}ms"
+        seq.add(_DAEMON, _INFO, tag,
+                lambda dt: f'logger={checker} t={_go_nano(dt)} level=info msg="Update check succeeded" duration={dur}')
+    return seq.lines()
+
+
+def _b_app_crash(config, ctx):
+    """An application process crashing on its own: the kernel's segfault report (Linux
+    6.8 adds the CPU), from Apache on a web server or a Node worker on an app server."""
+    hosts = _hosts_by_role(config, "web", "app")
+    if not hosts:
+        return _b_cron(config, ctx)
+    host = random.choice(hosts)
+    comm, lib, size = (("apache2", "libphp.so", 0x2c1000) if host.get("role") == "web"
+                       else ("node", "node", 0x2a3e000))
+    base = 0x7f0000000000 + random.randint(0, 0xffffff) * 0x1000
+    ip = base + random.randint(0x1000, size - 0x1000)
+    sp = 0x7ffc00000000 + random.randint(0, 0xffffffff) & ~0xf
+    cpu = random.randint(0, 3)
+    tail = "" if _rhel(host) else f" likely on CPU {cpu} (core {cpu}, socket 0)"
+    seq = _Seq(host)
+    _kernel(seq, _INFO, f"{comm}[{random.randint(2000, 90000)}]: segfault at {random.randint(0, 0xfff):x} "
+                        f"ip {ip:016x} sp {sp:016x} error {random.choice((4, 6))} in {lib}[{base:x}+{size:x}]{tail}")
+    return seq.lines()
+
+
+def _b_svc_password(config, ctx):
+    """IT rotating a local service account's password through sudo."""
+    people = [u for u in _linux_people(config, ctx) if _dept(config, ctx, u) == "IT"]
+    if not people:
+        return _b_cron(config, ctx)
+    user = random.choice(people)
+    host = random.choice(_user_hosts(config, ctx, user) or _hosts(config))
+    target = random.choice(("svc_backup", "deploy"))
+    seq = _Seq(host)
+    tty = random.randint(0, 3)
+    _sudo(seq, user, f"/usr/bin/passwd {target}", tty=tty)
+    seq.gap(4, 20)
+    seq.add(_AUTHPRIV, _NOTICE, f"passwd[{_pid()}]", f"pam_unix(passwd:chauthtok): password changed for {target}")
+    _sudo_end(seq)
+    return seq.lines()
+
+
 # (generator, weight, human-driven)
 _BENIGN_MIX = [
     (_b_admin_session, 30, True),
@@ -1511,6 +1641,10 @@ _BENIGN_MIX = [
     (_b_postfix, 3, False),
     (_b_syn_flood, 0.4, False),
     (_b_nic_flap, 0.3, False),
+    (_b_jenkins, 10, False),
+    (_b_grafana, 4, False),
+    (_b_app_crash, 0.3, False),
+    (_b_svc_password, 0.4, True),
 ]
 # Generators that run only inside their schedule window.
 _WINDOWS = {_b_vuln_scan: _scan_window, _b_patch_reboot: _reboot_window}

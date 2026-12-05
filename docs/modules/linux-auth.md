@@ -171,7 +171,17 @@ clock.
 - **Postfix** (facility mail) relaying root's mail to Exchange: `pickup`, `cleanup`, `qmgr`,
   `smtp … relay=exchange.<domain>[10.0.20.40]:25 … status=sent`, `removed`.
 - **Kernel:** `Possible SYN flooding on port 0.0.0.0:443. Sending cookies.` on the web
-  servers, and a VMXNET3 `NIC Link is Down` / `NIC Link is Up 10000 Mbps` pair.
+  servers, a VMXNET3 `NIC Link is Down` / `NIC Link is Up 10000 Mbps` pair, and now and then
+  an application crash (`apache2[…]: segfault at … in libphp.so[…]` or `node`).
+- **Applications through the journal.** journald forwards service output to rsyslog, so
+  these reach the feed as facility daemon:
+  - **Jenkins** (`jenkins[pid]`): `<job> #<n> main build action completed: SUCCESS` and the
+    periodic `Started`/`Finished <task>. N ms` lines, in Jenkins' tab-separated format.
+  - **Grafana** (`grafana[pid]`): `logger=cleanup … msg="Completed cleanup jobs"` and
+    `Update check succeeded`, in logfmt.
+  - **node_exporter 1.9** (`node_exporter[pid]`): its start-up lines when Ansible deploys it.
+- **IT chores:** rotating a local service account's password (`passwd` …
+  `password changed for svc_backup`), and `journalctl --vacuum-size=2G` on the log server.
 
 ### Other feeds that see the same sessions
 
@@ -234,10 +244,11 @@ In Bad User mode only the 16 inside threats run, from the target's own computer.
 - **Cross-feed links.** Run Linux Auth with Cisco ASA, Palo Alto NGFW, Windows Event Log and
   Cisco Duo in one dashboard. The servers stay out of `internal_servers` on purpose: the ASA
   pairs that list with random SMB/RPC/LDAP ports.
-- **Not modeled:** open-vm-tools (`vmtoolsd` logs to its own file unless `tools.conf` sets
-  the syslog handler), fail2ban (`/var/log/fail2ban.log` by default), and journald-only apps
-  such as Jenkins and Grafana. No vendor sample was found with the exact line those would
-  forward, so they are left out rather than guessed.
+- **Not modeled, because they don't log to syslog by default:**
+  - open-vm-tools: its default handler is `file+`, writing to `/var/log/vmware-*.log`.
+  - fail2ban: writes to `/var/log/fail2ban.log`.
+  - PostgreSQL: on RHEL it writes to its own log directory (`logging_collector`).
+  - Bitbucket: writes to its own log file.
 
 ## Sources
 
@@ -273,3 +284,7 @@ In Bad User mode only the 16 inside threats run, from the target's own computer.
 - audit userspace (`CONFIG_CHANGE`, `MAC_STATUS`, `The audit daemon is exiting.`),
   shadow-utils `gpasswd` (`log_gpasswd_success`), Linux-PAM `pam_faillock`, systemd v255
   `log_caller` (`Reloading requested from client PID`), chrony `Backward/Forward time jump`.
+- Jenkins' systemd migration notes and a journal sample for the log format, `Run.java`
+  (`main build action completed`), `AsyncPeriodicWork`; a Grafana journal sample (`logger=cleanup`);
+  node_exporter 1.9 / exporter-toolkit start-up lines; open-vm-tools `vmtoolsLog.c`
+  (`DEFAULT_HANDLER "file+"`).
