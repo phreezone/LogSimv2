@@ -72,7 +72,7 @@ ANALYTIC_ALERTS = {}
 last_threat_event_time = 0
 
 # ── Syslog facilities and severities ──────────────────────────────────────────
-_KERN, _USER, _DAEMON, _AUTH, _SYSLOG, _CRON, _AUTHPRIV = 0, 1, 3, 4, 5, 9, 10
+_KERN, _USER, _MAIL, _DAEMON, _AUTH, _SYSLOG, _CRON, _AUTHPRIV = 0, 1, 2, 3, 4, 5, 9, 10
 _ALERT, _ERR, _WARNING, _NOTICE, _INFO = 1, 3, 4, 5, 6
 
 
@@ -92,6 +92,15 @@ _THREATS = [
     {"event": "wip_user_backdoor",     "weight": 6},
     {"event": "wip_kernel_module_load", "weight": 5},
     {"event": "wip_promiscuous_sniff", "weight": 5},
+    {"event": "wip_ssh_lateral_hop",   "weight": 7},
+    {"event": "wip_audit_tamper",      "weight": 5},
+    {"event": "wip_firewall_disable",  "weight": 5},
+    {"event": "wip_selinux_permissive", "weight": 4},
+    {"event": "wip_clock_change",      "weight": 3},
+    {"event": "wip_sudo_group_add",    "weight": 6},
+    {"event": "wip_systemd_persistence", "weight": 6},
+    {"event": "wip_faillock_lockout",  "weight": 6},
+    {"event": "wip_privileged_container", "weight": 4},
 ]
 
 
@@ -195,8 +204,10 @@ class _Seq:
         self.t += random.uniform(0.0005, 0.03)
         self.items.append((self.t, _pri(facility, severity), tag, msg))
 
-    def lines(self):
-        now = datetime.now(timezone.utc)
+    def lines(self, end_ago=0.0):
+        """end_ago: seconds before now that the last line lands, for a burst on one host
+        that comes before another host's burst in the same event."""
+        now = datetime.now(timezone.utc) - timedelta(seconds=end_ago)
         out = []
         for t, pri, tag, msg in self.items:
             dt = now - timedelta(seconds=self.t - t)
@@ -617,6 +628,67 @@ def _audit(seq, path, key, auid, comm, exe, ses, nametype="NORMAL", syscall=257)
     seq.add(_USER, _INFO, "audisp-syslog", path_rec)
 
 
+_SUBJ = "subj=unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023"
+
+
+def _audit_rec(seq, rtype, body):
+    """One kernel audit record (CONFIG_CHANGE, MAC_STATUS) as audisp-syslog forwards it.
+    Only where auditd runs."""
+    if not seq.host.get("auditd"):
+        return
+    serial = random.randint(100000, 999999)
+    seq.add(_USER, _INFO, "audisp-syslog",
+            lambda dt: f"type={rtype} msg=audit({dt.timestamp():.3f}:{serial}): {body}")
+
+
+def _systemctl_reload(seq, sid=None):
+    """systemctl daemon-reload: PID 1 names the caller (systemd v255 log_caller), then
+    reloads."""
+    unit = f" (unit session-{sid}.scope)" if sid is not None else ""
+    _systemd(seq, f"Reloading requested from client PID {_pid()} ('systemctl'){unit}...")
+    _systemd(seq, "Reloading...")
+    seq.gap(0.1, 0.6)
+    _systemd(seq, f"Reloading finished in {random.randint(90, 600)} ms.")
+
+
+def _gpasswd_add(seq, member, group):
+    """gpasswd -a: one line per database it rewrites, then the summary (shadow-utils
+    log_gpasswd_success). Under sudo the actor is root."""
+    tag = f"gpasswd[{_pid()}]"
+    seq.add(_AUTH, _INFO, tag, f"user {member} added by root to group {group} in /etc/group")
+    seq.add(_AUTH, _INFO, tag, f"user {member} added by root to group {group} in /etc/gshadow")
+    seq.add(_AUTH, _INFO, tag, f"user {member} added by root to group {group}")
+
+
+def _container_up(seq, port_no):
+    """A container's veth plugged into docker0 (kernel 6.8 bridge and netdev lines)."""
+    new, peer = _veth(), _veth()
+    _kernel(seq, _INFO, f"docker0: port {port_no}({new}) entered blocking state")
+    _kernel(seq, _INFO, f"docker0: port {port_no}({new}) entered disabled state")
+    _kernel(seq, _INFO, f"{new}: entered allmulticast mode")
+    _kernel(seq, _INFO, f"{new}: entered promiscuous mode")
+    seq.gap(0.05, 0.4)
+    _kernel(seq, _INFO, f"eth0: renamed from {peer}")
+    _kernel(seq, _INFO, f"docker0: port {port_no}({new}) entered blocking state")
+    _kernel(seq, _INFO, f"docker0: port {port_no}({new}) entered forwarding state")
+    return new
+
+
+def _container_down(seq, cid, veth, port_no):
+    """A container's task ends: containerd cleans up the shim, dockerd ignores the
+    TaskDelete, the veth leaves docker0."""
+    h = seq.host
+    dpid = _stable("dockerd:" + h["hostname"], 900, 1600)
+    cpid = _stable("containerd:" + h["hostname"], 700, 899)
+    seq.add(_DAEMON, _INFO, f"containerd[{cpid}]",
+            lambda dt: f'time="{_go_time(dt, True)}" level=warning msg="cleaning up after shim '
+                       f'disconnected" id={cid} namespace=moby')
+    seq.add(_DAEMON, _INFO, f"dockerd[{dpid}]",
+            lambda dt: f'time="{_go_time(dt, False)}" level=info msg="ignoring event" container={cid} '
+                       f'module=libcontainerd namespace=moby topic=/tasks/delete type="*events.TaskDelete"')
+    _kernel(seq, _INFO, f"docker0: port {port_no}({veth}) entered disabled state")
+
+
 # ── Benign ─────────────────────────────────────────────────────────────────────────
 
 _ROLE_COMMANDS = {
@@ -643,7 +715,7 @@ _COMMON_COMMANDS = {
     "ubuntu": ["/usr/bin/apt update", "/usr/bin/apt list --upgradable", "/usr/bin/df -h",
                "/usr/bin/systemctl list-units --failed", "/usr/bin/ss -tlnp"],
     "rhel": ["/usr/bin/dnf check-update", "/usr/bin/df -h", "/usr/bin/systemctl list-units --failed",
-             "/usr/bin/ss -tlnp"],
+             "/usr/bin/ss -tlnp", "/usr/sbin/sestatus", "/usr/bin/firewall-cmd --list-all"],
 }
 _ROLE_CRON = {
     "web": ["/usr/bin/certbot -q renew"],
@@ -671,6 +743,9 @@ def _b_admin_session(config, ctx):
     user, src = _person(config, ctx)
     hosts = _user_hosts(config, ctx, user) or _hosts(config)
     host = random.choice(hosts)
+    if (_dept(config, ctx, user) in ("IT", "DevOps") and host.get("role") != "automation"
+            and not focus_source_ip() and random.random() < 0.04):
+        src = _automation_host(config)      # working from the Ansible server's shell
     seq = _Seq(host)
     pid, port, method = _pid(), _port(), _auth_method(user)
     if method == "keyboard-interactive/pam" and random.random() < 0.08:
@@ -734,6 +809,29 @@ def _admin_extra(seq, config, ctx, user, tty):
         _sudo(seq, user, "/usr/sbin/modprobe " + random.choice(("br_netfilter", "nf_conntrack")), tty=tty)
         seq.gap(0.1, 1)
         _sudo_end(seq)
+    elif roll < 0.18 and _dept(config, ctx, user) == "IT":
+        # A new admin added to the local admin group by IT (twin of wip_sudo_group_add).
+        mates = [u for u in _linux_people(config, ctx)
+                 if u != user and _dept(config, ctx, u) in ("IT", "DevOps")]
+        if mates:
+            group = "wheel" if _rhel(host) else "sudo"
+            mate = random.choice(mates)
+            seq.gap(8, 90)
+            _sudo(seq, user, f"/usr/bin/gpasswd -a {mate} {group}", tty=tty)
+            _gpasswd_add(seq, mate, group)
+            _sudo_end(seq)
+    elif roll < 0.20 and host.get("role") == "app":
+        # A throwaway debugging container (twin of wip_privileged_container).
+        image = random.choice(("alpine", "busybox", "curlimages/curl"))
+        port_no = len(_CONTAINERS["app"]) + 1
+        cid = hashlib.sha256(f"dbg:{random.random()}".encode()).hexdigest()
+        seq.gap(8, 90)
+        _sudo(seq, user, f"/usr/bin/docker run --rm -it {image} sh", tty=tty)
+        seq.gap(0.5, 2)
+        veth = _container_up(seq, port_no)
+        seq.gap(20, 300)
+        _container_down(seq, cid, veth, port_no)
+        _sudo_end(seq)
 
 
 _ANSIBLE_MODULES = ("setup", "apt", "dnf", "copy", "template", "systemd", "file", "lineinfile", "stat",
@@ -779,21 +877,31 @@ def _b_ansible(config, ctx):
     tmp_pid = random.randint(10000, 99999)
     reloaded = False
     mods = [m for m in _ANSIBLE_MODULES if not (m == "apt" and _rhel(host)) and not (m == "dnf" and not _rhel(host))]
+    mods.append("firewalld" if _rhel(host) else ("ufw" if host.get("firewall") == "ufw" else "stat"))
     tasks = ["setup"] + random.sample(mods, k=random.randint(1, 5))
     if random.random() < 0.04:
         tasks.append("user")
+    if random.random() < 0.03:
+        tasks.append("service_deploy")
+    if random.random() < 0.03:
+        tasks.append("rsyslog_restart")
     for mod in tasks:
         seq.gap(1.5, 12)
         become = "".join(random.choice("abcdefghijklmnopqrstuvwxyz") for _ in range(32))
         rnd = random.randint(10**14, 10**15 - 1)
         # The temp dir is named from the controller's clock a moment before the sudo line.
+        ansiball = {"service_deploy": "systemd", "rsyslog_restart": "systemd"}.get(mod, mod)
         _sudo(seq, "ansible",
-              lambda dt, b=become, m=mod, r=rnd: (
+              lambda dt, b=become, m=ansiball, r=rnd: (
                   f"/bin/sh -c echo BECOME-SUCCESS-{b} ; /usr/bin/python3 /home/ansible/.ansible/"
                   f"tmp/ansible-tmp-{dt.timestamp() - 0.4:.4f}-{tmp_pid}-{r}/AnsiballZ_{m}.py"))
         seq.gap(0.5, 6)
         if mod == "user":
             _ansible_user_task(seq)
+        elif mod == "service_deploy":
+            _ansible_service_deploy(seq, sid)
+        elif mod == "rsyslog_restart":
+            _ansible_rsyslog_restart(seq)
         if mod in ("template", "lineinfile") and not reloaded and random.random() < 0.15:
             _sshd_reload(seq)          # the task changed sshd_config; its handler reloads sshd
             reloaded = True
@@ -801,6 +909,44 @@ def _b_ansible(config, ctx):
     seq.gap(1, 4)
     _ssh_close(seq, "ansible", src, pid, port, sid)
     return seq.lines()
+
+
+# Agents an Ansible role installs as a service: (unit, Description=)
+_AGENT_UNITS = (("node_exporter.service", "Prometheus Node Exporter"),
+                ("promtail.service", "Promtail service"),
+                ("filebeat.service", "Filebeat sends log files to Logstash or directly to Elasticsearch."),
+                ("telegraf.service", "Telegraf"))
+_UNITS_DEPLOYED = {}
+
+
+def _ansible_service_deploy(seq, sid):
+    """The systemd module with daemon_reload and state=started after a role templated a
+    new unit file: the twin of wip_systemd_persistence. Each agent once per host."""
+    h = seq.host
+    done = _UNITS_DEPLOYED.setdefault(h["hostname"], set())
+    free = [u for u in _AGENT_UNITS if u[0] not in done]
+    if not free:
+        return
+    unit, desc = random.choice(free)
+    done.add(unit)
+    _systemctl_reload(seq, sid)
+    seq.gap(0.2, 1.5)
+    _systemd(seq, "Started " + _systemd_ident(h, unit, desc) + ".")
+
+
+def _ansible_rsyslog_restart(seq):
+    """A handler restarting rsyslog after its config changed: the twin of rsyslog being
+    stopped (wip_audit_tamper), except it comes straight back."""
+    h = seq.host
+    ident = _systemd_ident(h, "rsyslog.service", "System Logging Service")
+    _systemd(seq, f"Stopping {ident}...")
+    _rsyslogd(seq, "exiting on signal 15.")
+    seq.gap(0.1, 0.5)
+    _systemd(seq, "rsyslog.service: Deactivated successfully.")
+    _systemd(seq, f"Stopped {ident}.")
+    _systemd(seq, f"Starting {ident}...")
+    _rsyslogd(seq, "start", xpid=random.randint(1500, 90000))
+    _systemd(seq, f"Started {ident}.")
 
 
 def _sshd_reload(seq):
@@ -897,6 +1043,64 @@ def _partners(config):
     return _conf(config).get("sftp_partners") or ["acme_edi", "globex_ftp", "initech_xfer"]
 
 
+# Partners are chrooted (ChrootDirectory /srv/sftp/%u, ForceCommand internal-sftp -f
+# AUTHPRIV -l INFO), so paths are chroot-relative. Formats are sftp-server.c's logit()
+# lines (OpenSSH 9.x): session opened/closed, opendir/closedir, open with portable flags,
+# close with byte counts, set modtime (sftp -p), remove name.
+_SFTP_DOCS = {"acme_edi": ("PO", "edi"), "globex_ftp": ("GLX_ORDERS", "csv"),
+              "initech_xfer": ("TPS_REPORT", "xml")}
+
+
+def _sftp_name(partner, kind, dt=None):
+    prefix, ext = _SFTP_DOCS.get(partner, ("FILE", "dat"))
+    if kind == "out":
+        prefix = {"edi": "INV", "csv": "GLX_ACK", "xml": "TPS_ACK"}.get(ext, "OUT")
+    stamp = (dt or datetime.now(timezone.utc)) - timedelta(minutes=random.randint(0, 600))
+    return f"{prefix}_{stamp:%Y%m%d_%H%M%S}_{random.randint(1000, 9999)}.{ext}"
+
+
+def _sftp_session(seq, partner, src, sshd_pid, bulk=False):
+    """The file activity inside one partner SFTP session. bulk: someone walking every
+    directory and reading everything there (what follows a partner account falling)."""
+    tag = f"internal-sftp[{sshd_pid + 1}]"
+    log = lambda msg: seq.add(_AUTHPRIV, _INFO, tag, msg)
+    log(f"session opened for local user {partner} from [{src}]")
+    seq.gap(0.2, 1.5)
+    if bulk:
+        for d in ("/", "/inbound", "/outbound", "/archive"):
+            log(f'opendir "{d}"')
+            log(f'closedir "{d}"')
+            seq.gap(0.3, 2)
+        for d in ("/archive", "/outbound", "/inbound"):
+            for _ in range(random.randint(8, 25)):
+                f = f"{d}/{_sftp_name(partner, 'out' if d == '/outbound' else 'in')}"
+                log(f'open "{f}" flags READ mode 0666')
+                seq.gap(0.05, 1.5)
+                log(f'close "{f}" bytes read {random.randint(2000, 900000)} written 0')
+    else:
+        if random.random() < 0.6:                      # drop new documents in inbound
+            log('opendir "/inbound"')
+            log('closedir "/inbound"')
+            for _ in range(random.randint(1, 4)):
+                f = f"/inbound/{_sftp_name(partner, 'in')}"
+                log(f'open "{f}" flags WRITE,CREATE,TRUNCATE mode 0644')
+                seq.gap(0.1, 6)
+                log(f'close "{f}" bytes read 0 written {random.randint(800, 400000)}')
+                if random.random() < 0.3:
+                    log(lambda dt, f=f: f'set "{f}" modtime {dt - timedelta(minutes=random.randint(1, 90)):%Y%m%d-%H:%M:%S}')
+        if random.random() < 0.6:                      # collect replies, then clear them
+            log('opendir "/outbound"')
+            log('closedir "/outbound"')
+            for _ in range(random.randint(1, 3)):
+                f = f"/outbound/{_sftp_name(partner, 'out')}"
+                log(f'open "{f}" flags READ mode 0666')
+                seq.gap(0.1, 4)
+                log(f'close "{f}" bytes read {random.randint(500, 60000)} written 0')
+                log(f'remove name "{f}"')
+    seq.gap(0.2, 2)
+    log(f"session closed for local user {partner} from [{src}]")
+
+
 def _b_partner_sftp(config, ctx):
     """A partner drops or collects files on the SFTP server from their own fixed address."""
     host = random.choice(_hosts_by_role(config, "sftp") or _exposed_hosts(config))
@@ -906,7 +1110,7 @@ def _b_partner_sftp(config, ctx):
     pid, port = _pid(), _port()
     sid = _ssh_open(seq, partner, src, "password", pid, port)
     seq.add(_sshd_fac(host), _INFO, f"sshd[{pid}]", f"subsystem request for sftp by user {partner}")
-    seq.gap(2, 90)
+    _sftp_session(seq, partner, src, pid)
     _ssh_close(seq, partner, src, pid, port, sid)
     return seq.lines()
 
@@ -1153,26 +1357,10 @@ def _b_docker_restart(config, ctx):
     name = random.choice(_CONTAINERS["app"])
     cid = hashlib.sha256(f"ctr:{host['hostname']}:{name}".encode()).hexdigest()
     port_no = 1 + _CONTAINERS["app"].index(name)
-    dpid = _stable("dockerd:" + host["hostname"], 900, 1600)
-    cpid = _stable("containerd:" + host["hostname"], 700, 899)
     seq = _Seq(host)
-    seq.add(_DAEMON, _INFO, f"containerd[{cpid}]",
-            lambda dt: f'time="{_go_time(dt, True)}" level=warning msg="cleaning up after shim '
-                       f'disconnected" id={cid} namespace=moby')
-    seq.add(_DAEMON, _INFO, f"dockerd[{dpid}]",
-            lambda dt: f'time="{_go_time(dt, False)}" level=info msg="ignoring event" container={cid} '
-                       f'module=libcontainerd namespace=moby topic=/tasks/delete type="*events.TaskDelete"')
-    old, new, peer = _veth(), _veth(), _veth()
-    _kernel(seq, _INFO, f"docker0: port {port_no}({old}) entered disabled state")
+    _container_down(seq, cid, _veth(), port_no)
     seq.gap(0.3, 3)
-    _kernel(seq, _INFO, f"docker0: port {port_no}({new}) entered blocking state")
-    _kernel(seq, _INFO, f"docker0: port {port_no}({new}) entered disabled state")
-    _kernel(seq, _INFO, f"{new}: entered allmulticast mode")
-    _kernel(seq, _INFO, f"{new}: entered promiscuous mode")
-    seq.gap(0.05, 0.4)
-    _kernel(seq, _INFO, f"eth0: renamed from {peer}")
-    _kernel(seq, _INFO, f"docker0: port {port_no}({new}) entered blocking state")
-    _kernel(seq, _INFO, f"docker0: port {port_no}({new}) entered forwarding state")
+    _container_up(seq, port_no)
     return seq.lines()
 
 
@@ -1238,6 +1426,69 @@ def _b_resolved(config, ctx):
     return seq.lines()
 
 
+
+# ── More platform noise: monitoring probes, the mail relay, kernel ───────────────
+
+def _b_monitor_probe(config, ctx):
+    """The monitoring server's SSH check: connect, read the banner, leave."""
+    mon = _hosts_by_role(config, "monitoring")
+    src = mon[0]["ip"] if mon else mgmt_plane.admin_source(config)
+    host = random.choice([h for h in _hosts(config) if h["ip"] != src] or _hosts(config))
+    seq = _Seq(host)
+    seq.add(_sshd_fac(host), _INFO, f"sshd[{_pid()}]", f"Connection closed by {src} port {_port()} [preauth]")
+    return seq.lines()
+
+
+def _queue_id():
+    return "".join(random.choice("0123456789ABCDEF") for _ in range(10))
+
+
+def _b_postfix(config, ctx):
+    """A cron job's output or an alert mailed through the local Postfix to the Exchange
+    relay: pickup, cleanup, qmgr, smtp, removed (facility mail)."""
+    host = random.choice(_hosts(config))
+    domain = config.get("dns_domain") or "examplecorp.local"
+    relay_ip = (config.get("server_roles") or {}).get("exchange", "10.0.20.40")
+    fqdn = f"{host['hostname']}.{domain}"
+    qid = _queue_id()
+    seq = _Seq(host)
+    qmgr = f"postfix/qmgr[{_stable('qmgr:' + host['hostname'], 900, 1800)}]"
+    seq.add(_MAIL, _INFO, f"postfix/pickup[{_pid()}]", f"{qid}: uid=0 from=<root>")
+    seq.add(_MAIL, _INFO, f"postfix/cleanup[{_pid()}]",
+            lambda dt: f"{qid}: message-id=<{dt:%Y%m%d%H%M%S}.{qid}@{fqdn}>")
+    seq.add(_MAIL, _INFO, qmgr, f"{qid}: from=<root@{fqdn}>, size={random.randint(600, 9000)}, nrcpt=1 (queue active)")
+    seq.gap(0.05, 0.4)
+    d = [random.uniform(0.01, 0.05), random.uniform(0.001, 0.02), random.uniform(0.01, 0.1), random.uniform(0.02, 0.3)]
+    seq.add(_MAIL, _INFO, f"postfix/smtp[{_pid()}]",
+            f"{qid}: to=<linux-alerts@examplecorp.com>, relay=exchange.{domain}[{relay_ip}]:25, "
+            f"delay={sum(d):.2g}, delays={'/'.join(f'{x:.2g}' for x in d)}, dsn=2.0.0, status=sent "
+            f"(250 2.6.0 <{qid}@{fqdn}> Queued mail for delivery)")
+    seq.add(_MAIL, _INFO, qmgr, f"{qid}: removed")
+    return seq.lines()
+
+
+def _b_syn_flood(config, ctx):
+    """A burst of half-open connections on a published web server: the kernel switches to
+    SYN cookies (kernel 6.8 tcp_syn_flood_action, rate-limited)."""
+    hosts = _hosts_by_role(config, "web")
+    if not hosts:
+        return _b_cron(config, ctx)
+    seq = _Seq(random.choice(hosts))
+    _kernel(seq, _INFO, "TCP: request_sock_TCP: Possible SYN flooding on port 0.0.0.0:443. Sending cookies.")
+    return seq.lines()
+
+
+def _b_nic_flap(config, ctx):
+    """The VMXNET3 link drops and returns, as a vMotion or host maintenance does."""
+    host = random.choice(_hosts(config))
+    seq = _Seq(host)
+    nic = f"vmxnet3 0000:0b:00.0 {_iface(host)}"
+    _kernel(seq, _INFO, f"{nic}: NIC Link is Down")
+    seq.gap(0.5, 4)
+    _kernel(seq, _INFO, f"{nic}: NIC Link is Up 10000 Mbps")
+    return seq.lines()
+
+
 # (generator, weight, human-driven)
 _BENIGN_MIX = [
     (_b_admin_session, 30, True),
@@ -1256,6 +1507,10 @@ _BENIGN_MIX = [
     (_b_oom_kill, 0.4, False),
     (_b_snapd, 2, False),
     (_b_resolved, 1, False),
+    (_b_monitor_probe, 8, False),
+    (_b_postfix, 3, False),
+    (_b_syn_flood, 0.4, False),
+    (_b_nic_flap, 0.3, False),
 ]
 # Generators that run only inside their schedule window.
 _WINDOWS = {_b_vuln_scan: _scan_window, _b_patch_reboot: _reboot_window}
@@ -1335,6 +1590,7 @@ def _t_ssh_brute_force(config, ctx):
         seq.gap(2, 5)
         _ssh_open(seq, partner, src, "password", pid, port)
         seq.add(fac, _INFO, f"sshd[{pid}]", f"subsystem request for sftp by user {partner}")
+        _sftp_session(seq, partner, src, pid, bulk=True)
     return seq.lines()
 
 
@@ -1374,11 +1630,14 @@ def _t_root_ssh_external(config, ctx):
     return seq.lines()
 
 
-def _human_session(config, ctx, any_host=False):
+def _human_session(config, ctx, any_host=False, where=None):
     """(seq, user, src, pid, port, sid, tty) for a person signed in to one of their servers
-    (any server when any_host: someone outside their usual set)."""
+    (any server when any_host: someone outside their usual set). `where` narrows the
+    servers; when none of the person's own qualify, any qualifying server is used."""
     user, src = _person(config, ctx)
     hosts = _hosts(config) if any_host else (_user_hosts(config, ctx, user) or _hosts(config))
+    if where:
+        hosts = [h for h in hosts if where(h)] or [h for h in _hosts(config) if where(h)] or hosts
     host = random.choice([h for h in hosts if not h.get("exposed")] or hosts)
     seq = _Seq(host)
     pid, port = _pid(), _port()
@@ -1583,6 +1842,233 @@ def _t_promiscuous_sniff(config, ctx):
     return seq.lines()
 
 
+# ── Threats added 2026-12-05 ─────────────────────────────────────────────────────
+
+def _t_ssh_lateral_hop(config, ctx):
+    """Server to server. A person signs in to a published web server, then from THAT
+    server's address to a server outside their set (database, automation, log), with
+    their usual key, and lists their sudo rights. The second sshd sees a server address
+    as the source, which no person's session normally has. The firewall modules log the
+    hop as DMZ -> inside port 22."""
+    user, src = _person(config, ctx)
+    webs = [h for h in _hosts(config) if h.get("role") == "web"] or _hosts(config)
+    pivot = random.choice(webs)
+    targets = [h for h in _hosts(config)
+               if h is not pivot and h.get("role") in ("db", "automation", "log")] \
+        or [h for h in _hosts(config) if h is not pivot]
+    target = random.choice(targets)
+    a = _Seq(pivot)
+    _ssh_open(a, user, src, _auth_method(user), _pid(), _port(), key=_key(user))
+    b = _Seq(target)
+    pid, port = _pid(), _port()
+    sid = _ssh_open(b, user, pivot["ip"], "publickey", pid, port, key=_key(user))
+    tty = random.randint(0, 3)
+    b.gap(5, 40)
+    _sudo(b, user, "list", tty=tty)
+    b.gap(1, 3)
+    _sudo_end(b)
+    b.gap(20, 400)
+    _ssh_close(b, user, pivot["ip"], pid, port, sid)
+    return a.lines(end_ago=b.t + random.uniform(10, 60)) + b.lines()
+
+
+def _t_audit_tamper(config, ctx):
+    """Logging turned off. Where auditd runs: auditing disabled (auditctl -e 0, the kernel's
+    CONFIG_CHANGE record) or auditd stopped through the service wrapper (auditd.service
+    refuses a manual systemctl stop). Elsewhere rsyslog itself is stopped, and the host
+    goes quiet."""
+    seq, user, src, pid, port, sid, tty = _human_session(config, ctx)
+    h = seq.host
+    seq.gap(20, 200)
+    if h.get("auditd") and random.random() < 0.5:
+        _sudo(seq, user, "/usr/sbin/auditctl -e 0", tty=tty)
+        _audit_rec(seq, "CONFIG_CHANGE", f"op=set audit_enabled=0 old=1 auid={_uid(user)} "
+                                         f"ses={sid % 10000} {_SUBJ} res=1")
+        _sudo_end(seq)
+    elif h.get("auditd"):
+        _sudo(seq, user, "/usr/sbin/service auditd stop", tty=tty)
+        seq.gap(0.2, 1.5)
+        seq.add(_DAEMON, _INFO, f"auditd[{_stable('auditd:' + h['hostname'], 600, 1000)}]",
+                "The audit daemon is exiting.")
+        _systemd(seq, "auditd.service: Deactivated successfully.")
+        _sudo_end(seq)
+    else:
+        _sudo(seq, user, "/usr/bin/systemctl stop rsyslog", tty=tty)
+        seq.gap(0.05, 0.4)
+        _systemd(seq, "Stopping " + _systemd_ident(h, "rsyslog.service", "System Logging Service") + "...")
+        _rsyslogd(seq, "exiting on signal 15.")
+        # Nothing after this reaches the collector: rsyslog is the forwarder.
+        return seq.lines()
+    seq.gap(10, 120)
+    _ssh_close(seq, user, src, pid, port, sid)
+    return seq.lines()
+
+
+def _t_firewall_disable(config, ctx):
+    """The host firewall turned off: `ufw disable` on the Ubuntu servers that run ufw (ufw
+    logs nothing itself; the sudo line is the record), firewalld stopped and disabled on
+    RHEL."""
+    seq, user, src, pid, port, sid, tty = _human_session(
+        config, ctx, where=lambda h: h.get("firewall") == "ufw" or _rhel(h))
+    h = seq.host
+    seq.gap(20, 200)
+    if _rhel(h):
+        _sudo(seq, user, "/usr/bin/systemctl disable --now firewalld", tty=tty)
+        seq.gap(0.1, 0.5)
+        _systemctl_reload(seq, sid)
+        ident = _systemd_ident(h, "firewalld.service", "firewalld - dynamic firewall daemon")
+        _systemd(seq, f"Stopping {ident}...")
+        seq.gap(0.3, 2)
+        _systemd(seq, "firewalld.service: Deactivated successfully.")
+        _systemd(seq, f"Stopped {ident}.")
+    else:
+        _sudo(seq, user, "/usr/sbin/ufw disable", tty=tty)
+        seq.gap(0.2, 1)
+    _sudo_end(seq)
+    seq.gap(10, 120)
+    _ssh_close(seq, user, src, pid, port, sid)
+    return seq.lines()
+
+
+def _t_selinux_permissive(config, ctx):
+    """SELinux switched to permissive on a RHEL server (setenforce 0): the kernel's
+    MAC_STATUS record, forwarded where auditd runs."""
+    seq, user, src, pid, port, sid, tty = _human_session(config, ctx, where=_rhel)
+    seq.gap(20, 200)
+    _sudo(seq, user, "/usr/sbin/setenforce 0", tty=tty)
+    _audit_rec(seq, "MAC_STATUS", f"enforcing=0 old_enforcing=1 auid={_uid(user)} ses={sid % 10000} "
+                                  f"enabled=1 old-enabled=1 lsm=selinux res=1")
+    _sudo_end(seq)
+    seq.gap(10, 120)
+    _ssh_close(seq, user, src, pid, port, sid)
+    return seq.lines()
+
+
+def _t_clock_change(config, ctx):
+    """The system clock set by hand through sudo: chronyd notices the step. (Lines keep
+    the true time here; on a real host the lines after the change carry the false one.)"""
+    seq, user, src, pid, port, sid, tty = _human_session(config, ctx)
+    h = seq.host
+    back = random.random() < 0.7
+    when = datetime.now(timezone.utc) + timedelta(days=-random.randint(2, 30) if back else random.randint(1, 5))
+    seq.gap(20, 200)
+    _sudo(seq, user, random.choice((f'/usr/bin/date -s {when:%Y-%m-%d %H:%M:%S}',
+                                    f'/usr/bin/timedatectl set-time {when:%Y-%m-%d %H:%M:%S}')), tty=tty)
+    seq.gap(0.2, 2)
+    seq.add(_DAEMON, _WARNING, f"chronyd[{_stable('chronyd:' + h['hostname'], 600, 1400)}]",
+            f"{'Backward' if back else 'Forward'} time jump detected!")
+    _sudo_end(seq)
+    seq.gap(10, 120)
+    _ssh_close(seq, user, src, pid, port, sid)
+    return seq.lines()
+
+
+def _t_sudo_group_add(config, ctx):
+    """A domain account given local admin: gpasswd -a into sudo (Ubuntu) or wheel (RHEL),
+    for the person themselves or a colleague from a department that holds no Linux login."""
+    seq, user, src, pid, port, sid, tty = _human_session(config, ctx)
+    group = "wheel" if _rhel(seq.host) else "sudo"
+    member = user
+    if random.random() < 0.6:
+        prof = _profiles(config, ctx)
+        others = [u for u in (pickable_users(ctx) if ctx else list(prof))
+                  if (prof.get(u) or {}).get("department") not in _DEPT_SHARE and u != user]
+        if others:
+            member = random.choice(others)
+    seq.gap(20, 200)
+    _sudo(seq, user, f"/usr/bin/gpasswd -a {member} {group}", tty=tty)
+    _gpasswd_add(seq, member, group)
+    _sudo_end(seq)
+    seq.gap(10, 120)
+    _ssh_close(seq, user, src, pid, port, sid)
+    return seq.lines()
+
+
+_ROGUE_UNITS = ("dbus-broker-helper", "systemd-netlogd", "kworker-cache", "network-monitor",
+                "snapd-refresh", "polkit-agent", "udev-settle-helper")
+
+
+def _t_systemd_persistence(config, ctx):
+    """A new service written to /etc/systemd/system through sudo, systemd reloaded, and the
+    unit enabled and started. The unit has no Description=, so systemd names it by file
+    name alone."""
+    seq, user, src, pid, port, sid, tty = _human_session(config, ctx)
+    unit = random.choice(_ROGUE_UNITS) + ".service"
+    seq.gap(20, 200)
+    _sudo(seq, user, f"/usr/bin/tee /etc/systemd/system/{unit}", tty=tty)
+    _audit(seq, f"/etc/systemd/system/{unit}", "systemd", _uid(user), "tee", "/usr/bin/tee",
+           ses=sid % 10000, nametype="CREATE")
+    _sudo_end(seq)
+    seq.gap(5, 60)
+    _sudo(seq, user, "/usr/bin/systemctl daemon-reload", tty=tty)
+    _systemctl_reload(seq, sid)
+    _sudo_end(seq)
+    seq.gap(3, 30)
+    _sudo(seq, user, f"/usr/bin/systemctl enable --now {unit}", tty=tty)
+    _systemctl_reload(seq, sid)
+    seq.gap(0.1, 0.8)
+    _systemd(seq, f"Started {unit}.")
+    _sudo_end(seq)
+    seq.gap(10, 120)
+    _ssh_close(seq, user, src, pid, port, sid)
+    return seq.lines()
+
+
+def _t_faillock_lockout(config, ctx):
+    """Password guessing against a colleague's account on a RHEL server from one person's
+    computer: pam_sss refuses each try, and after three pam_faillock locks the account;
+    the tries after that fail without reaching SSSD."""
+    hosts = [h for h in _hosts(config) if _rhel(h) and not h.get("exposed")] or _hosts(config)
+    host = random.choice(hosts)
+    guesser, src = _person(config, ctx)
+    people = [u for u in _linux_people(config, ctx)
+              if u != guesser and host["hostname"] in {h["hostname"] for h in _user_hosts(config, ctx, u)}]
+    victim = random.choice(people or [u for u in _linux_people(config, ctx) if u != guesser] or [guesser])
+    seq = _Seq(host)
+    fac = _sshd_fac(host)
+    tries = random.randint(5, 9)
+    pid, port = _pid(), _port()
+    for i in range(tries):
+        if i and i % 3 == 0:                 # sshd drops the connection; the client reconnects
+            seq.add(fac, _INFO, f"sshd[{pid}]",
+                    f"Connection closed by authenticating user {victim} {src} port {port} [preauth]")
+            seq.gap(1, 6)
+            pid, port = _pid(), _port()
+        if i < 3:
+            _pam_auth(seq, f"sshd[{pid}]", "sshd", "ssh", victim, False, rhost=src)
+        if i == 2:
+            seq.add(_AUTHPRIV, _INFO, f"sshd[{pid}]",
+                    f"pam_faillock(sshd:auth): Consecutive login failures for user {victim} account "
+                    f"temporarily locked")
+        seq.add(fac, _INFO, f"sshd[{pid}]",
+                f"Failed keyboard-interactive/pam for {victim} from {src} port {port} ssh2")
+        seq.gap(2, 9)
+    seq.add(fac, _INFO, f"sshd[{pid}]",
+            f"Connection closed by authenticating user {victim} {src} port {port} [preauth]")
+    return seq.lines()
+
+
+def _t_privileged_container(config, ctx):
+    """A privileged container with the host's root filesystem mounted, run through sudo on
+    an app server: the bridge plugs in its veth, and the container is gone a few minutes
+    later."""
+    seq, user, src, pid, port, sid, tty = _human_session(config, ctx, where=lambda h: h.get("role") == "app")
+    image = random.choice(("alpine", "ubuntu", "busybox"))
+    port_no = len(_CONTAINERS["app"]) + 1
+    cid = hashlib.sha256(f"priv:{random.random()}".encode()).hexdigest()
+    seq.gap(20, 200)
+    _sudo(seq, user, f"/usr/bin/docker run --rm -it --privileged -v /:/host {image} chroot /host",
+          tty=tty)
+    seq.gap(0.5, 2)
+    veth = _container_up(seq, port_no)
+    seq.gap(30, 600)
+    _container_down(seq, cid, veth, port_no)
+    _sudo_end(seq)
+    seq.gap(10, 120)
+    _ssh_close(seq, user, src, pid, port, sid)
+    return seq.lines()
+
+
 _THREAT_FUNCS = {
     "wip_ssh_brute_force":   _t_ssh_brute_force,
     "wip_ssh_user_spray":    _t_ssh_user_spray,
@@ -1594,6 +2080,15 @@ _THREAT_FUNCS = {
     "wip_user_backdoor":     _t_user_backdoor,
     "wip_kernel_module_load": _t_kernel_module_load,
     "wip_promiscuous_sniff": _t_promiscuous_sniff,
+    "wip_ssh_lateral_hop":   _t_ssh_lateral_hop,
+    "wip_audit_tamper":      _t_audit_tamper,
+    "wip_firewall_disable":  _t_firewall_disable,
+    "wip_selinux_permissive": _t_selinux_permissive,
+    "wip_clock_change":      _t_clock_change,
+    "wip_sudo_group_add":    _t_sudo_group_add,
+    "wip_systemd_persistence": _t_systemd_persistence,
+    "wip_faillock_lockout":  _t_faillock_lockout,
+    "wip_privileged_container": _t_privileged_container,
 }
 
 

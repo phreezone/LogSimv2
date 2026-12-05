@@ -120,16 +120,27 @@ clock.
     manager's own unit lines are left out for volume.
   - **Look-alikes of the inside threats,** from IT and DevOps: `sudo -i` (logged as
     `COMMAND=/bin/bash`), `sudo su -`, a 500-packet `tcpdump` on port 443 on a web or app
-    server (promiscuous mode for a few seconds), and `modprobe br_netfilter`/`nf_conntrack`
-    on app and CI servers.
+    server (promiscuous mode for a few seconds), `modprobe br_netfilter`/`nf_conntrack`
+    on app and CI servers, IT adding an IT/DevOps colleague to `sudo`/`wheel` with
+    `gpasswd -a`, a throwaway non-privileged `docker run --rm -it alpine sh` on the app
+    servers, `sestatus` and `firewall-cmd --list-all` on RHEL, and about 4% of IT/DevOps
+    sessions opened from the Ansible server's address instead of the person's computer.
 - **Ansible jobs, deploys and backups.** Ansible tasks include `authorized_key` (deploy's
   keys), and now and then the `user` module creating a system account for an agent
   (`node_exporter`, `promtail`, …): `useradd` with a UID below 1000, `/usr/sbin/nologin`,
-  `from=none`, each name once per server.
+  `from=none`, each name once per server. Other look-alikes from Ansible:
+  - the `ufw`/`firewalld` module (a `BECOME-SUCCESS` sudo line);
+  - a role deploying an agent as a service (`daemon-reload`, then `Started node_exporter.service
+    - Prometheus Node Exporter.` and the like, each agent once per server);
+  - a handler restarting rsyslog (stopped, then straight back up).
 - **Cron:** the distro's hourly and sysstat jobs and one job per role. On RHEL the hourly
   run starts anacron, which runs `cron.daily` once a day after 03:00 and otherwise exits
   with `0 jobs run`.
-- **Partner SFTP** sessions.
+- **Partner SFTP** sessions, with the file activity `internal-sftp -f AUTHPRIV -l INFO`
+  logs inside the chroot: `session opened for local user`, `opendir`/`closedir`, `open "…"
+  flags WRITE,CREATE,TRUNCATE mode 0644` and `close "…" bytes read 0 written N` for uploads to
+  `/inbound`, `flags READ` reads and `remove name` for replies collected from `/outbound`,
+  sometimes `set "…" modtime` (`sftp -p`), then `session closed`.
 - **Internet noise** on the SFTP server: scanners that connect and leave, and the odd unknown
   user.
 - **systemd:** a session scope started and stopped with every SSH login, and timer jobs
@@ -155,6 +166,26 @@ clock.
   result and an automatic restart.
 - **snapd** `auto-refresh: all snaps are up-to-date`, and **systemd-resolved** falling back
   from EDNS0 to plain UDP for a DC (Ubuntu).
+- **Monitoring probes** from cmh-grafana01: `Connection closed by 10.0.20.125 port N
+  [preauth]` on every server.
+- **Postfix** (facility mail) relaying root's mail to Exchange: `pickup`, `cleanup`, `qmgr`,
+  `smtp … relay=exchange.<domain>[10.0.20.40]:25 … status=sent`, `removed`.
+- **Kernel:** `Possible SYN flooding on port 0.0.0.0:443. Sending cookies.` on the web
+  servers, and a VMXNET3 `NIC Link is Down` / `NIC Link is Up 10000 Mbps` pair.
+
+### Other feeds that see the same sessions
+
+These links are in-process, so they only appear when the other modules run in the same
+dashboard.
+
+- **Firewalls:** each SSH session is handed to Cisco ASA and Palo Alto NGFW as a TCP/22 flow
+  with the same source port, start and end times (outside→inside for internet sources).
+- **Windows:** a domain user's password logon makes the DC log a 4768 from the server's
+  address and a 4769 for `host/<server>.<domain>` (AES256, `0x12`).
+- **Duo:** a person's logon on a Duo-protected server shows up as a Duo UNIX Application
+  authentication naming the server's FQDN.
+- **DNS:** the resolver zone names the Linux servers, so 10.0.10.50–52 now resolve as
+  cmh-web01–03.
 
 ## Threats
 
@@ -174,10 +205,23 @@ on them has been seen to alert. Pacing follows `threat_generation_levels`, like 
 | `wip_user_backdoor` | a local account created through sudo, in `sudo`/`wheel` or with UID 0, given a password, then used to sign in; the name is drawn from 18 per run |
 | `wip_kernel_module_load` | an unsigned module loaded with `sudo insmod /tmp/.…/<name>.ko`: the kernel logs `loading out-of-tree module taints kernel` and `module verification failed` (plus the auditd `init_module` record where auditd runs) |
 | `wip_promiscuous_sniff` | `sudo tcpdump` of Kerberos/LDAP or the DB port to a hidden file: the NIC enters promiscuous mode, and leaves it 1–20 minutes later |
+| `wip_ssh_lateral_hop` | a person signs in to a web server, then a public-key logon from the web server's address to a db, automation or log server, then `sudo -l` there (logged as `COMMAND=list`) |
+| `wip_audit_tamper` | `auditctl -e 0` (with the `CONFIG_CHANGE … audit_enabled=0 old=1` record), `service auditd stop` (`The audit daemon is exiting.`), or, on servers without auditd, rsyslog stopped and nothing more from the burst |
+| `wip_firewall_disable` | `ufw disable`, or `systemctl disable --now firewalld` on RHEL (reload, Stopping, Stopped `firewalld - dynamic firewall daemon`) |
+| `wip_selinux_permissive` | `setenforce 0` with the `MAC_STATUS enforcing=0 old_enforcing=1` record (RHEL) |
+| `wip_clock_change` | `date -s` or `timedatectl set-time`, then chronyd's `Backward/Forward time jump detected!` |
+| `wip_sudo_group_add` | `gpasswd -a` putting the person or a colleague outside IT/DevOps in `sudo`/`wheel` (the three shadow-utils lines) |
+| `wip_systemd_persistence` | a unit written with `tee /etc/systemd/system/<name>.service`, `daemon-reload`, `enable --now`, then `Started <unit>.` with no description |
+| `wip_faillock_lockout` | repeated sssd password failures on RHEL until `pam_faillock(sshd:auth): Consecutive login failures for user … account temporarily locked`, then refused retries |
+| `wip_privileged_container` | `docker run --rm -it --privileged -v /:/host <image> chroot /host`, the container's veth up, then down |
 
-In Bad User mode only the seven inside threats run (`wip_sudo_brute`, `wip_sudo_shell`,
-`wip_authorized_keys`, `wip_cron_persistence`, `wip_user_backdoor`,
-`wip_kernel_module_load`, `wip_promiscuous_sniff`), from the target's own computer. `modules/bad_user_policy.py` excludes the three internet-sourced ones.
+A successful `wip_ssh_brute_force` now ends with the partner account pulling every file it can
+reach over SFTP: opendir on `/`, `/inbound`, `/outbound`, `/archive`, then 24–75 `flags READ`
+opens and closes. Benign partners write to `/inbound` and read only from `/outbound`.
+
+In Bad User mode only the 16 inside threats run, from the target's own computer.
+`modules/bad_user_policy.py` excludes the three internet-sourced ones (`wip_ssh_brute_force`,
+`wip_ssh_user_spray`, `wip_root_ssh_external`).
 
 ## Things to check in testing
 
@@ -187,10 +231,13 @@ In Bad User mode only the seven inside threats run (`wip_sudo_brute`, `wip_sudo_
   `xdm.target.process.command_line` on `sudo` lines. The pack's username regex keeps the
   `(uid=N)` suffix on newer PAM `session opened for user x(uid=N)` lines. That is the pack's
   behavior on real data too.
-- **Not yet tied to other feeds:**
-  - The new servers (everything but cmh-web01–03) are not in `internal_servers`, so the
-    firewall modules do not show traffic to them yet.
-  - Duo's `UNIX Application` approvals do not yet name these servers.
+- **Cross-feed links.** Run Linux Auth with Cisco ASA, Palo Alto NGFW, Windows Event Log and
+  Cisco Duo in one dashboard. The servers stay out of `internal_servers` on purpose: the ASA
+  pairs that list with random SMB/RPC/LDAP ports.
+- **Not modeled:** open-vm-tools (`vmtoolsd` logs to its own file unless `tools.conf` sets
+  the syslog handler), fail2ban (`/var/log/fail2ban.log` by default), and journald-only apps
+  such as Jenkins and Grafana. No vendor sample was found with the exact line those would
+  forward, so they are left out rather than guessed.
 
 ## Sources
 
@@ -218,3 +265,11 @@ In Bad User mode only the seven inside threats run (`wip_sudo_brute`, `wip_sudo_
 - The kernel banners are representative builds (6.8.0-49 for Ubuntu, 5.14.0-503 for RHEL),
   not taken from a specific host.
 - Ansible's `become` implementation for the `BECOME-SUCCESS` sudo command shape.
+- OpenSSH `sftp-server.c` (v1.156): the `logit()` lines for session open/close, `open` with
+  portable flags, `close` byte counts, `opendir`/`closedir`, `set … modtime`, `remove name`.
+  IBM's sftp-server logging note for `-l INFO -f AUTH`.
+- Postfix `pickup`/`cleanup`/`qmgr`/`smtp` delivery lines; Linux 6.8 `tcp_syn_flood_action`
+  and the VMXNET3 driver's link messages.
+- audit userspace (`CONFIG_CHANGE`, `MAC_STATUS`, `The audit daemon is exiting.`),
+  shadow-utils `gpasswd` (`log_gpasswd_success`), Linux-PAM `pam_faillock`, systemd v255
+  `log_caller` (`Reloading requested from client PID`), chrony `Backward/Forward time jump`.
