@@ -75,10 +75,12 @@ What stays the same for each user:
 
 Background noise:
 - missed pushes and wrong passcodes, each followed by the real approval
-- directory syncs: `ad_sync_finish` by `AD User Sync: <DC>`, and an
-  `admin_sync_begin`/`admin_sync_finish` pair by `AD Admin Sync: AD Admin Sync`
+- directory syncs: `ad_sync_finish` by `AD User Sync: <DC>` with a `user_update` for each
+  changed user, and an `admin_sync_begin`/`admin_sync_finish` pair by
+  `AD Admin Sync: AD Admin Sync`
 - help-desk user and phone updates
-- admin logins, some with an SMS passcode (telephony context `administrator login`)
+- admin logins, mostly through Okta SSO (`saml_idp`), some with an SMS passcode
+  (telephony context `administrator login`)
 - new hires enrolling: an activation SMS (context `enrollment`), `phone_create`, then an
   `enrollment` authentication record
 
@@ -123,7 +125,7 @@ for correlation rules.
 |---|---|
 | `wip_push_fatigue` | 6–12 unanswered or cancelled pushes from attacker infrastructure, then an approval |
 | `wip_fraud_report` | the user presses "Report" on a push: `result` is `fraud` |
-| `wip_new_phone_takeover` | help desk adds a new phone (`phone_create`), Duo texts it to verify (context `verify`), then it approves a sign-in from hosting |
+| `wip_new_phone_takeover` | help desk adds a new phone (`phone_create`) and attaches it to the user (`user_update`), Duo texts it to verify (context `verify`), then it approves a sign-in from hosting |
 | `wip_bypass_code_abuse` | help desk issues a bypass code (`user_update`), then it is used from hosting |
 | `wip_sms_pumping` | a burst of SMS passcodes to premium international numbers |
 | `wip_policy_weakened` | a high-value application's policy is relaxed (`integration_update`) |
@@ -140,8 +142,14 @@ In Bad User mode only these run, from the target's own egress:
 ## Things to check in testing
 
 - **Administrator `description` keys.** Every `action` value appears in `duo_client`'s
-  action list or in Elastic's sample records. The keys inside `description` are best
-  effort. The modeling rule reads only `ip_address`, `email`, `factor` and `role` from it.
+  action list or in Elastic's sample records.
+  - These follow Elastic's real records, key for key: `admin_login`, `ad_sync_finish`,
+    `admin_sync_begin`/`admin_sync_finish` (with a shared `Sync Ref. Code`),
+    `phone_create`, `phone_update` and the help-desk and sync `user_update` records.
+  - Still best effort: the bypass-code `user_update` and `integration_update`, which no
+    public sample shows.
+  - The modeling rule reads only `ip_address`, `email`, `factor` and `role` from
+    `description`.
 - **Unusual time.** The paced picker only chooses `wip_sso_unusual_time` while some office
   is between 01:00 and 05:00 local time. That happens roughly between 01:00 and 13:00 UTC,
   depending on DST.

@@ -452,6 +452,7 @@ def _parse_ua(ua):
 
 
 _OS_FROM_PROFILE = {"windows": "Windows", "macos": "Mac OS X", "ubuntu": "Linux", "linux": "Linux"}
+_CHROME_VERSIONS = ("130.0.0.0", "131.0.0.0", "132.0.0.0")
 
 
 def _access_device(user, loc, sc, *, kind="web", override=None):
@@ -471,9 +472,18 @@ def _access_device(user, loc, sc, *, kind="web", override=None):
     browser, bver, os_, os_ver = _parse_ua(ua)
     ptype = (user.get("os_type") or "").lower()
     if ptype in _OS_FROM_PROFILE:
-        os_ = _OS_FROM_PROFILE[ptype]
-        if user.get("os_version") and os_ != "Linux":
+        ua_os, os_ = os_, _OS_FROM_PROFILE[ptype]
+        if os_ == "Linux":
+            os_ver = ""                    # Duo reports no version for desktop Linux
+        elif user.get("os_version"):
             os_ver = str(user["os_version"])
+        elif ua_os != os_:
+            # The UA's version belongs to another OS: never pair "Linux" with "10".
+            os_ver = {"Windows": "10", "Mac OS X": "10.15.7"}.get(os_)
+        if browser == "Safari" and os_ != "Mac OS X":
+            # Safari only runs on Apple devices; this user's laptop runs Chrome.
+            browser = "Chrome"
+            bver = _CHROME_VERSIONS[_h("duochrome:" + user["username"]) % len(_CHROME_VERSIONS)]
     desktop = prof["duo_desktop"] and kind in ("web", "rdp")
     dev = {
         "browser": browser if kind == "web" else None,
@@ -502,13 +512,17 @@ def _auth_device(user, factor, phone_loc):
         return {"ip": None, "key": _duo_key("DH", user["username"]),
                 "location": _location(None), "name": "Security Key", "serial": None,
                 "type": "yk" if factor == "hardware_token" else None}
+    # serial and type are documented on every auth_device and are null unless the factor
+    # is a hardware token.
     if factor in ("remembered_device", "bypass_code", "Duo Directory Password", "not_available"):
-        return {"ip": None, "key": None, "location": _location(None), "name": None}
+        return {"ip": None, "key": None, "location": _location(None), "name": None,
+                "serial": None, "type": None}
     if factor in ("sms_passcode", "phone_call"):
         return {"ip": None, "key": prof["phone_key"], "location": _location(None),
-                "name": prof["phone_number"]}
+                "name": prof["phone_number"], "serial": None, "type": None}
     return {"ip": (phone_loc or {}).get("ip"), "key": prof["phone_key"],
-            "location": _location(phone_loc), "name": prof["phone_name"]}
+            "location": _location(phone_loc), "name": prof["phone_name"],
+            "serial": None, "type": None}
 
 
 def _trust(level="NORMAL", reason=None, detectors=None, remember_reason="Known Access IP"):
@@ -554,7 +568,8 @@ def _auth(config, user, app, dt, *, loc, result, reason, factor=None, sc=None,
         "alias": "",
         "application": _app_obj(app["name"]),
         "auth_device": _auth_device(user, factor, phone_loc or loc) if user else
-                       {"ip": None, "key": None, "location": _location(None), "name": None},
+                       {"ip": None, "key": None, "location": _location(None), "name": None,
+                        "serial": None, "type": None},
         "email": email if email is not None else (user or {}).get("email", f"{un}@examplecorp.com"),
         "event_type": event_type,
         "eventtype": "authentication",
@@ -579,6 +594,29 @@ def _admin(config, dt, action, username, obj, description=None):
            "description": json.dumps(description) if description is not None else None,
            "eventtype": "administrator", "object": obj, "username": username}
     return _stamp(rec, dt, config)
+
+
+def _national(number):
+    """The Admin Panel's display form of a phone, used as `object`: '614-555-0040'."""
+    return number.split(" ", 1)[1] if " " in number else number
+
+
+def _phone_desc(number, os_name):
+    """phone_create description, with the keys and order of a real Duo record."""
+    cc = number.split(" ", 1)[0].lstrip("+")
+    return {"manufacturer": None, "number": number.replace(" ", "").replace("-", ""),
+            "extension": "", "os_version": None, "biometrics_status": "Unknown",
+            "os": os_name, "model": None, "tampered_status": "Unknown",
+            "passcode_status": "Unknown", "country_code": cc}
+
+
+def _sync_ref():
+    return uuid.uuid4().hex
+
+
+def _duration(lo, hi):
+    s = random.randint(lo, hi)
+    return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}"
 
 
 def _telephony(config, dt, phone, type_="sms", context="authentication", credits=1):
@@ -667,6 +705,11 @@ def _it_admins(sc, config):
     return names or ["it.admin"]
 
 
+def _duo_admin_count(sc, config):
+    """Duo administrators synced from AD: a small slice of IT, not the whole department."""
+    return max(3, min(25, len(_it_admins(sc, config)) // 8))
+
+
 _ADMIN_ROLES = ("Help Desk", "User Manager", "Application Manager", "Administrator", "Owner")
 
 
@@ -684,15 +727,35 @@ def _benign_admin(config, sc):
     now = datetime.now(timezone.utc)
     roll = random.random()
     if roll < 0.30:
-        # User directory sync. The username is "AD User Sync: <sync name>", as in real
-        # admin logs, and only the finish is logged for a user sync.
-        return [_admin(config, now, "ad_sync_finish", f"AD User Sync: {_sync_dc(config)}", "",
-                       {"users_created": 0, "users_updated": random.randint(0, 12), "users_deleted": 0})]
+        # User directory sync, shaped like real admin logs: the sync's name is both the
+        # object and the "AD User Sync: <name>" username; only the finish is logged, plus a
+        # user_update per changed user, all sharing one Sync Ref. Code.
+        dc = _sync_dc(config)
+        sync_user, ref = f"AD User Sync: {dc}", _sync_ref()
+        changed = []
+        for _ in range(random.choice((0, 0, 1, 1, 2, 3))):
+            t = _pick_any_active(sc, config)
+            if t:
+                changed.append(t)
+        seen = len(su.pickable_users(sc)) if sc else 500
+        out = [_admin(config, now - timedelta(seconds=random.uniform(1, 5)), "user_update",
+                      sync_user, t["username"],
+                      random.choice(({"realname": t["display_name"]}, {"email": t["email"]}))
+                      | {"Sync Ref. Code": ref}) for t in changed]
+        out.append(_admin(config, now, "ad_sync_finish", sync_user, dc,
+                          {"Duration": _duration(8, 40), "Users added": 0,
+                           "Users modified": len(changed), "Users seen": seen,
+                           "Users removed": 0, "Sync Ref. Code": ref}))
+        return out
     if roll < 0.35:
-        # Admin directory sync: logged as a begin/finish pair.
-        sync = "AD Admin Sync: AD Admin Sync"
-        return [_admin(config, now - timedelta(seconds=random.uniform(20, 60)), "admin_sync_begin", sync, ""),
-                _admin(config, now, "admin_sync_finish", sync, "")]
+        # Admin directory sync: a begin/finish pair with object "AD Admin Sync".
+        sync, ref = "AD Admin Sync: AD Admin Sync", _sync_ref()
+        return [_admin(config, now - timedelta(seconds=random.uniform(1, 4)), "admin_sync_begin",
+                       sync, "AD Admin Sync", {"Sync Ref. Code": ref}),
+                _admin(config, now, "admin_sync_finish", sync, "AD Admin Sync",
+                       {"Duration": _duration(1, 4), "Admins added": 0, "Admins modified": 0,
+                        "Admins seen": _duo_admin_count(sc, config), "Admins removed": 0,
+                        "Errors": "", "Sync Ref. Code": ref})]
     admin = random.choice(_it_admins(sc, config))
     admin_user = _user_from(sc, admin, config)
     if roll < 0.65:
@@ -704,21 +767,27 @@ def _benign_admin(config, sc):
             # The Admin Panel login passcode goes out by SMS: a telephony record first.
             out.append(_telephony(config, now - timedelta(seconds=random.uniform(10, 40)),
                                   prof["phone_number"], "sms", "administrator login"))
-        out.append(_admin(config, now, "admin_login", admin_user["display_name"], "",
-                          {"ip_address": loc["ip"], "role": _admin_role(admin),
-                           "device": prof["phone_number"], "factor": "sms" if by_sms else "push",
-                           "primary_auth_method": "Password"}))
+        desc = {"ip_address": loc["ip"], "role": _admin_role(admin),
+                "device": _national(prof["phone_number"]), "factor": "sms" if by_sms else "push"}
+        # Admins mostly reach the Admin Panel through Okta SSO; a few use a Duo password.
+        if random.random() < 0.85:
+            desc |= {"saml_idp": "Okta", "primary_auth_method": "Single Sign-On"}
+        else:
+            desc["primary_auth_method"] = "Password"
+        out.append(_admin(config, now, "admin_login", admin_user["display_name"], None, desc))
         return out
     target = _pick_any_active(sc, config)
     if not target:
         return []
     if roll < 0.85:
+        # Help desk: re-enable a locked-out user, or correct an email address.
+        change = random.choice(({"status": "Active"}, {"email": target["email"]}))
         return [_admin(config, now, "user_update", admin_user["display_name"], target["username"],
-                       {"notes": "Updated by help desk ticket", "realname": target["display_name"]})]
+                       change)]
     prof = _profile(target)
     return [_admin(config, now, "phone_update", admin_user["display_name"],
-                   prof["phone_number"].split(" ", 1)[1],
-                   {"platform": prof["phone_os"], "name": prof["phone_name"]})]
+                   _national(prof["phone_number"]),
+                   {"postdelay": "0", "predelay": "0", "platform": prof["phone_os"]})]
 
 
 def _benign_enrollment(config, sc):
@@ -735,8 +804,8 @@ def _benign_enrollment(config, sc):
     t1, t2, t3 = _times(3, gap=(40, 180))
     # The activation link goes out by SMS, the new phone is recorded, then the user enrols.
     return [_telephony(config, t1, prof["phone_number"], "sms", "enrollment"),
-            _admin(config, t2, "phone_create", user["username"], prof["phone_number"].split(" ", 1)[1],
-                   {"platform": prof["phone_os"], "name": prof["phone_name"]}),
+            _admin(config, t2, "phone_create", user["username"], _national(prof["phone_number"]),
+                   _phone_desc(prof["phone_number"], prof["phone_os"])),
             _auth(config, user, app, t3, loc=loc, result="success",
                   reason=None, factor="not_available", sc=sc, event_type="enrollment")]
 
@@ -1164,10 +1233,13 @@ def _t_new_phone_takeover(config, sc):
     rec = _auth(config, user, app, t2, loc=loc, result="success", reason="user_approved",
                 factor="duo_push", sc=sc, access=_attack_access(loc))
     rec["auth_device"] = {"ip": loc.get("ip"), "key": _duo_key("DP", user["username"] + ":new"),
-                          "location": _location(loc), "name": new_number}
-    return [_admin(config, t1, "phone_create", admin["display_name"], new_number.split(" ", 1)[1],
-                   {"number": new_number.replace(" ", ""), "os": "Generic Smartphone",
-                    "country_code": "44", "user": user["username"]}),
+                          "location": _location(loc), "name": new_number,
+                          "serial": None, "type": None}
+    return [_admin(config, t1, "phone_create", admin["display_name"], _national(new_number),
+                   _phone_desc(new_number, "Generic Smartphone")),
+            # Attaching the phone to the victim is logged as a user_update on them.
+            _admin(config, t1 + timedelta(seconds=random.uniform(3, 15)), "user_update",
+                   admin["display_name"], user["username"], {"phones": ""}),
             # Duo texts the new number to verify it before it is activated.
             _telephony(config, t_verify, new_number, "sms", "verify"),
             rec]
