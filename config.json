@@ -15681,6 +15681,22 @@
       ]
     }
   },
+  "microsoft_dhcp_config": {
+    "_comment": "Microsoft DHCP Server audit log (modules/ms_dhcp.py). Bare CSV rows in the DhcpSrvLog-<Day>.log WS2012+ 19-column schema; the XSIAM parser drops any line not matching ^[0-9]+,. Ships raw-body via Cribl to the pre-seeded dedicated source (msft_dhcp -> msft_dhcp_raw, b55819e8959c49728d5d98a6d87eafb6); the XDR-Collector alternative is microsoft_dhcp_raw (vendor=microsoft product=dhcp) -- flip SOURCE_IDENTIFIER if the tenant parses that dataset. Leases are drawn from the shared device model (session_utils) so IPs/MACs/host names match the firewall and Windows logs. Servers default to the AD domain controllers (DHCP role co-located); a lease's scope is the client's own /24.",
+    "syslog_port": 1521,
+    "transport": "cribl",
+    "lease_seconds": 28800,
+    "domain": "examplecorp.local",
+    "servers": []
+  },
+  "microsoft_dns_config": {
+    "_comment": "Microsoft DNS Server debug log (modules/ms_dns.py). Bare single-line PACKET/EVENT records in the standard (not Details) format; QNAME is length-prefixed, e.g. (3)www(10)examplecorp(5)local(0). Ships raw-body via Cribl generic -> microsoft_dns_raw (vendor=microsoft product=dns); there is no dedicated Cribl catalog UUID for MS DNS. AD-integrated DNS runs on the domain controllers. Clients/queries come from the shared device model so names/IPs match the estate; external names reuse benign_domains + the resolver.",
+    "syslog_port": 1522,
+    "transport": "cribl",
+    "domain": "examplecorp.local",
+    "servers": [],
+    "recursion": true
+  },
   "apache_config": {
     "syslog_port": 1515,
     "server_name": "www.examplecorp.com",
