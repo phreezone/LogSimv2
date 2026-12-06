@@ -50,6 +50,7 @@ _THREATS = [
     {"event": "wip_dns_dga",            "weight": 5},
     {"event": "wip_dns_c2",             "weight": 5},
     {"event": "wip_dns_zone_transfer",  "weight": 4},
+    {"event": "wip_dns_nxdomain_recon", "weight": 4},
 ]
 
 
@@ -104,10 +105,16 @@ def _labels(name):
 
 
 def _flags(is_response, authoritative):
-    """(FlagsHex, FlagChars). D=RecursionDesired, R=RecursionAvailable, A=AuthoritativeAnswer."""
+    """(FlagsHex, FlagChars) for the bracketed flags block.
+
+    Microsoft prints the set flags as single letters in fixed header-bit order
+    A(AuthoritativeAnswer) T(Truncated) D(RecursionDesired) R(RecursionAvailable) -- so an
+    authoritative answer from a recursion-enabled DC is 'ADR', never 'DA'. Verified against a
+    real recursive response '[8081   DR  NOERROR]' (QR+RD+RA) and the header-bit dump order
+    QR,OPCODE,AA,TC,RD,RA; the authoritative case adds the AA bit (0x0400 -> 0x8481)."""
     if not is_response:
-        return "0001", "D"
-    return ("8481", "DA") if authoritative else ("8081", "DR")
+        return "0001", "D"                      # client query: RD set
+    return ("8481", "ADR") if authoritative else ("8081", "DR")
 
 
 def _packet(dt, thread, ctxp, proto, sndrcv, ip, xid, is_response, rcode, qtype, qname,
@@ -168,6 +175,18 @@ def _sites(config):
     return _SITE_CODES
 
 
+def _recursion(config):
+    return _conf(config).get("recursion", True)
+
+
+def _forwarders(config):
+    """Upstream resolvers the DNS server forwards recursive queries to. A real DNS debug log
+    shows the server's Snd/Rcv legs to these when it recurses, so they appear as the remote IP
+    on the forwarder half of an external resolution."""
+    fw = _conf(config).get("forwarders")
+    return fw if isinstance(fw, list) and fw else ["8.8.8.8", "1.1.1.1", "9.9.9.9"]
+
+
 # ── Benign generators ────────────────────────────────────────────────────────────
 
 def _b_internal_a(config, ctx):
@@ -199,13 +218,37 @@ def _b_ptr(config, ctx):
 
 
 def _b_external(config, ctx):
-    """Recursive resolution of a public name -> non-authoritative (RA)."""
+    """Recursive resolution of a public name -> non-authoritative (RA).
+
+    When the server recurses (recursion enabled), a real debug log shows FOUR packets: the
+    client's query (Rcv), the server's query to a forwarder (Snd), the forwarder's answer
+    (Rcv), and the server's answer back to the client (Snd). The forwarder legs carry the
+    upstream resolver IP and their own xid/context. Roughly 40% of externals show that full
+    round-trip; the rest show just the client query/response pair (answer served from cache)."""
     info = get_random_user(ctx, preferred_device_type="workstation") if ctx else None
     user = (info or {}).get("username") or "user"
     domain = weighted_dns_domain(user, config.get("benign_domains")) or "microsoft.com"
     host = random.choice(("", "www.", "api.", "cdn.", "mail."))
-    return _pair(_client_ip(config, ctx), host + domain,
-                 random.choice(("A", "A", "A", "AAAA")), authoritative=False)
+    # Win10/11 emit HTTPS (type 65) alongside A/AAAA for most web names.
+    qtype = random.choice(("A", "A", "A", "AAAA", "HTTPS"))
+    name = host + domain
+    client = _client_ip(config, ctx)
+
+    if _recursion(config) and random.random() < 0.4:
+        labels = _labels(name)
+        dt, th = _now(), _thread()
+        cctx, cxid = _ctx(), _xid()          # client<->server transaction
+        fctx, fxid = _ctx(), _xid()          # server<->forwarder transaction
+        fwd = random.choice(_forwarders(config))
+        return [
+            _packet(dt, th, cctx, "UDP", "Rcv", client, cxid, False, "NOERROR", qtype, labels),
+            _packet(dt, th, fctx, "UDP", "Snd", fwd, fxid, False, "NOERROR", qtype, labels),
+            _packet(dt, th, fctx, "UDP", "Rcv", fwd, fxid, True, "NOERROR", qtype, labels,
+                    authoritative=False),
+            _packet(dt, th, cctx, "UDP", "Snd", client, cxid, True, "NOERROR", qtype, labels,
+                    authoritative=False),
+        ]
+    return _pair(client, name, qtype, authoritative=False)
 
 
 _WIN_PROBES = ("dns.msftncsi.com", "www.msftconnecttest.com", "ctldl.windowsupdate.com",
@@ -215,7 +258,7 @@ _WIN_PROBES = ("dns.msftncsi.com", "www.msftconnecttest.com", "ctldl.windowsupda
 def _b_windows_probe(config, ctx):
     """Windows connectivity / update probes every domain PC emits -> recursive."""
     return _pair(_client_ip(config, ctx), random.choice(_WIN_PROBES),
-                 random.choice(("A", "A", "AAAA")), authoritative=False)
+                 random.choice(("A", "A", "AAAA", "HTTPS")), authoritative=False)
 
 
 def _b_dynamic_update(config, ctx):
@@ -338,11 +381,29 @@ def _t_dns_zone_transfer(config, ctx):
     return _pair(ip, _domain(config), "AXFR", rcode=rcode, authoritative=True, proto="TCP")
 
 
+def _t_dns_nxdomain_recon(config, ctx):
+    """Internal name enumeration: a host brute-forcing likely server names under the AD zone
+    (vpn, gitlab, backup, owa, ...). The server is authoritative, so misses come back as
+    authoritative NXDOMAIN -- a burst of NXDOMAIN for one zone from one client, distinct from
+    DGA (random base domains, public recursion)."""
+    ip = _client_ip(config, ctx)
+    d = _domain(config)
+    guesses = ("vpn", "mail", "admin", "test", "dev", "gitlab", "jenkins", "backup", "db",
+               "api", "fileserver", "intranet", "portal", "remote", "citrix", "owa", "ftp",
+               "ns1", "proxy", "vault", "git", "sql", "staging", "jira", "confluence")
+    out = []
+    for g in random.sample(guesses, k=random.randint(12, 20)):
+        rc = "NOERROR" if random.random() < 0.12 else "NXDOMAIN"
+        out += _pair(ip, f"{g}.{d}", "A", rcode=rc, authoritative=True)
+    return out
+
+
 _THREAT_FUNCS = {
     "wip_dns_tunneling":     _t_dns_tunneling,
     "wip_dns_dga":           _t_dns_dga,
     "wip_dns_c2":            _t_dns_c2,
     "wip_dns_zone_transfer": _t_dns_zone_transfer,
+    "wip_dns_nxdomain_recon": _t_dns_nxdomain_recon,
 }
 
 

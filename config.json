@@ -15695,7 +15695,8 @@
     "transport": "cribl",
     "domain": "examplecorp.local",
     "servers": [],
-    "recursion": true
+    "recursion": true,
+    "forwarders": ["8.8.8.8", "1.1.1.1", "9.9.9.9"]
   },
   "apache_config": {
     "syslog_port": 1515,

@@ -21,13 +21,18 @@ header or syslog framing is added. Columns (WS2012+):
 ID,Date,Time,Description,IP Address,Host Name,MAC Address,User Name,TransactionID,QResult,Probationtime,CorrelationID,Dhcid,VendorClass(Hex),VendorClass(ASCII),UserClass(Hex),UserClass(ASCII),RelayAgentInformation,DnsRegError
 ```
 ```
-10,12/06/26,08:14:22,Assign,192.168.51.76,FIN-WS-099,F48E38AB12CD,,A1B2C3D4,0,,,00A2…,,,,,,0
-11,12/06/26,12:31:09,Renew,192.168.51.76,FIN-WS-099,F48E38AB12CD,,7C9A1F02,0,,,,,,,,,0
-32,12/06/26,08:14:23,DNS Update Successful,192.168.51.76,FIN-WS-099.examplecorp.local,F48E38AB12CD,,A1B2C3D4,0,,,00A2…,,,,,,0
+10,12/06/26,08:14:22,Assign,192.168.51.76,FIN-WS-099,F48E38AB12CD,,1975862785,6,,,00A2…,,,,,,0
+11,12/06/26,12:31:09,Renew,192.168.51.76,FIN-WS-099,F48E38AB12CD,,3788500728,6,,,,,,,,,0
+32,12/06/26,08:14:23,DNS Update Successful,192.168.51.76,FIN-WS-099.examplecorp.local,F48E38AB12CD,,1975862785,6,,,00A2…,,,,,,0
+00,12/06/26,07:30:22,Started,,,,,0,6,,,,,,,,,0
 ```
-Date is `MM/DD/YY`, time `HH:MM:SS`, MAC is 12 hex chars uppercase (no separators). QResult 0 =
-NoQuarantine. The audit log records only the lease **outcome** — the DISCOVER/OFFER/REQUEST/ACK
-packets are not in it (those show in the DNS debug log and the firewalls).
+Date is `MM/DD/YY`, time `HH:MM:SS` (24-hour); MAC is 12 hex chars uppercase, no separators.
+**TransactionID** is the DHCP message xid as a **decimal** uint32 (not hex); server-level
+events with no client transaction (Started, Authorized, cleanup) carry `0`. **QResult** is `6`
+(No Quarantine / NAP not applicable) — the value modern NAP-removed servers emit on every
+event, matching a real `00,...,Started,,,,,0,6,...` row. The audit log records only the lease
+**outcome** — the DISCOVER/OFFER/REQUEST/ACK packets are not in it (those show in the DNS debug
+log and the firewalls).
 
 ## Event IDs used
 
@@ -56,6 +61,7 @@ Renewal-dominated, around the clock; new leases and releases follow office hours
 | Release (12) | 18 | Shutdowns / evenings |
 | Expire (17/18) | 10 | Stale leases aging out |
 | Conflict (13) | 3 | Offered address found in use |
+| Denied (15) | 2 | A client denied a lease (deny filter / no matching policy) |
 | Server lifecycle (00/01/24/25) | 3 | Start, stop, database cleanup |
 | Authorization (51/55) | 2 | AD authorization |
 

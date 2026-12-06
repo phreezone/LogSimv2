@@ -104,7 +104,9 @@ def _mac(colon_mac):
 
 
 def _txid():
-    return f"{random.randint(0, 0xFFFFFFFF):08X}"
+    # The DhcpSrvLog TransactionID column is the DHCP message xid printed as a DECIMAL
+    # uint32 (e.g. 2179854785), never hex. Verified against real audit rows.
+    return str(random.randint(1, 0xFFFFFFFF))
 
 
 def _dhcid(host):
@@ -112,10 +114,16 @@ def _dhcid(host):
     return "00" + hashlib.sha256(("dhcid:" + str(host)).encode()).hexdigest()[:30].upper()
 
 
-def _row(event_id, dt=None, ip="", host="", mac="", user="", txid="", qresult="0",
+def _row(event_id, dt=None, ip="", host="", mac="", user="", txid="0", qresult="6",
          dhcid="", dnsreg="0", desc=None):
     """One DHCP audit CSV row (WS2012+ 19 columns). Blank columns are Probationtime,
-    CorrelationID, VendorClass(Hex/ASCII), UserClass(Hex/ASCII), RelayAgentInformation."""
+    CorrelationID, VendorClass(Hex/ASCII), UserClass(Hex/ASCII), RelayAgentInformation.
+
+    QResult defaults to 6 (No Quarantine / NAP not applicable) -- the value modern
+    (post-2012-R2, NAP-removed) servers emit on every event; a real 2026-dated 'Started'
+    row shows 6. TransactionID defaults to 0, which is what server-level events (Started,
+    Authorized, cleanup) carry when there is no client transaction (verified against a real
+    '00,...,Started,,,,,0,6,...' row); client lease events pass an explicit decimal xid."""
     dt = dt or _now()
     d = desc if desc is not None else _DESC.get(event_id, "")
     return (f"{event_id:02d},{_date(dt)},{_time(dt)},{d},{ip},{host},{mac},{user},"
@@ -217,9 +225,17 @@ def _b_conflict(config, ctx):
     return [_row(13, ip=ip, host=host, mac=mac, txid=_txid())]
 
 
+def _b_denied(config, ctx):
+    """A client denied a lease (event 15) -- e.g. a MAC on a deny filter or a scope with no
+    matching policy. No address is handed out, so the IP column is blank."""
+    host, _, mac, _ = _client(config, ctx)
+    return [_row(15, host=host, mac=mac, txid=_txid())]
+
+
 _DEFAULT_BENIGN_MIX = [
     (_b_renew, 200), (_b_full_lease, 45), (_b_release, 18), (_b_dns_update, 50),
     (_b_expire, 10), (_b_server_lifecycle, 3), (_b_authorization, 2), (_b_conflict, 3),
+    (_b_denied, 2),
 ]
 # Human-driven families follow office hours; machine families (renew, dns_update, lifecycle)
 # run around the clock.

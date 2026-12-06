@@ -20,15 +20,20 @@ Each query is a client packet the server receives (`Rcv`) paired with the server
 
 ```
 12/6/2026 8:14:05 AM 0F60 PACKET  000000B9A1C2D3E0 UDP Rcv 192.168.51.76    a1b2   Q [0001   D   NOERROR] A      (3)www(10)examplecorp(5)local(0)
-12/6/2026 8:14:05 AM 0F60 PACKET  000000B9A1C2D3E0 UDP Snd 192.168.51.76    a1b2 R Q [8081   DR  NOERROR] A      (3)www(10)examplecorp(5)local(0)
+12/6/2026 8:14:05 AM 0F60 PACKET  000000B9A1C2D3E0 UDP Snd 192.168.51.76    a1b2 R Q [8481   ADR NOERROR] A      (3)www(10)examplecorp(5)local(0)
 ```
 
 - Stamp `M/D/YYYY H:MM:SS AM|PM`; thread id (hex); `PACKET`; context pointer (hex); `UDP`/`TCP`;
   `Rcv`/`Snd`; client IP; xid; `Q` for a query, `R Q` for a response; then
   `[FlagsHex FlagChars Rcode]`, the query type, and the **length-prefixed** question name.
-- Flag chars: **D** recursion-desired, **R** recursion-available, **A** authoritative. Internal
-  AD-zone answers are authoritative (`8481 DA`); recursive public answers are not (`8081 DR`).
+- Flag chars print in fixed DNS-header-bit order **A** (authoritative) **T** (truncated)
+  **D** (recursion-desired) **R** (recursion-available). Internal AD-zone answers from a
+  recursion-enabled DC are authoritative (`8481 ADR`); recursive public answers are not
+  (`8081 DR`); a client query is `0001 D`.
 - Rcode: `NOERROR`, `NXDOMAIN`, `SERVFAIL`, `REFUSED`.
+- When the server recurses for a public name it logs the **full round-trip** — the client's
+  query (Rcv), the server's query to a forwarder (Snd to `forwarders`), the forwarder's answer
+  (Rcv), then the answer to the client (Snd) — four lines, the forwarder legs on their own xid.
 - `EVENT` records (zone load, server start, zone written to file) appear occasionally as
   operational background.
 
@@ -72,8 +77,9 @@ Correlation-only, `wip_` prefix until a rule is seen to alert.
 | `wip_dns_dga` | Malware cycling algorithmic domains for its C2 rendezvous: 15–30 high-entropy names, nearly all `NXDOMAIN` |
 | `wip_dns_c2` | A few resolutions of a known-bad C2 domain (`threat_domains`) from an internal host — they resolve |
 | `wip_dns_zone_transfer` | An `AXFR` of the AD zone requested from a workstation over TCP — normally `REFUSED` (succeeds if misconfigured) |
+| `wip_dns_nxdomain_recon` | Internal name enumeration: a host brute-forcing likely server names (`vpn`, `gitlab`, `owa`, …) under the AD zone — a burst of authoritative `NXDOMAIN` for one zone from one client, distinct from DGA (random public names) |
 
-All four originate from the target's own workstation IP under Bad User focus, so none are
+All five originate from the target's own workstation IP under Bad User focus, so none are
 excluded in `modules/bad_user_policy.py`.
 
 ## Sources
