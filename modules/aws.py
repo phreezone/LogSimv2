@@ -9867,7 +9867,13 @@ ANALYTIC_ALERTS_SECONDARY = {
         "AWS Systems Manager hosts enumeration",
     ],
     # An S3 bucket is a data asset, made public by ACL.
-    "MAKE_S3_PUBLIC": ["AWS data asset shared public"],
+    "MAKE_S3_PUBLIC": [
+        "AWS data asset shared public",
+        # Observed 2026-12-06 (AWS sweep): PutBucketAcl raised both the vendor
+        # variation and the custom AWS pack's public-bucket analytic.
+        "AWS S3 bucket or object was exposed to public access",
+        "AWS — S3 Bucket Made Publicly Accessible",
+    ],
     # Dropped: the cross-account-impersonation and unusual-IAM-activity secondaries
     # target Informational base-severity alerts with a 14-day activation. The threats
     # keep their primaries (CROSS_ACCOUNT_ASSUME_ROLE -> "Unusual cross projects
@@ -10025,6 +10031,9 @@ ANALYTIC_ALERTS_SECONDARY = {
     "SES_ACTIVITY": [
         "Unusual cloud email service activity",
         "Cloud email service entity creation",
+        # Observed 2026-12-06: the SES burst raised the combined phishing-chain
+        # analytic, which bundles the activity/sending/production events.
+        "Suspicious activity indicating a potential abuse of a cloud-native email service",
     ],
     "SES_PRODUCTION_REQUEST": [
         "SES Production Access Requested by an unusual identity",
@@ -10066,6 +10075,32 @@ ANALYTIC_ALERTS_SECONDARY = {
     ],
     # Same credential-creation shape as IAM_UNUSUAL_ACTIVITY; see that entry's note.
     "MULTIPLE_RISK_INDICATORS": ["Potential creation of persistent cloud credentials"],
+    # --- AWS CloudTrail sweep 2026-12-06 -------------------------------------
+    # Names the tenant actually raised for these generators during the full
+    # 125-threat sweep. Each is a sibling/variation of the primary target, not a
+    # replacement: the primary name is kept so the coverage report still maps to
+    # the vendor analytic. "AWS — ..." entries are the tenant's custom AWS pack.
+    "CROSS_ACCOUNT_ASSUME_ROLE": ["Suspicious cross projects activity"],
+    "DELETE_WAF_RULE": ["AWS WAF — WebACL, Rule, or IPSet Deleted"],
+    "DISABLE_INSPECTOR": ["AWS — GuardDuty / Inspector / Security Hub Detector Disabled"],
+    "DISABLE_SECURITY_HUB": [
+        "AWS — Security Hub Disabled Post-Compromise",
+        "AWS — Security Hub Disabled or Standards Removed",
+    ],
+    "PENTEST_LAUNCH": ["AWS — Kali / Penetration-Testing AMI Launched"],
+    "CREATE_ACCESS_KEY": ["Potential creation of persistent cloud credentials"],
+    "CREATE_AND_SHARE_SNAPSHOT": ["Cloud snapshot was shared with an unusual AWS account(s)"],
+    "DISABLE_S3_LOGGING": ["An AWS S3 bucket configuration was modified"],
+    "MULTIPLE_SNAPSHOT_EXPORT": ["Suspicious data exfiltration from cloud database"],
+    "STOP_CONFIG_RECORDER": [
+        "AWS — Config Recorder Stopped (Pre-Ransomware Evasion)",
+        "AWS — Config Recorder Stopped or Deleted",
+    ],
+    "TRAIL_DELETED": [
+        "Successful CloudTrail logging deletion by a non-admin identity",
+        "AWS — CloudTrail Logging Disabled",
+    ],
+    "UPDATE_LOGIN_PROFILE": ["Potential creation of persistent cloud credentials"],
 }
 
 def get_threat_names():
