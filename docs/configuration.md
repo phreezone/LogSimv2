@@ -1,12 +1,12 @@
-# Configuration (config.json)
+# Configuration
 
-`config.json` is the engine of the simulator — it defines all simulated environment data, event mixes, and transport settings. **You do not need to edit `config.json`** for a standard deployment. All environment-specific values (project IDs, account IDs, credentials) are set in your `.env` file and automatically substituted into `config.json` at startup. See [Getting Started](getting-started.md) for the full `.env` reference.
+`config.json` is the engine of the simulator — it defines all simulated environment data, event mixes, and transport settings. **You do not need to edit `config.json`** for a standard deployment. All environment-specific values (project IDs, account IDs, credentials) are set in your `.env` file and automatically substituted into `config.json` at startup. See [Fill in your `.env`](setup/3-create-your-env.md) for the full `.env` reference.
 
 **Do not** commit credentials or real IP addresses to source control.
 
 Here is a breakdown of the key sections:
 
-## A. Global Simulator Settings
+## Global settings
 
 These settings control the simulator's overall behavior.
 
@@ -54,9 +54,9 @@ These settings control the simulator's overall behavior.
 
 ---
 
-**`threat_generation_levels`** — Defines the *minimum time in seconds* that must pass between threat events, per module. `0` means a threat can fire on any cycle. See [Threat Generation Levels](how-to-run.md#threat-generation-levels) for full details on each level.
+**`threat_generation_levels`** — Defines the *minimum time in seconds* that must pass between threat events, per module. `0` means a threat can fire on any cycle. See [Threat levels](using/2-run-modules.md) for full details on each level.
 
-## B. Transport Configuration
+## Transports
 
 This section defines *how* logs are sent. Each module has a native transport — Syslog TCP, HTTP Collector, AWS S3, Google Cloud Pub/Sub, WEC, or the XSIAM Cribl receiver — and falls back to the Cribl receiver when that transport is not configured or fails. See [Transports](transports.md).
 
@@ -82,34 +82,9 @@ This section defines *how* logs are sent. Each module has a native transport —
     "api_key_env_var": "PROOFPOINT_KEY",
     "content_type": "application/json"
   },
-  "google_login_collector": {
-    "url_env_var": "GOOGLE_LOGIN_COLLECTOR_URL",
-    "auth_type_env_var": "GOOGLE_AUTH_TYPE",
-    "api_key_env_var": "GOOGLE_LOGIN_KEY",
-    "content_type": "application/json"
-  },
-  "google_drive_collector": {
-    "url_env_var": "GOOGLE_DRIVE_COLLECTOR_URL",
-    "auth_type_env_var": "GOOGLE_AUTH_TYPE",
-    "api_key_env_var": "GOOGLE_DRIVE_KEY",
-    "content_type": "application/json"
-  },
-  "google_admin_collector": {
-    "url_env_var": "GOOGLE_ADMIN_COLLECTOR_URL",
-    "auth_type_env_var": "GOOGLE_AUTH_TYPE",
-    "api_key_env_var": "GOOGLE_ADMIN_KEY",
-    "content_type": "application/json"
-  },
-  "google_user_accounts_collector": {
-    "url_env_var": "GOOGLE_USER_ACCOUNTS_COLLECTOR_URL",
-    "auth_type_env_var": "GOOGLE_AUTH_TYPE",
-    "api_key_env_var": "GOOGLE_USER_ACCOUNTS_KEY",
-    "content_type": "application/json"
-  },
-  "google_token_collector": {
-    "url_env_var": "GOOGLE_TOKEN_COLLECTOR_URL",
-    "auth_type_env_var": "GOOGLE_AUTH_TYPE",
-    "api_key_env_var": "GOOGLE_TOKEN_KEY",
+  "windows_events_collector": {
+    "url_env_var": "WINDOWS_EVENTS_COLLECTOR_URL",
+    "api_key_env_var": "WINDOWS_EVENTS_KEY",
     "content_type": "application/json"
   }
 },
@@ -121,11 +96,11 @@ This section defines *how* logs are sent. Each module has a native transport —
   "transport": "pubsub",
   "gcp_project_id": "PLACEHOLDER_GCP_PROJECT_ID",
   "pubsub_topic": "xsiam-audit-logs",
-  "organization_id": "PLACEHOLDER_ORG_ID"
+  "organization_id": "123456789012"
 }
 ```
 
-**`http_collectors`** — required for HTTP-based modules (Okta, Proofpoint, Windows Events). Each entry has four fields:
+**`http_collectors`** — used by the HTTP modules: Okta, Proofpoint, and Windows only if you set its `transport` to `http` instead of WEC. Each entry has these fields:
 - `url_env_var` — names the `.env` variable holding the XSIAM HTTP Collector endpoint URL for this collector
 - `auth_type_env_var` — names the `.env` variable holding the authentication type (e.g., `"api_key"`)
 - `api_key_env_var` — names the `.env` variable holding the API key for this collector
@@ -133,7 +108,7 @@ This section defines *how* logs are sent. Each module has a native transport —
 
 The dict key (e.g., `"okta_collector"`) is referenced by the module's `collector_id` setting.
 
-**`aws_config`** — required for the AWS module. Contains `transport: "s3"` and a `users_and_roles` array defining the simulated IAM identities used to generate CloudTrail events. All AWS credentials (access key, secret key, bucket name, region, account ID) live in `.env` — see [Getting Started](getting-started.md) for the full `.env` reference.
+**`aws_config`** — required for the AWS module. Contains `transport: "s3"` and a `users_and_roles` array defining the simulated IAM identities used to generate CloudTrail events. All AWS credentials (access key, secret key, bucket name, region, account ID) live in `.env` — see [AWS](setup/4-connect-your-tenant.md#aws) in the setup guide, and `.env.example` for every setting.
 
 **`gcp_config`** — required for the GCP module. Contains `transport: "pubsub"`, the `gcp_project_id` and `pubsub_topic` (fallbacks if `GCP_PROJECT_ID` / `GCP_PUBSUB_TOPIC` env vars are not set), plus extensive simulated environment data (regions, service accounts, clusters, buckets, secrets, etc.). The `config.json` file ships with three placeholder strings that are automatically substituted at startup from your `.env` — **you do not need to edit `config.json` manually**:
 
@@ -145,144 +120,65 @@ The dict key (e.g., `"okta_collector"`) is referenced by the module's `collector
 
 Every `.env` key is matched in any letter case: at startup each key is also made available under its upper-case name, so `aws_account_id=` or `Cribl_Token=` works under Docker and Linux as well as on Windows (an upper-case key that is set always wins). If a variable is not set, its placeholder is replaced by a fixed stand-in (`418263950174` for the AWS account, `examplecorp-sim-prod` for the GCP project ID, `583920174625` for the GCP project number), so events sent through the Cribl fallback still carry well-formed ids. A stand-in never counts as a configured S3 or Pub/Sub destination.
 
-GCP credentials are set via `.env` — see [Getting Started](getting-started.md).
+GCP credentials are set in `.env`. See [Google Cloud](setup/4-connect-your-tenant.md#google-cloud) in the setup guide.
 
 ---
 
-### AWS S3 Setup — CloudFormation (Recommended)
+### AWS S3 without CloudFormation
 
-The `CloudFormation/S3LogSim.yaml` template creates all required AWS infrastructure in a single stack. It provisions: an S3 bucket, an SQS notification queue (XSIAM polls this for new log files), an IAM user for LogSim (write-only S3 access), and an IAM role for XSIAM (read S3 + SQS). Permissions follow the principle of least privilege.
+The usual route is the template in [AWS](setup/4-connect-your-tenant.md#aws). To build the
+same resources by hand, create everything in one region:
 
-> **Reference:** [AWS CloudFormation User Guide](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/GettingStarted.html) · [How XSIAM S3 ingestion works](https://docs.paloaltonetworks.com/cortex/cortex-xsiam)
+1. **Bucket.** A private S3 bucket (Block all public access on). Add lifecycle rules that
+   expire `AWSLogs/` after 30 days and `logsim-healthcheck/` after 1 day; LogSim never
+   deletes what it writes.
+2. **Queues.** A standard SQS queue, and a second queue as its dead-letter queue (maximum
+   receives 5). The main queue's access policy lets `s3.amazonaws.com` call
+   `SQS:SendMessage`.
+3. **Notification.** On the bucket, an event notification for `s3:ObjectCreated:*` with the
+   prefix filter `AWSLogs/`, sent to the main queue. Without the prefix filter XSIAM is told
+   about the health-check file too, fails to read it as CloudTrail, and ingestion stalls.
+4. **LogSim user.** An IAM user with an access key and this policy:
+   `s3:PutObject` and `s3:DeleteObject` on `arn:aws:s3:::<bucket>/*`, and `s3:ListBucket` on
+   `arn:aws:s3:::<bucket>` (the health check uses it).
+5. **XSIAM role.** An IAM role whose trust policy lets account `006742885340` (Palo Alto
+   Networks) call `sts:AssumeRole` with the condition `sts:ExternalId` = your UUID. Its
+   policy allows `s3:GetObject` on `arn:aws:s3:::<bucket>/*`, `s3:ListBucket` on the bucket,
+   and `sqs:ReceiveMessage`, `sqs:DeleteMessage`, `sqs:GetQueueAttributes` and
+   `sqs:ChangeMessageVisibility` on the main queue.
 
-**Step-by-step:**
+Then continue from [Fill in `.env`](setup/4-connect-your-tenant.md#2-fill-in-env), using the
+user's access key, the bucket, the role ARN and the queue URL.
 
-1. Open the AWS Console → **CloudFormation** → **Create Stack** → **With new resources**.
-
-2. Under **Template source**, choose **Upload a template file** and upload `CloudFormation/S3LogSim.yaml`.
-
-3. Enter the stack parameters:
-
-   | Parameter | Description | Example |
-   |---|---|---|
-   | `BucketName` | Globally unique S3 bucket name for log storage | `myorg-logsim-cloudtrail-prod` |
-   | `ExternalId` | Secret string for XSIAM role assumption — generate a UUID | `550e8400-e29b-41d4-a716-446655440000` |
-
-4. Click through **Configure stack options** (defaults are fine) and **Create stack**. Wait for `CREATE_COMPLETE` (~2 minutes).
-
-5. Open the stack's **Outputs** tab. Copy these values:
-
-   | Output key | Where it goes |
-   |---|---|
-   | `LogSimulatorAccessKeyId` | `.env` → `aws_access_key_id` |
-   | `LogSimulatorSecretAccessKey` | `.env` → `aws_secret_access_key` |
-   | `S3BucketName` | `.env` → `S3_BUCKET_NAME` |
-   | `SQSQueueURL` | XSIAM data source configuration (SQS URL field) |
-   | `XSIAMRoleARN` | XSIAM data source configuration (Role ARN field) |
-   | `XSIAMRoleExternalId` | XSIAM data source configuration (External ID field) — same as the `ExternalId` parameter you entered |
-
-6. In XSIAM, create an **AWS S3** data source and fill in:
-   - **S3 Bucket Name** — from `S3BucketName` output
-   - **SQS Queue URL** — from `SQSQueueURL` output
-   - **Role ARN** — from `XSIAMRoleARN` output
-   - **External ID** — from `XSIAMRoleExternalId` output (the UUID you chose)
-   - **AWS Region** — the region you deployed the stack in
-   - **Select Audit logs and then check for use in Analytics**
-
-**Resources created by the CloudFormation stack:**
-
-| Resource | Type | Purpose |
-|---|---|---|
-| `<BucketName>` | S3 Bucket | LogSim writes gzipped CloudTrail JSON here |
-| `<BucketName>-sqs-queue` | SQS Queue | S3 notifies this queue on each new object; XSIAM polls it |
-| `xsiam-log-simulator-user-<BucketName>` | IAM User | LogSim identity — `s3:PutObject` on bucket only |
-| `XSIAM-S3-Collector-Role-<BucketName>` | IAM Role | XSIAM assumes this role — read S3 + read/delete SQS messages |
-
-**Manual teardown:** Delete the CloudFormation stack to remove all resources. The bucket has `DeletionPolicy: Delete` — empty it first if it contains objects.
+To have LogSim use a named AWS CLI profile instead of a key in `.env`, set `AWS_PROFILE` and
+leave `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` empty.
 
 ---
 
-### AWS S3 Setup — Manual (without CloudFormation)
+### Google Cloud Pub/Sub without Terraform
 
-1. Create a private S3 bucket (Block all public access enabled).
-2. Create an SQS queue. Add an S3 event notification on the bucket to send `s3:ObjectCreated:*` events to the queue.
-3. Create an IAM user for LogSim with an inline policy granting `s3:PutObject` on `arn:aws:s3:::<bucket>/*`.
-4. Create an IAM role with a trust policy allowing `006742885340` (Palo Alto Networks XSIAM account) to `sts:AssumeRole` with your chosen External ID. Attach a policy granting `s3:GetObject` on the bucket and `sqs:ReceiveMessage`/`sqs:DeleteMessage`/`sqs:GetQueueAttributes` on the queue.
-5. Populate `.env` with the IAM user access key/secret, bucket name, and region (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `S3_BUCKET_NAME`, `AWS_REGION`). No edits to `config.json` are needed — `AWS_ACCOUNT_ID` in `.env` automatically substitutes `PLACEHOLDER_AWS_ACCOUNT_ID` throughout the configuration at startup.
+The usual route is the Terraform in [Google Cloud](setup/4-connect-your-tenant.md#google-cloud).
+To build the same resources by hand in one project:
 
----
+1. Turn on the **Pub/Sub** and **IAM** APIs.
+2. Create a topic, for example `xsiam-audit-logs`.
+3. Create a **pull** subscription on it, for example `xsiam-logsim-pull`, with a 60-second
+   acknowledgement deadline and 7-day retention.
+4. Create a service account for LogSim. On the topic, grant it **Pub/Sub Publisher**.
+   Create a JSON key.
+5. Create a service account for XSIAM. On the subscription, grant it **Pub/Sub
+   Subscriber**; on the topic, grant it **Pub/Sub Viewer**. Create a JSON key.
+6. In `.env`, set `GCP_PROJECT_ID`, `GCP_PROJECT_NUMBER` and `GCP_PUBSUB_TOPIC`. For the
+   LogSim key, either:
+   - set `GCP_SERVICE_ACCOUNT_KEY_JSON` to the key on one line. Leave the backslash-n
+     sequences inside `private_key` as they are; don't turn them into real line breaks. Or
+   - set `GOOGLE_APPLICATION_CREDENTIALS` to the key file's path. On Docker, put the file in
+     the `secrets` folder and use `/app/secrets/<file>.json` (see
+     [Files the .env points to](setup/2a-run-in-docker.md#files-the-env-points-to)).
 
-### GCP Pub/Sub Setup — Terraform (Recommended)
-
-The `terraform/gcp_pubsub/` directory contains a complete Terraform configuration. It creates the Pub/Sub topic and subscription, two service accounts (one for LogSim to publish, one for XSIAM to subscribe), and all IAM bindings. The `apply_and_configure.sh` script runs Terraform and **automatically writes the correct values to your `.env` file**.
-
-> **Prerequisites:** [Install Terraform](https://developer.hashicorp.com/terraform/install) · [Authenticate gcloud](https://cloud.google.com/sdk/docs/authorizing) (`gcloud auth application-default login`)
->
-> **Reference:** [Google Cloud Pub/Sub overview](https://cloud.google.com/pubsub/docs/overview) · [Creating service account keys](https://cloud.google.com/iam/docs/keys-create-delete)
-
-**Step-by-step:**
-
-1. Navigate to the Terraform directory:
-   ```bash
-   cd terraform/gcp_pubsub
-   ```
-
-2. Copy the example variables file and set your GCP project ID:
-   ```bash
-   cp terraform.tfvars.example terraform.tfvars
-   # Edit terraform.tfvars — set: project_id = "your-gcp-project-id"
-   ```
-   The only required variable is `project_id`. All other variables (topic name, subscription name, service account names) have sensible defaults.
-
-3. Run the automated setup script:
-   ```bash
-   chmod +x apply_and_configure.sh
-   ./apply_and_configure.sh
-   ```
-   This script runs `terraform init` + `terraform apply`, extracts all outputs, saves service account key files (chmod 600), and **automatically rewrites your `.env`** with `GCP_PROJECT_ID`, `GCP_PUBSUB_TOPIC`, and `GCP_SERVICE_ACCOUNT_KEY_JSON`.
-
-4. At the end of the script, the XSIAM configuration values are printed to the terminal:
-   - **Project ID** — your GCP project ID
-   - **Subscription Name** — the pull subscription (default: `xsiam-logsim-pull`)
-   - **Service Account Key JSON** — full JSON for the XSIAM subscriber SA (also saved to `terraform/gcp_pubsub/xsiam-subscriber-key.json`)
-
-5. In XSIAM, create a **GCP Pub/Sub** data source and enter:
-   - **Project ID** — your GCP project ID
-   - **Subscription Name** — from the script output
-   - **Service Account Key** — paste the full JSON printed at the end of the script
-
-**Resources created by Terraform:**
-
-| Resource | Name (default) | Purpose |
-|---|---|---|
-| Pub/Sub topic | `xsiam-audit-logs` | LogSim publishes one JSON LogEntry per message here |
-| Pub/Sub subscription | `xsiam-logsim-pull` | XSIAM uses a pull subscription to ingest messages |
-| Service account | `logsim-publisher` | LogSim — `roles/pubsub.publisher` on the topic |
-| Service account | `xsiam-subscriber` | XSIAM — `roles/pubsub.subscriber` on the subscription + `roles/pubsub.viewer` on the topic |
-
-**Useful Terraform commands (run manually if needed):**
-```bash
-# Print the ready-to-paste .env block for LogSim:
-terraform -chdir=terraform/gcp_pubsub output -raw logsim_env_file
-
-# Print the XSIAM subscriber key JSON (paste into XSIAM data source):
-terraform -chdir=terraform/gcp_pubsub output -raw xsiam_sa_key_json
-```
-
-> **Important:** The `GCP_SERVICE_ACCOUNT_KEY_JSON` value in `.env` must be compact single-line JSON. Terraform uses `jsonencode(jsondecode(...))` to guarantee this. Do not reformat the key JSON or it will break dotenv parsing.
-
----
-
-### GCP Pub/Sub Setup — Manual (without Terraform)
-
-1. In the [GCP Console](https://console.cloud.google.com/) or with `gcloud`, create a Pub/Sub topic (e.g., `xsiam-audit-logs`).
-2. Create a pull subscription on that topic (e.g., `xsiam-logsim-pull`).
-3. Create a service account for LogSim. Grant it `roles/pubsub.publisher` on the topic. Download its JSON key.
-4. Create a second service account for XSIAM. Grant it `roles/pubsub.subscriber` on the subscription and `roles/pubsub.viewer` on the topic. Download its JSON key.
-5. In `.env`, set `GCP_PROJECT_ID`, `GCP_PROJECT_NUMBER`, and `GCP_PUBSUB_TOPIC`.
-6. Set `GCP_SERVICE_ACCOUNT_KEY_JSON` to the LogSim service account key **collapsed to a single line** (no literal newlines; `\n` escape sequences in `private_key` must remain as two-character sequences).
-7. The simulator substitutes all `PLACEHOLDER_GCP_*` values from your `.env` at startup — no manual edits to `config.json` are needed.
-8. In XSIAM, create a **GCP Pub/Sub** data source: enter your project ID, the subscription name, and paste the XSIAM service account key JSON.
+   If both are set, `GCP_SERVICE_ACCOUNT_KEY_JSON` wins.
+7. Continue from [Add the data source in XSIAM](setup/4-connect-your-tenant.md#3-add-the-data-source-in-xsiam-1),
+   using the XSIAM key file and your subscription name.
 
 ### Delivery: buffers, not limits
 
@@ -303,11 +199,6 @@ is **counted** in the health check rather than lost silently.
 | `SEND_WORKERS` | env | `8` | Shared sender threads. |
 | `HTTP_POOL_SIZE` | env | `32` | Reused HTTP connections. Not a cap: extra requests open new connections. |
 
-Until 2026-10-06 Windows had a hidden ceiling of 50 events per second (one 50-event drain
-per call). The workers were configured for ~476/s, so ~90% of what they generated was
-discarded, threats included. The ceiling is gone and Windows now runs at its production
-pacing.
-
 **Measured capacity** (real chain, broker stubbed at the measured 28 ms per POST):
 
 | Pacing | Delivered | CPU (one core) |
@@ -318,10 +209,9 @@ pacing.
 
 The remaining ceiling, ~2,500 events/s, is physical: the simulator is one Python process
 and its threads share one core. Going beyond it (the WEC broker scales to ~25,000
-production workstations) would need generation split across processes. Re-measure with
-`python _local_validation/windows_throughput_check.py --mult <x>`.
+production workstations) would need generation split across processes.
 
-## C. Module-Specific Configuration
+## Module settings
 
 These sections allow modules to override global settings or provide their own metadata.
 
@@ -343,15 +233,15 @@ These sections allow modules to override global settings or provide their own me
 * **Example 1 (cisco_asa_config):** This module overrides the global syslog_port and sends to port 1514 instead.
 * **Example 2 (okta_config):** This module specifies its transport is http and tells the simulator to use the collector details found in `http_collectors["okta_collector"]`.
 
-## D. Simulated Environment & Threat Intel
+## The simulated company and threat intel
 
 These sections build the "world" your simulated logs live in. They provide realistic and consistent data for users, devices, and external sites.
 
-The people, devices, offices and servers (`user_profiles`, `sites`, `domain_controller_hosts`, `file_server_sites`, `server_roles`, `internal_servers`, `okta_config.app_entitlements`) were generated for a 5,000-person company by a local estate generator (not in the repo). New hires carry a `start_date` and stay inactive until that day (about 50 start each day until 2027-02-18); set `user_behavior.onboarding.enabled` to `false` to make every user active at once.
+The people, devices, offices and servers (`user_profiles`, `sites`, `domain_controller_hosts`, `file_server_sites`, `server_roles`, `internal_servers`, `okta_config.app_entitlements`) were generated for a 5,000-person company by a local estate generator (not in the repo). New hires carry a `start_date`. With `user_behavior.onboarding.enabled` set to `false` (the default) all 5,000 users are eligible at once and the monthly rotation below picks each month's busy set from the whole roster. Set it to `true` to hold each new hire inactive until their start date instead (about 50 start each day until 2027-02-18).
 
 ### Monthly user rotation (`user_behavior.monthly_rotation`)
 
-On by default. While `enabled` is `true`, the set of busy users changes every UTC calendar month, so the logs keep showing a fresh mix of people. Every user still comes from `user_profiles`. No users are invented.
+On by default. While `enabled` is `true`, the set of busy users changes every UTC calendar month, so the logs keep showing a fresh mix of people. It draws from all 5,000 users in `user_profiles`: about 3,500 are busy in a given month and roughly 750 of them were not busy the month before. No users are invented.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -359,7 +249,7 @@ On by default. While `enabled` is `true`, the set of busy users changes every UT
 | `core_pct` | `40` | Share of users (a stable hash of the username) who are active every month: the regulars. |
 | `monthly_pct` | `50` | Share of the remaining users who are active in a given month. Each month is drawn afresh from `seed` and the year-month, so every restart within a month gets the same set. |
 | `quiet_share` | `0.1` | Share of benign picks that still come from the whole roster. Users who rotate out keep a light trickle of activity, so they never look like dormant accounts when they rotate back in. |
-| `new_hire_grace_days` | `60` | A new hire (`start_date`) stays active for this many days after starting, whatever the rotation says. |
+| `new_hire_grace_days` | `60` | Only while `onboarding.enabled` is `true`: a new hire stays active for this many days after their `start_date`, whatever the rotation says. With onboarding off, new hires rotate like everyone else. |
 | `seed` | `"logsim-rotation-v1"` | Change it to get a different sequence of monthly sets. |
 | `month` | `null` | Pins the period (`"YYYY-MM"`). Use it for testing only. |
 | `novelty.enabled` | `true` | Gives newly active users month-specific "new things" (below). |
@@ -377,7 +267,7 @@ The activity correlation bus follows automatically, because its sessions are pub
 
 **What stays put:**
 
-- Role pools (`pick_by_role`, admins and app owners) and the lifecycle cohorts. Dormant and departed accounts stay reserved, and pending new hires stay inactive.
+- Role pools (`pick_by_role`, admins and app owners) and the lifecycle cohorts. Dormant and departed accounts stay reserved, and with onboarding on, pending new hires stay inactive.
 - Threat-scenario actor choices.
 - The CIE identity map.
 - Every user's baseline: devices, home and office egress, and habitual apps.
@@ -443,44 +333,39 @@ AssumeRole) vary.
 Full rationale, measurements and the list of what may never be renamed:
 [value-cardinality.md](value-cardinality.md).
 
+### Users and devices
+
+Every module draws people from `user_profiles`, keyed by username. Each profile carries the
+person's name, department, office, Windows SID and devices, so one user is the same person in
+every feed:
+
 ```json
-"internal_networks": ["192.168.1.0/24", "10.0.10.0/24"],
-"internal_servers": ["10.0.10.50", "192.168.1.100"],
-
-"firepower_config": {
-  "hostname": "DC1-FTD-01",
-  "user_ip_map": {
-    "j.doe": "192.168.1.50",
-    "a.smith": "192.168.1.51",
-    "b.jones": "192.168.1.52"
+"user_profiles": {
+  "a.tucker": {
+    "display_name": "Adam Tucker",
+    "department": "Sales",
+    "office": "Dublin",
+    "email": "a.tucker@examplecorp.com",
+    "sid_rid": 3627,
+    "devices": [
+      {"type": "laptop", "hostname": "SALES-LT-001", "os_type": "Windows",
+       "subnet": "192.168.10.0/24", "is_primary": true}
+    ]
   }
-},
-"zscaler_config": {
-  "users": {"j.doe": "Sales", "a.smith": "Engineering", "b.jones": "Marketing"},
-  "device_map": {
-    "j.doe": {"hostname": "SALES-LT-01", "owner": "John Doe"},
-    "a.smith": {"hostname": "ENG-WS-05", "owner": "Alice Smith"},
-    "b.jones": {"hostname": "MKTG-MBP-12", "owner": "Bob Jones"}
-  }
-},
-
-"benign_egress_destinations": [
-  {"name": "Google DNS", "ip_range": "8.8.8.0/24", "country": "US", "asn": 15169}
-],
-"benign_ingress_sources": [
-  {"name": "Comcast USA", "ip_range": "68.0.0.0/11", "country": "US", "asn": 7922, "isp": "Comcast"}
-],
-"exfiltration_destinations": [
-  {"name": "Mega NZ", "ip_range": "154.53.224.0/24", "domain": "mega.nz"}
-],
-"tor_exit_nodes": [
-  {"ip": "185.220.101.28", "country": "NL"}
-],
-"scenario_threats": {
-  "JS/Adware.Gen": {"domain": "popunder-adnetwork.biz", "ip": "199.59.243.220", "category": "Adware"}
 }
 ```
 
-* **User & Device Mapping:** Sections like `firepower_config` (for `user_ip_map`) and `zscaler_config` (for `device_map` and `users`) are crucial. Modules cross-reference these to ensure that an event from 192.168.1.50 is *always* associated with user j.doe and hostname SALES-LT-01.
-* **Traffic Destinations:** `benign_egress_destinations` and `exfiltration_destinations` are used by firewall and web proxy modules to generate realistic outbound traffic.
-* **Threat Intelligence:** `tor_exit_nodes` (a fallback if the live fetch fails) and `scenario_threats` provide IPs and domains for threat events.
+A device's address is derived from its subnet and stays fixed, so the firewalls, proxy, DNS
+and Windows logs all tie the same address to the same user and host.
+
+### Networks and outside addresses
+
+| Key | What it holds |
+|---|---|
+| `internal_networks` | Internal ranges that unnamed internal hosts are drawn from. Don't add user subnets: user devices already have their own |
+| `internal_servers` | Internal server addresses used as destinations |
+| `benign_egress_destinations` | Everyday outbound destinations for firewall and proxy traffic |
+| `benign_ingress_sources` | Home-country address ranges for remote sign-ins |
+| `exfiltration_destinations` | Real file-sharing services used by exfiltration threats (see above) |
+| `tor_exit_nodes` | Fallback Tor exits, used only if the live list can't be fetched |
+| `scenario_threats` | Named malware families with the domain and IP their threats use |

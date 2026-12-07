@@ -1,116 +1,91 @@
 # Fortinet FortiGate
 
-**Dataset:** `fortinet_fortigate_raw`
-**Transport:** Syslog (TCP)
-**Format:** CEF (ArcSight Common Event Format)
+CEF syslog from a FortiGate 7.6.4: forward traffic, web filter, DNS filter, antivirus, IPS,
+application control, WAF, SSL inspection, SSL and IPsec VPN, and admin events.
 
-Simulates Fortinet FortiGate 7.6.4 CEF syslog events for the XSIAM `fortinet_fortigate_raw` dataset. The `FortiGate_1_3.xif` XIF rule maps CEF extension fields to XDM. The CEF header format is `CEF:0|Fortinet|Fortigate|v7.6.4|{signature}|{log_type}:{subtype} {action}|{severity}|`, where `{signature}` is the last five digits of the log ID (`00013` for forward traffic, `54802` for DNS query), per Fortinet's CEF mapping; the full ID is carried in `FTNTFGTlogid`. Syslog PRI is `<190>` (facility local7 = 23×8=184, plus informational = 6). All events include `devid`, `deviceExternalId`, `dvchost`, `FTNTFGTlogid`, `FTNTFGTlevel`, `FTNTFGTsubtype`, `FTNTFGTvd`, and `FTNTFGTeventtime`.
-
-### XDM Field Mappings (key fields from FortiGate_1_3.xif)
-
-| CEF Extension Field | XDM Field |
+| | |
 |---|---|
-| `src/spt/shost/suser` | `xdm.source.*` |
-| `dst/dpt/dhost/duser` | `xdm.target.*` |
-| `out` / `in` | `xdm.source.sent_bytes` / `xdm.target.sent_bytes` |
-| `FTNTFGTsentpkt` / `FTNTFGTrcvdpkt` | `xdm.source/target.sent_packets` |
-| `FTNTFGTduration` | `xdm.event.duration` (×1000 ms) |
-| `FTNTFGTpolicyname` / `profile` / `applist` | `xdm.network.rule` |
-| `FTNTFGTattack` / `virus` / `vulnname` | `xdm.alert.original_threat_name` |
-| `FTNTFGTattackid` / `virusid` / `vulnid` / `cveid` | `xdm.alert.original_threat_id` |
-| `FTNTFGTviruscat` | `xdm.alert.category` |
-| `FTNTFGTCRlevel` / `FTNTFGTseverity` | `xdm.alert.severity` |
-| `FTNTFGTlogdesc` | `xdm.alert.subcategory` |
-| `FTNTFGTqname` / `qtype` / `qclass` | `xdm.network.dns.*` |
-| `FTNTFGThttpmethod` / `FTNTFGThttpcode` | `xdm.network.http.*` |
-| `request` + `dhost` + `dpt` | `xdm.network.http.url` / `xdm.target.url` |
-| `FTNTFGTcipher` / `FTNTFGTtlsver` | `xdm.network.tls.cipher` / `version` |
-| `FTNTFGTfilehash` (32 chars=MD5, 64=SHA256) | `xdm.target.file.md5` / `sha256` |
-| `FTNTFGTfiletype` / `fname` / `fsize` | `xdm.target.file.*` |
-| `FTNTFGTtunnelip` / `FTNTFGTassignip` | `xdm.intermediate.*` |
-| `act` / `FTNTFGTsslaction` / `FTNTFGTutmaction` | `xdm.observer.action` |
-| `outcome` / `FTNTFGTresult` | `xdm.event.outcome` |
-| `FTNTFGTapp` + `FTNTFGTappid` | `xdm.target.application.name` |
-| `FTNTFGTsrccountry/city/region` | `xdm.source.location.*` |
-| `FTNTFGTdstcountry/city/region` | `xdm.target.location.*` |
-| `dvchost` / `deviceExternalId` | `xdm.observer.name` / `unique_identifier` |
-| `externalId` | `xdm.network.session_id` |
+| Dataset | `fortinet_fortigate_raw` |
+| Sent by | Syslog (TCP), CEF, port 514 by default |
+| Settings | `fortinet_config` in `config.json` |
 
----
+## What it sends
 
-## Benign Events
+Normal traffic, by default weight:
 
-Benign events are dispatched from `_generate_benign_log` which reads `event_mix.benign` from `fortinet_config` or falls back to hardcoded weights. All traffic events use `_base_traffic_fields` which populates source/dest MAC, source OS, app identification, policy fields, and geo data.
+| Event | Weight | Log type | What it is |
+|---|---|---|---|
+| Web browsing | 45 | `traffic:forward` | HTTPS with TLS, HTTP method and destination location |
+| Inbound block | 18 | `traffic:forward` | Internet probes denied by the implicit-deny policy |
+| Web filter allow | 11 | `utm:webfilter` | Requests checked and allowed by FortiGuard |
+| DNS | 7 | `utm:dns` | A, AAAA, MX and TXT queries through the DNS filter |
+| Admin login | 4 | `event:system` | Mostly successful HTTPS admin logins |
+| SSL VPN | 4 | `event:vpn` | Mostly tunnel-up, some login failures |
+| NTP | 4 | `traffic:forward` | Time sync |
+| Antivirus clean | 3 | `utm:antivirus` | Clean file verdicts |
+| SSL inspection | 2 | `utm:ssl` | Certificate inspection for HTTPS sessions |
+| IPsec VPN | 2 | `event:vpn` | IKE phase 1 and phase 2 negotiation |
 
-| Event Type | Log ID | Log Type:Subtype | Description | Key Fields | Default Weight |
-|---|---|---|---|---|---|
-| `traffic_forward` | `0000000013` | `traffic:forward` | Normal outbound web browsing to a benign egress destination. TCP/443 HTTPS, action=accept. Includes TLS cipher/version, HTTP method (GET), referral URL, user agent, and destination geo. | `act=accept`, `dpt=443`, `app=HTTPS`, `FTNTFGThttpmethod=GET`, `FTNTFGThttpcode=200/301/304`, `FTNTFGTcipher=TLS_*`, `FTNTFGTtlsver=TLSv1.3/1.2`, `FTNTFGTscertcname=*.domain`, `outcome=success`, log_level=notice | 45 |
-| `inbound_block` | `0000000014` | `traffic:forward` | External probe denied at perimeter by implicit-deny policy. `FTNTFGTpolicyid=0`, `policyname=implicit-deny`. Includes source geo. | `act=deny`, `src=ext_ip`, `dst=internal_server`, `dpt=22/23/80/443/445/1433/3306/3389/8080/8443`, `proto=6`, `FTNTFGTpolicyid=0`, `FTNTFGTpolicyname=implicit-deny`, `outcome=failed`, `reason=no-policy-match`, includes `FTNTFGTsrccountry/city/region` | 18 |
-| `webfilter_allow` | `0201009218` | `utm:webfilter` | Outbound web request inspected and allowed by FortiGuard web filter. `FTNTFGTeventtype=ftgd_allow`. Benign FortiGuard category ID in `cat`. | `act=accept`, `dpt=443`, `app=HTTPS`, `FTNTFGTeventtype=ftgd_allow`, `cat=benign_cat_id`, `FTNTFGTcatdesc=General Interest`, `requestContext=General Interest`, `FTNTFGThttpmethod=GET`, `FTNTFGThttpcode=200`, `outcome=success`, log_level=notice | 11 |
-| `dns_query` | `1501054802` | `utm:dns` | Outbound DNS query passing through the DNS filter profile. `FTNTFGTeventtype=dns-query`. Query types: A (70%), AAAA (15%), MX (10%), TXT (5%). | `act=passthrough`, `dpt=53`, `proto=17`, `app=DNS`, `FTNTFGTeventtype=dns-query`, `FTNTFGTqname=domain`, `FTNTFGTqtype=A/AAAA/MX/TXT`, `FTNTFGTqclass=IN`, `FTNTFGTipaddr=resolved_ip`, `outcome=success`, log_level=information | 7 |
-| `admin_event` | `0100032001` (success) / `0100032002` (failure) | `event:system` | Admin login success (85%) or failure (15%) via HTTPS. Failure uses `reason=name_invalid`. | Success: `act=login`, `outcome=success`, `FTNTFGTlogdesc=Admin login successful`, `duser=admin`, `FTNTFGTmethod=https`, `sproc=https(src_ip)`, log_level=notice; Failure: `outcome=failed`, `reason=name_invalid`, log_level=alert | 4 |
-| `vpn_event` | `0101039426` (up) / `0101039428` (down) | `event:vpn` | SSL VPN tunnel up (90%) or login failed/down (10%). Includes tunnel IP, assigned IP, VPN group, and source geo. | Up: `act=tunnel-up`, `outcome=success`, `FTNTFGTtunneltype=ssl-vpn`, `FTNTFGTxauthuser=user`, `FTNTFGTxauthgroup=VPN_Users`, `FTNTFGTtunnelip=10.212.134.x`, `FTNTFGTassignip=...`, log_level=notice; Down: `act=tunnel-down`, `outcome=failed`, `reason=sslvpn_login_permission_denied`, log_level=warning | 4 |
-| `ssl_inspection` | `0002000001` | `utm:ssl` | SSL deep-packet inspection certificate event for an HTTPS session. | `act=accept`, `FTNTFGTsslaction=inspect`, `FTNTFGTcipher`, `FTNTFGTtlsver`, `FTNTFGTscertcname=*.domain`, `FTNTFGTscertissuer`, `FTNTFGTccertissuer`, log_level=information | 2 |
-| `ntp_sync` | `0000000013` | `traffic:forward` | NTP time synchronisation — UDP/123 to a public NTP pool server. Very short duration (0–1 s), tiny bytes (48–76 each direction). Logged as a standard traffic forward event with `app=NTP`. | `act=accept`, `dpt=123`, `proto=17`, `app=NTP`, `FTNTFGTapp=NTP`, `FTNTFGTappid=16195`, `FTNTFGTappcat=Network.Service`, `FTNTFGTapprisk=low`, `out=48–76`, `in=48–76`, log_level=notice | 4 |
-| `antivirus_allow` | `0211008192` | `utm:antivirus` | FortiAV scan verdict: clean file allowed. Models the normal baseline of AV inspection events (the vast majority are clean). Covers file downloads, email attachments, and web content. | `FTNTFGTeventtype=viruscleaned`, `FTNTFGTvirusname=Clean`, `FTNTFGTvirusstatus=Pass`, `FTNTFGTdtype=File`, `FTNTFGTfiletype=EXE/DLL/ZIP/DOCX/XLSX/PDF/MSI/CAB`, `FTNTFGTfilesize=10KB–50MB`, `FTNTFGTfilename=download.ext`, `FTNTFGTurl=https://domain/download.ext`, log_level=information | 3 |
-| `ipsec_vpn` | `0101037127` (Phase-1) / `0101037141` (Phase-2) | `event:vpn` | IPSec VPN IKE negotiation — Phase-1 (40%) or Phase-2 (60%), success (90%) or failure (10%). Distinct from SSL VPN; represents site-to-site tunnels or IPSec remote-access clients using IKE (UDP/500) or NAT-T (UDP/4500). | `FTNTFGTeventtype=ike-negotiate or ipsec-negotiate`, `FTNTFGTtunneltype=ipsec`, `FTNTFGTvpntunnel=Site-to-HQ/Branch-VPN/Azure-IPSec/Remote-Access`, `FTNTFGTremotegw=peer_ip`, `dpt=500 or 4500`, `proto=17`, `act=negotiate`, includes source geo | 2 |
+The weights can be changed in `fortinet_config.event_mix.benign`.
 
----
+## Threats
 
-## Threat Events
+The 32 threats you can fire on demand, and the detection each one triggers, are in
+[Detections](../detections.md#network-and-firewall).
 
-Threat events are dispatched from `_generate_threat_log` which reads `event_mix.threat` from `fortinet_config` or falls back to `_DEFAULT_THREAT_EVENTS`. A non-empty config list **fully shadows** the catalog, so an event added to the catalog alone is dashboard-selectable but never fires ambiently — add it to both. The Weight column below is the config weight, and each row's XSIAM alert name comes from the catalog's `xsiam_alert` field. Multi-event generators return a list of CEF strings. All IPS/UTM events use the `FTNTFGTutmaction` field in addition to `act` for the XIF `xdm.observer.action` mapping.
+These run only in long-running sessions and are not offered on demand: `ips`, `antivirus`,
+`webfilter_block`, `waf_attack`, `auth_brute_force`, `app_control_block`, `large_download`,
+`dns_tunneling`, `ldap_recon`, `external_port_scan`, `dos_anomaly`, `dlp_block`. Why they
+have no analytic is in [Firewall and VPN](../detections.md#firewall-and-vpn).
 
-| Threat Key | Log ID | Log Type:Subtype | Category | Description | Key Fields | Weight |
-|---|---|---|---|---|---|---|
-| `ips` | `0419016384` | `utm:ips` | Intrusion Prevention | Inbound IPS signature trigger. External attacker targeting an internal server. Picks from 15 real FortiGuard IPS signatures or `ips_rules` config. Severity: critical→log_level=critical, high→alert, others→warning. Single event. | `act=reset`, `FTNTFGTutmaction=reset`, `FTNTFGTeventtype=signature`, `FTNTFGTattack=sig_name`, `FTNTFGTattackid`, `FTNTFGTvulncat=Exploit/SQL.Injection/etc.`, `FTNTFGTcveid=CVE-...`, `FTNTFGTseverity=critical/high/medium`, `FTNTFGTCRlevel`, `FTNTFGTref=fortiguard_url`, `FTNTFGTincidentserialno`, `FTNTFGThttpmethod=POST`, includes src geo | 18 |
-| `antivirus` | `0702038400` | `utm:antivirus` | Malware | File download blocked by antivirus. SHA256 hash in `FTNTFGTfilehash` (64 chars → `xdm.target.file.sha256`). Picks from `malicious_files` config. `FTNTFGTeventtype=virus`. | `act=blocked`, `FTNTFGTutmaction=blocked`, `FTNTFGTeventtype=virus`, `fname`, `fsize`, `FTNTFGTfilehash=sha256(64)`, `FTNTFGTfiletype`, `FTNTFGTvirus=threat_name`, `FTNTFGTvirusid`, `FTNTFGTviruscat=Virus`, `FTNTFGTCRlevel=critical`, `FTNTFGTseverity=critical`, `outcome=failed`, `app=HTTP`, `dpt=80`, includes dst geo, log_level=alert | 15 |
-| `webfilter_block` | `0201008192` | `utm:webfilter` | URL Filtering | URL blocked by FortiGuard category. `FTNTFGTeventtype=ftgd_blk`. Blocked FortiGuard category ID in `cat`. | `act=blocked`, `FTNTFGTutmaction=blocked`, `FTNTFGTeventtype=ftgd_blk`, `cat=blocked_cat_id`, `FTNTFGTcatdesc=category_name`, `requestContext=category_name`, `FTNTFGThttpcode=403`, `FTNTFGTCRlevel=high`, `FTNTFGTseverity=high`, `outcome=failed`, log_level=warning | 12 |
-| `large_upload` | `0000000013` | `traffic:forward` | Data Exfiltration | Anomalously large outbound data transfer (100–500 MB) to an exfil destination on TCP/443. `FTNTFGTapp=HTTPS.Upload`, `FTNTFGTappcat=Cloud.Storage`. Single event. | `act=accept`, `dpt=443`, `out=100MB–500MB`, `in=1000–10000`, `FTNTFGTduration=300–1800s`, `FTNTFGTapprisk=high`, log_level=warning | 8 |
-| `port_scan` | `0000000014` | `traffic:forward` | Reconnaissance | 30–80 deny events from one internal source to one internal server, each on a different port (1–1023 sample). `FTNTFGTpolicyid=0`, `policyname=implicit-deny`. Returns list. | `act=deny`, `dst=internal_server`, `dpt` varies, `out=0`, `in=0`, `FTNTFGTsentpkt=1`, `FTNTFGTrcvdpkt=0`, `outcome=failed`, `reason=no-policy-match`, log_level=warning | 8 |
-| `waf_attack` | `0930022816` | `utm:waf` | Web Attack | WAF HTTP constraint violation. Payloads include SQL injection, XSS, path traversal, SSTI, Log4Shell. 5 WAF event types. Source uses suspicious user agents. Single event. | `act=blocked`, `FTNTFGTutmaction=blocked`, `FTNTFGTeventtype=one_of_waf_events`, `FTNTFGTconstraint=url-param-num/illegal-http-method/etc.`, `FTNTFGTseverity=medium/high`, `request=url?q=payload`, `FTNTFGThttpmethod=GET/POST/PUT`, includes src geo, log_level=warning | 6 |
-| `auth_brute_force` | `0100032002` | `event:system` | Credential Attack | Admin console brute force: 20–50 `Admin login failed` events from one external IP against one admin account. `reason` varies: `name_invalid`, `passwd_invalid`, `two-factor-auth-failed`. Returns list. | `FTNTFGTlogdesc=Admin login failed`, `duser=admin_account`, `src=attacker_ip`, `act=login`, `outcome=failed`, `FTNTFGTmethod=https or ssh`, `sproc=https(attacker_ip)`, includes `FTNTFGTsrccountry`, log_level=alert | 7 |
-| `vpn_brute_force` | `0101039428` | `event:vpn` | Credential Attack | SSL VPN credential stuffing: 15–40 `tunnel-down` / `sslvpn_login_permission_denied` events from one IP, cycling through 10 candidate usernames. Returns list. | `act=tunnel-down`, `outcome=failed`, `reason=sslvpn_login_permission_denied`, `FTNTFGTxauthuser=user`, `src=attacker_ip`, `dpt=443`, includes `FTNTFGTsrccountry/city`, log_level=warning | 6 |
-| `vpn_impossible_travel` | `0101039426` | `event:vpn` | Identity Anomaly | Same user with two `tunnel-up` events from geographically distant IPs in rapid succession. Returns list of 2 events. | Both events: `act=tunnel-up`, `outcome=success`, `FTNTFGTxauthuser=same_user`, `FTNTFGTxauthgroup=VPN_Users`; event 1: `src=benign_ip`, event 2: `src=suspect_ip`, different `FTNTFGTsrccountry/city` | 3 |
-| `lateral_movement` | `0000000013` (accept) / `0000000014` (deny) | `traffic:forward` | Lateral Movement | East-west connections to 3–6 internal servers on a single lateral port (445/22/3389/5985/1433/8080). 70% accept, 30% deny. Returns list. | `act=accept or deny`, `dpt=lateral_port`, both interfaces = LAN interface, `FTNTFGTpolicyname=allow-outbound or implicit-deny`, `outcome=success or failed` | 5 |
-| `tor_connection` | `0000000013` | `traffic:forward` | Anonymization | Outbound connection to a Tor exit node. Port: 443 (60%), 9001 (30%), 9030 (10%). `FTNTFGTapp=Tor`, `FTNTFGTappid=15565`, `FTNTFGTappcat=Proxy`, `FTNTFGTapprisk=critical`. Single event. | `act=accept`, `dst=tor_ip`, `dpt=443/9001/9030`, `FTNTFGTapp=Tor`, `FTNTFGTappcat=Proxy`, `FTNTFGTapprisk=critical`, `FTNTFGTdstcountry=Reserved`, log_level=warning | 3 |
-| `dns_c2_beacon` | `1501054802` | `utm:dns` | C2 / DNS Tunneling | 15–40 DNS queries to a suspicious external resolver using DGA-style subdomains of a C2 domain. Query types: A (50%), TXT (35%), MX (15%). `act=passthrough` (not blocked — volume is detection signal). Returns list. | `act=passthrough`, `dpt=53`, `proto=17`, `FTNTFGTeventtype=dns-query`, `FTNTFGTqname=uuid8.c2domain`, `FTNTFGTqtype=A/TXT/MX`, `out=50–100`, `in=50–150`, log_level=warning | 3 |
-| `server_outbound_http` | `0000000013` | `traffic:forward` | Command and Control | Internal server initiating outbound HTTP on TCP/80. Anomalous — servers should not browse. `FTNTFGTappcat=Network.Service`. Single event. | `act=accept`, `src=internal_server`, `dpt=80`, `app=HTTP`, `FTNTFGTduration=varies`, log_level (uses `_base_traffic_fields` default) | 2 |
-| `rdp_lateral` | (via `_base_traffic_fields`) | `traffic:forward` | Lateral Movement | Internal RDP session on TCP/3389 from a workstation to another workstation or server. Both interfaces = LAN. Single event. | `act=accept or deny` (70/30), `dpt=3389`, `app=RDP`, both interfaces = LAN interface, internal zones | 2 |
-| `app_control_block` | (via `_base_traffic_fields`) | `utm:app-ctrl` | Application Control | FortiGuard app control block for a prohibited app from `_APP_CONTROL_BLOCKS` (10 apps: BitTorrent, Tor, TeamViewer, Ultrasurf, CryptoMining.Generic, Hola.VPN, AnyDesk, Discord, Telegram.Desktop, Cobalt.Strike.Beacon). Single event. | `act=blocked`, `FTNTFGTapp=app_name`, `FTNTFGTappid`, `FTNTFGTappcat`, `FTNTFGTapprisk=critical/high/medium/low` | 2 |
-| `vpn_tor_login` | `0101039426` | `event:vpn` | Credential Theft | Successful SSL VPN tunnel-up from a Tor exit node IP. Source country=Unknown. Detection signal: TOR IP + tunnel-up + outcome=success. Returns list of 1 event. | `act=tunnel-up`, `outcome=success`, `src=tor_exit_ip`, `FTNTFGTsrccountry=Unknown`, `FTNTFGTxauthuser=user`, `FTNTFGTtunnelip`, `FTNTFGTassignip`, log_level=notice | 3 |
-| `smb_new_host_lateral` | `0000000013` | `traffic:forward` | Lateral Movement | SMB/445 accept events from one workstation to 5–10 different internal hosts (LAN east-west). Breadth of distinct SMB targets is XSIAM UEBA signal. Returns list. | `act=accept`, `dpt=445`, `app=SMB`, both interfaces = LAN interface, `FTNTFGTpolicyname=Allow_Internal_SMB`, `outcome=success`, 5–10 distinct `dst` | 4 |
-| `smb_rare_file_transfer` | `0000000013` | `traffic:forward` | Data Staging | Single large SMB/445 session (100 MB – 1 GB `out` bytes = reading from share). Duration 120–900 s. Both interfaces = LAN. Single event. | `act=accept`, `dpt=445`, `app=SMB`, `out=100MB–1GB`, `FTNTFGTduration=120–900`, both interfaces = LAN interface, `outcome=success`, `FTNTFGTsentpkt=100000–1000000` | 3 |
-| `smb_share_enumeration` | `0000000013` | `traffic:forward` | Reconnaissance | 15–40 short TCP/445 accept probes to distinct internal IPs. `FTNTFGTduration=0`, `FTNTFGTsentpkt=1`, `FTNTFGTrcvdpkt=0`. Returns list. | `act=accept`, `dpt=445`, `app=SMB`, `FTNTFGTduration=0`, `out=40–200`, `in=40–200`, both interfaces = LAN interface, 15–40 distinct `dst` | 5 |
-| `rare_external_rdp` | `0000000013` | `traffic:forward` | Lateral Movement / C2 | Outbound RDP from an internal workstation to a **rare external** IP — reverse RDP tunnel or compromised-endpoint pivot. DNS precursor resolves a plausible RDP host first. XSIAM alert: **Rare RDP session to a remote host**. Returns list. | `act=accept`, `dpt=3389`, `app=RDP`, `FTNTFGTappid=16100`, `FTNTFGTappcat=Remote.Access`, `FTNTFGTapprisk=high`, `out=5–500 KB`, `in=10 KB–1 MB`, `duration=30–1800s`, `dhost=rdp-NN.{cloud-desktop.net,remote-access.biz,vdi-host.com}` | 2 |
-| `smtp_spray` | `0000000013` | `traffic:forward` | Spam Bot / Malware | Compromised workstation acting as a spam bot — 30–50 accept events to **distinct external** IPs on `25`/`587`. XSIAM alert: **Spam Bot Traffic**. Returns list. | `act=accept`, `app=SMTP`, `dpt=25/587`, 30–50 distinct `dst`, per-event `spt` in the ephemeral range, includes dst geo | 2 |
-| `smtp_large_exfil` | `0000000013` | `traffic:forward` | Data Exfiltration | Exfiltration via oversized email attachment — one long SMTP session carrying 100–500 MB outbound. DNS precursor resolves the MX host first. XSIAM alert: **Large Upload (SMTP)**. Returns list. | `act=accept`, `app=SMTP`, `dpt=25/587`, `FTNTFGTappid=15900`, `FTNTFGTappcat=Email`, `out=100–500 MB`, `in=1000–10000`, `duration=120–900s`, `dhost∈{mail-relay.biz, smtp-out.net, mx-forward.com}`, log_level=warning | 2 |
-| `ftp_large_exfil` | `0000000013` | `traffic:forward` | Data Exfiltration | Exfiltration via outbound FTP — one long TCP/21 session carrying 100–500 MB outbound. DNS precursor resolves the FTP host first. XSIAM alert: **Large Upload (FTP)**. Returns list. | `act=accept`, `app=FTP`, `dpt=21`, `FTNTFGTappid=15896`, `FTNTFGTappcat=File.Sharing`, `out=100–500 MB`, `in=1000–10000`, `duration=120–1200s`, `dhost∈{ftp-upload.biz, file-drop.net, storage-sync.com}`, log_level=warning | 2 |
-| `ddns_connection` | `0201008192` + `0000000013` | `utm:webfilter` → `traffic:forward` | C2 Infrastructure | Internal workstation connecting to a known **dynamic DNS** domain — cheap C2 infrastructure. Two logs: the webfilter event using **FortiGuard URL category 88 ("Dynamic DNS")**, then a `traffic:forward` accept to the resolved IP. XSIAM alert: **Recurring rare domain access to dynamic DNS domain**. Returns list. | `cat=88`, then `act=accept`, `dpt=443`; `dhost=<subdomain>.<provider>` where provider ∈ {duckdns.org, no-ip.com, dynu.com, afraid.org, hopto.org, zapto.org, sytes.net, ddns.net, servebeer.com, myftp.biz, myvnc.com, redirectme.net} | 2 |
-| `large_download` | `0000000013` | `traffic:forward` | Data Transfer Anomaly | Large **inbound** transfer — flips the byte direction of `large_upload` (huge `in`, small `out`). DNS precursor then a 500 MB–4 GB download. XSIAM alert: **Large Download**. Returns list. | `act=accept`, `app=HTTPS`, `dpt=443`, `in=500 MB–4 GB`, `out=20–200 KB`, `FTNTFGTrcvdpkt=80000–600000`, `FTNTFGTapp=HTTPS.Download`, `FTNTFGTappid=40570`, `FTNTFGTappcat=Cloud.Storage`, `FTNTFGTapprisk=high`, `duration=300–2400s` | 3 |
-| `dns_tunneling` | `1501054802` | `utm:dns` | C2 / DNS Tunneling | High-volume DNS with long, high-entropy **encoded labels** to one resolver — data-in-DNS exfil. Distinct from `dns_c2_beacon` (recurrence-only): the signal is query **volume + qname length + entropy + TXT/NULL data records**. 40–90 queries; resolver and tunnel domain are **stable per source** via `_dns_tunnel_target_map`. XSIAM alert: **DNS Tunneling**. Returns list. | `dpt=53`, `FTNTFGTqname=<b32(32–48)>.<b32(16–32)>.<tunnel_domain>`, `FTNTFGTqtype=TXT` (45%) / `NULL` (25%) / `A` (20%) / `CNAME` (10%), tunnel domains from `fortinet_config.dns_tunnel_domains` | 3 |
-| `reverse_ssh_tunnel` | `0000000013` | `traffic:forward` | C2 / Tunneling | Internal host → **external** IP on TCP/22; 2–4 long-lived sessions to the **same** external host show persistence. XSIAM alert: **Uncommon reverse SSH tunnel to external domain/ip**. Returns list. | `act=accept`, `app=SSH`, `dpt=22`, stable `dst`, `FTNTFGTappid=15895`, `FTNTFGTappcat=Network.Service`, `FTNTFGTapprisk=high`, `out`/`in` = 5–80 MB each, `FTNTFGTsentpkt`/`rcvdpkt` = 5000–60000, `duration=1800–14400s` | 2 |
-| `ldap_recon` | `0000000013` | `traffic:forward` | Reconnaissance | One host querying **many** domain controllers on LDAP `389`/`636`, 3–6 sessions per DC in a short window — breadth plus bulk result volume is the signal. XSIAM alert: **Suspicious reconnaissance using LDAP**. Returns list. | `act=accept`, `app=LDAP`/`LDAPS`, `dpt=389/636`, `FTNTFGTappid=16072`, `FTNTFGTappcat=Network.Service`, `FTNTFGTapprisk=elevated`, `out=2–40 KB` (search requests), `in=20–400 KB` (bulk results), both interfaces = LAN, `FTNTFGTdstintfrole=lan`, DCs from `domain_controllers` | 3 |
-| `vpn_abnormal_os` | `0101039426` | `event:vpn` | Identity Anomaly | Successful SSL VPN login whose **client OS** differs from the user's normal device OS. FortiGate-only: `FTNTFGTosname` is the only XSIAM-mapped client-OS field across the five network modules. XSIAM alert: **VPN access with an abnormal operating system**. | `act=tunnel-up`, `outcome=success`, `dpt=443`, `FTNTFGTosname`/`FTNTFGTosversion` ∈ `_ABNORMAL_VPN_OS`, `FTNTFGTtunneltype=ssl-vpn`, `FTNTFGTxauthgroup=VPN_Users`, `FTNTFGTassignip=10.212.134.x`, gateway from `fortinet_config.vpn_gateway_ip` | 2 |
-| `external_port_scan` | `0000000014` | `traffic:forward` | Reconnaissance | **External** attacker scanning 40–100 ports on ONE internal host inbound via WAN, denied by the implicit-deny policy — complements the internal-source `port_scan`. XSIAM alert: **Port Scan**. Returns list. | `act=deny`, `src=external`, `dst=internal_server`, `dpt` = 40–100 sampled from 1–10000, `app=UNKNOWN`, inbound interface = `fortinet_config.interface_wan` (default `port1`), `FTNTFGTpolicyid=0`, `FTNTFGTpolicyname=implicit-deny`, includes src geo | 3 |
+Threat weights come from `fortinet_config.event_mix.threat`. A non-empty list there replaces
+the module's built-in list, so add a new threat to both.
 
-### Non-Analytic events (no built-in XSIAM detection)
+## Format notes
 
-> **Rebuild:** every event formerly in this section was re-examined against the Cortex Analytics Alert Reference. Several were rebuilt toward real detectors, new correctly shaped successors were added, and the ones still Non-Analytic now carry the reason. **Rebuilt: vpn_brute_force, vpn_impossible_travel. New: vpn_password_spray, rare_domain_communication, torrent_client.** The per-event verdicts and the cross-module root causes (bare VPN usernames, truthful country labels, rare/recurring destination pools, success-based impossible travel) are in [../firewall-analytics.md](../firewall-analytics.md). Where this page disagrees, that document is current.
+**Header.** `CEF:0|Fortinet|Fortigate|v7.6.4|{signature}|{type}:{subtype} {action}|{severity}|`.
+The signature is the last five digits of the log ID (`00013` for forward traffic); the full
+ID is in `FTNTFGTlogid`. Every event carries `devid`, `deviceExternalId`, `dvchost`,
+`FTNTFGTlogid`, `FTNTFGTlevel`, `FTNTFGTsubtype`, `FTNTFGTvd` and `FTNTFGTeventtime`.
 
-The module's `_DEFAULT_THREAT_EVENTS` catalog marks these `analytic: False` — realistic and parseable, but with **no native XSIAM 3rd-party-firewall analytic**, so they run only in long-running sessions and are not offered for on-demand firing. Use them for XQL hunting and custom correlation rules. Among the rows above, `ips`, `antivirus`, `webfilter_block`, `waf_attack`, `auth_brute_force`, `vpn_brute_force`, `vpn_impossible_travel`, and `app_control_block` are also `analytic: False`.
+**`FTNTFGTeventtime` is required.** The parsing rule sets `_time` from it (event time minus
+duration).
 
-| Threat Key | Log ID | Log Type:Subtype | Purpose | Key Fields | Weight |
-|---|---|---|---|---|---|
-| `dos_anomaly` | (DoS sensor) | `utm:anomaly` | DoS-sensor flood detection under a FortiGate DoS policy — an external attacker floods an internal server and the policy clears sessions once the rate crosses the configured threshold. | `FTNTFGTeventtype=anomaly`, attack ∈ {`icmp_flood` (proto 1, PING), `tcp_syn_flood` (proto 6, HTTP/80), `udp_flood` (proto 17, DNS/53), `ip_dst_session` (proto 6, HTTPS/443)}, `count=51–5000`, `threshold∈{50,100,250,1000}`, `src=external`, `dst=internal_server` | 4 |
-| `dlp_block` | `0000000013` + DLP | `traffic:forward` → `utm:dlp` | Multi-log exfil chain sharing one session id: host resolves a file-sharing domain, opens an outbound HTTPS upload (accepted at the network layer), then the DLP sensor matches a sensitive-content rule and blocks the transfer. Returns `[dns, traffic:forward, utm:dlp]` — conversation-complete for exfil scenarios. | `FTNTFGTeventtype=dlp`, rule ∈ {Credit-Card-Number, US-SSN, Source-Code, Confidential-Doc, PII-Fingerprint} with its filtertype/severity, `fname`, `fsize=20 KB–20 MB`, dest from `exfiltration_destinations` (or box/wetransfer/mega/drive/pastebin), overridable via `fortinet_config.dlp_rules` | 4 |
+**Field names.** Fortinet's own fields take the `FTNTFGT` prefix; standard CEF keys don't.
+Some on-device names map to standard CEF keys:
 
-## Generated DGA Domains
+| On the device | CEF key |
+|---|---|
+| `filename`, `filesize` | `fname`, `fsize` |
+| `url` | `request` |
+| `agent` | `requestClientApplication` |
+| `hostname` | `dhost` |
+| `catdesc` | `requestContext` |
+| `count` | `cnt` |
+| `direction` | `deviceDirection` |
+| `status` | `outcome` |
+| `virus` | `FTNTFGTvirus` |
 
-`fortinet_config.dga_beacon_domains` held **eight** names, so a "beacon to an algorithmic
-domain" detector saw eight labels forever. The C2 base is now generated per source —
-see [value-cardinality.md](../value-cardinality.md).
+**What reaches the data model**, from the FortiGate modeling rule:
 
-The shape of a real implant is preserved: the DGA **subdomain** varies per beacon while the
-**base** stays stable for that source, which is what the recurring-rare-domain detections
-key on.
+| CEF fields | Data model |
+|---|---|
+| `src`, `spt`, `shost`, `suser` / `dst`, `dpt`, `dhost`, `duser` | `xdm.source.*` / `xdm.target.*` |
+| `out` / `in` | sent bytes for source / target |
+| `FTNTFGTduration` | `xdm.event.duration` |
+| `FTNTFGTpolicyname`, `profile`, `applist` | `xdm.network.rule` |
+| `FTNTFGTattack`, `virus`, `vulnname` | `xdm.alert.original_threat_name` |
+| `FTNTFGTqname`, `qtype`, `qclass` | `xdm.network.dns.*` |
+| `request` with `dhost` and `dpt` | `xdm.network.http.url` |
+| `FTNTFGTfilehash` | file MD5 or SHA256, by length |
+| `act`, `FTNTFGTutmaction` | `xdm.observer.action` |
+| `outcome`, `FTNTFGTresult` | `xdm.event.outcome` |
+| `app` | `xdm.network.application_protocol` |
+| `FTNTFGTsrccountry`, `city`, `region` | `xdm.source.location.*` |
+
+The source country comes from `FTNTFGTsrccountry`, so every VPN event carries its IP's real
+country.
+
+**DGA domains.** The C2 base domain is generated for each source and stays the same for it,
+while the subdomain changes with each beacon, as in a real implant. See
+[Generated values](../value-cardinality.md).

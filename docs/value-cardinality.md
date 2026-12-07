@@ -116,24 +116,17 @@ tail dominates, because a threat domain that recurs is the failure mode.
 
 Set it to `0` to pin everything back to the curated pools.
 
-## The dependency that nearly broke silently
+## Recognising a threat domain
 
-`infoblox_dns.generate_dns_pair` decides NXDOMAIN vs NOERROR by asking whether the
-domain is malicious. It used to answer by testing membership of the config pool:
+`infoblox_dns.generate_dns_pair` answers NXDOMAIN or NOERROR depending on whether the
+domain is malicious. It decides with `threat_domains.is_threat(domain, config)`, which
+recognises a generated domain by its family token and by an issue registry, and still honours
+the config pools.
 
-```python
-bad_domains  = set(threat_cfg['malicious_domains'] + threat_cfg['dga_domains'])
-is_malicious = domain in bad_domains
-```
-
-Generate domains without telling that test and it answers `False` for every one of
-them, so every C2 lookup starts resolving successfully -- quietly breaking both the
-NXDOMAIN storm rule and the "C2 domain resolves NOERROR" rule. It now calls
-`threat_domains.is_threat(domain, config)`, which recognises a generated domain by
-its family token and by an issue registry, and still honours the config pools.
-
-Anything else that needs to know "is this one of ours" must use the same call, never
-a pool membership test.
+Anything else that needs to know "is this one of ours" must use the same call, never a test
+for membership of the config pool. A pool test answers `False` for every generated domain, so
+C2 lookups would start resolving, and both the NXDOMAIN-storm rule and the "C2 domain resolves
+NOERROR" rule would stop firing.
 
 ## File names
 
@@ -209,7 +202,7 @@ Two things stay fixed on purpose:
 * **S3 canned ACLs.** `put-bucket-acl --acl public-read` logs `x-amz-acl` with no
   `AccessControlPolicy`; the `--grant-read uri=...AllUsers` form logs the grant URI.
   CloudTrail carries one or the other, never both, so 25% of events take the canned
-  form. The grant-URI form stays dominant deliberately: per the 2026-08-02 note in
+  form. The grant-URI form stays dominant deliberately: per the note in
   `aws.py`, only that form fires the built-in BIOC (65s, versus a policy form silent
   for 20 minutes and 0 alerts in 180 days).
 * **`roles/iam.serviceAccountUser`**, added to GCP's `_ADMIN_ROLES`. It is the classic
@@ -226,57 +219,10 @@ Two things stay fixed on purpose:
 ### Deliberately not done
 
 * **`PublicReadGetObject`** is a bucket-*policy* Sid. The only place to put it would
-  be a `PutBucketPolicy` event, which was removed on 2026-08-02 with evidence, and
+  be a `PutBucketPolicy` event, which was removed with evidence, and
   putting a policy Sid inside an ACL event would fabricate a field shape CloudTrail
   never emits. The rule fires on `AllUsers` regardless.
 * **`iam:*`** needs an inline policy document, i.e. a `PutUserPolicy` event this
   module does not have. The rule already fires on `AdministratorAccess` /
   `PowerUserAccess`. Adding inline-policy escalation is worthwhile on its own merits
   (it is a real and stealthier technique) but it is a new event type, not an id fix.
-
-## Guards
-
-Run both before and after touching any pool:
-
-```bash
-python _local_validation/threat_generator_check.py
-```
-
-Asserts the generator invariants directly and fast: every family's token survives
-100% of its draws, the tokens it claims as rule-bearing really are literals the
-rules in `XSIAM imports` match, cardinality holds at realistic volumes,
-`is_threat()` recognises generated domains and rejects benign ones, MIME matches
-extension, and the malware rule's whole OR-chain is exercised.
-
-```bash
-python _local_validation/detection_compat_check.py
-```
-
-The broader guard: builds a corpus from every module and scenario and checks each
-rule's literals against the corpus of the dataset that rule reads. It fails on
-unsatisfiable clauses, not absent literals. Judge on the full run -- `--fast`
-over-reports, because some literals only the scenarios produce.
-
-```bash
-python _local_validation/cloud_ids_check.py
-```
-
-Asserts the identifier formats against the documented AWS/GCP shapes, the rule
-literals above, and the pool expansion (including that it is idempotent, since
-startup may load config more than once).
-
-Measured effect across the three steps, on the full run:
-
-| | Start | Domains + files | + cloud ids |
-|---|---|---|---|
-| literals present | 143 | 153 | **166** |
-| literals absent | 41 | 36 | **23** |
-| unsatisfiable rules | 3 | 3 | **3** |
-
-The three unsatisfiable rules are the same ones throughout -- the two Cisco Firepower
-`cefName` rules and the Cisco ASA `106023` rule, all three since replaced by `(v2)` rules. No literal regressed at any step.
-
-Note the test's `_THREAT_REPS` was raised from 12 to 30 once the sleep stub brought
-the run to ~20s. At 12, rarely-drawn values flipped between runs (the pentest AMI
-names traded places; `roles/iam.serviceAccountUser` came and went), which made the
-coverage list impossible to read and invited chasing non-problems.

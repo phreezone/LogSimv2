@@ -133,6 +133,12 @@ EXCLUDED = {
     "Infoblox NIOS": {
         "DHCP_STARVATION",                                                 # not a user action
     },
+    "Microsoft DHCP": {
+        # network-level, not a single insider's workstation action
+        "wip_dhcp_starvation", "wip_dhcp_mac_spoof",
+    },
+    # Microsoft DNS: tunneling/dga/c2/zone-transfer all originate from the target's own
+    # workstation IP under focus, so none are excluded.
     "Office 365 Azure AD": {
         "password_spray", "brute_force", "impossible_travel", "tor_signin",
     },

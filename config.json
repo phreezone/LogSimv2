@@ -15681,6 +15681,23 @@
       ]
     }
   },
+  "microsoft_dhcp_config": {
+    "_comment": "Microsoft DHCP Server audit log (modules/ms_dhcp.py). Bare CSV rows in the DhcpSrvLog-<Day>.log WS2012+ 19-column schema; the XSIAM parser drops any line not matching ^[0-9]+,. Ships raw-body via Cribl to the pre-seeded dedicated source (msft_dhcp -> msft_dhcp_raw, b55819e8959c49728d5d98a6d87eafb6); the XDR-Collector alternative is microsoft_dhcp_raw (vendor=microsoft product=dhcp) -- flip SOURCE_IDENTIFIER if the tenant parses that dataset. Leases are drawn from the shared device model (session_utils) so IPs/MACs/host names match the firewall and Windows logs. Servers default to the AD domain controllers (DHCP role co-located); a lease's scope is the client's own /24.",
+    "syslog_port": 1521,
+    "transport": "cribl",
+    "lease_seconds": 28800,
+    "domain": "examplecorp.local",
+    "servers": []
+  },
+  "microsoft_dns_config": {
+    "_comment": "Microsoft DNS Server debug log (modules/ms_dns.py). Bare single-line PACKET/EVENT records in the standard (not Details) format; QNAME is length-prefixed, e.g. (3)www(10)examplecorp(5)local(0). Ships raw-body via Cribl generic -> microsoft_dns_raw (vendor=microsoft product=dns); there is no dedicated Cribl catalog UUID for MS DNS. AD-integrated DNS runs on the domain controllers. Clients/queries come from the shared device model so names/IPs match the estate; external names reuse benign_domains + the resolver.",
+    "syslog_port": 1522,
+    "transport": "cribl",
+    "domain": "examplecorp.local",
+    "servers": [],
+    "recursion": true,
+    "forwarders": ["8.8.8.8", "1.1.1.1", "9.9.9.9"]
+  },
   "apache_config": {
     "syslog_port": 1515,
     "server_name": "www.examplecorp.com",
@@ -149503,8 +149520,8 @@
     "_comment": "department_affinity biases destination/domain/volume choice toward each user's department so peer-group analytics has a signal. It is a weighting offset, never a partition: 0.0 = pure per-user (previous behaviour), 1.0 = a department shares one centre. Every destination stays reachable at any setting.",
     "department_affinity": 0.6,
     "onboarding": {
-      "_comment": "Profiles with a start_date are pre-provisioned new hires: they exist in the directory but generate no activity before that date (UTC), so the estate grows ~50 genuinely first-seen users a day. enabled: false makes everyone active at once.",
-      "enabled": true
+      "_comment": "Profiles with a start_date are pre-provisioned new hires: they exist in the directory but generate no activity before that date (UTC), so the estate grows ~50 genuinely first-seen users a day. enabled: false (the default) makes all 5,000 users eligible at once, so monthly_rotation picks each month's busy set from the whole roster.",
+      "enabled": false
     },
     "monthly_rotation": {
       "_comment": "Rotates which users are busy each UTC calendar month, always from user_profiles. core_pct% of users are active every month; of the rest, monthly_pct% are drawn afresh each month (seeded by seed + YYYY-MM, so restarts within a month give the same set). quiet_share of picks still come from the whole roster so rotated-out users never look dormant. New hires stay active for new_hire_grace_days after start_date. novelty gives users newly rotated in a first-seen app, sometimes a colleague's workstation (host_pct, used on host_prob of their Windows picks) and a trip_days trip to an office in another country (trip_pct). month pins the period (\"YYYY-MM\") for testing. Set enabled to false for output byte-identical to before rotation existed.",
