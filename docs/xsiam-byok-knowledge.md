@@ -96,7 +96,7 @@ User endpoints share one logical address plan by department, not by site. Server
 | Mobile devices | 10.10.50.0/24 | Mobile | Phones (iPhone, Pixel, Galaxy) named `<USER>-<MODEL>` | Base-estate users only |
 | Home / remote devices | 172.16.100.0/24, 172.20.0.0/21 | Remote | Home-office devices | `<DEPT>-HM-nnn`; 172.20.0.0/21 holds new hires' home devices |
 | Web / public services | 10.0.10.0/24 | DMZ / servers | www.examplecorp.com web farm | 10.0.10.50-52 (public web farm only), 10.0.10.1 (Zscaler VPN gw), 10.0.10.254 (network device), 10.0.10.10 (DC01) |
-| Server / data infrastructure | 10.0.20.0/24 | Server | Databases, backup, vCenter, monitoring | 10.0.20.10 DC02, 10.0.20.11-14 databases, 10.0.20.15 VM backup proxy, 10.0.20.16 APP01, 10.0.20.20 vCenter, 10.0.20.30-32 file servers FS01/FS02/FILE01, 10.0.20.40 Exchange, 10.0.20.41 SharePoint, 10.0.20.50 print server, 10.0.20.1 gateway |
+| Server / data infrastructure | 10.0.20.0/24 | Server | Databases, backup, vCenter, monitoring | 10.0.20.10 DC02, 10.0.20.11-14 databases, 10.0.20.15 VM backup proxy, 10.0.20.16 APP01, 10.0.20.17 unnamed server, 10.0.20.20 vCenter, 10.0.20.30-32 file servers FS01/FS02/FILE01, 10.0.20.40 Exchange, 10.0.20.41 SharePoint, 10.0.20.50 print server, 10.0.20.1 gateway |
 | Site server subnets | 10.0.21.0/24 (Austin), 10.0.22.0/24 (Seattle), 10.0.23.0/24 (New York), 10.0.24.0/24 (Chicago), 10.0.25.0/24 (Fremont), 10.0.26.0/24 (Atlanta), 10.0.27.0/24 (Dublin), 10.0.28.0/24 (London), 10.0.29.0/24 (Toronto) | Server | Per-site domain controller, file, print, DHCP and SCCM distribution-point servers | Host .10/.11 DCs, .30/.31 file servers, .50 print, .60/.61 SQL, .90 DHCP, .93 SCCM DP; .1 gateway |
 | Management / admin | 10.0.30.0/24 | Management | NOC and firewall administration | Jump hosts 10.0.30.30 and 10.0.30.31; 10.0.30.40 SNMP poller; 10.0.30.5 Check Point management server; 10.0.30.11-14 firewall management (see 2c); 10.0.30.1 gateway |
 | Infrastructure services | 10.1.0.0/16 | Server | DNS/DHCP and application servers | 10.1.1.2 Infoblox DC1, 10.1.5.20-21 servers, 10.1.100.10-11 databases, 10.1.255.254 network device |
@@ -309,7 +309,7 @@ Behavior is correlated by department: users in one department tend to visit simi
 
 ### 5b. VIP and privileged accounts
 
-**VIP by title (executive / leadership / sensitive roles):**
+**VIP by title (executive / leadership / sensitive roles):** 65 accounts. 19 are active from the start; the other 46 are pre-provisioned new hires who start between 2026-11-21 and 2027-02-16, so they show no activity until their start date. The same applies to the privileged accounts below (26 of 98 active from the start).
 
 | Title | Department | Accounts |
 |---|---|---|
@@ -460,6 +460,7 @@ Every employee device is named after the department that owns it, so a hostname 
 | APP01 | Application server | 10.0.20.16 (DNS) | ESXi VM; see 6a-1 |
 | EXCH01 | Exchange server | 10.0.20.40 (DNS name `exchange`) | ESXi VM; see 6a-1 |
 | BACKUP01 | Backup server | 10.1.5.20 (DNS) | ESXi VM; backup jobs run nightly at 02:00 UTC |
+| (unnamed) srv-10-0-20-17.examplecorp.local | Internal server with no role name | 10.0.20.17 | Server subnet, Columbus. Internal DNS answers it only as `srv-10-0-20-17`; it takes part in the generic internal-server traffic (SMB, HTTPS, database and similar) like the other unnamed servers. |
 | FS03-FS14 | Site file servers | FS03 10.0.20.33 (Columbus), FS04 10.0.21.30 (Austin), FS05 10.0.22.30 (Seattle), FS06 10.0.23.30 (New York), FS07 10.0.23.31 (New York), FS08 10.0.24.30 (Chicago), FS09 10.0.25.30 (Fremont), FS10 10.0.26.30 (Atlanta), FS11 10.0.27.30 (Dublin), FS12 10.0.28.30 (London), FS13 10.0.28.31 (London), FS14 10.0.29.30 (Toronto) | New hires' SMB/FTP goes to their own site's file servers |
 | esxi01-esxi24.corp.examplecorp.local | VMware ESXi hosts | TODO | Managed by vCenter 10.0.20.20; datastores `datastore1`, `ds-prod-nfs01`, `ds-vsan-01`, `ds-prod-nfs02`, `ds-vsan-02`, `ds-vsan-nyc01`, `ds-vsan-lon01`, `ds-backup-01` |
 | vcenter.corp.examplecorp.local | vCenter Server | 10.0.20.20 | |
