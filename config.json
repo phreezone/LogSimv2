@@ -15330,7 +15330,7 @@
       "SG",
       "MD"
     ]
-,
+  },
   "linux_auth_config": {
     "_comment": "Linux auth syslog (modules/linux_auth.py). Plain syslog, not CEF. Broker VM Syslog applet: Protocol=TCP, Format=Raw, Vendor=linux, Product=linux, on syslog_port. Lands in linux_linux_raw; the Marketplace 'Linux Events Collection' pack parses (ISO 8601 stamps with an offset set _time exactly) and models it. Cortex publishes no analytic for this data source: threats feed correlation rules only.",
     "syslog_port": 1520,
