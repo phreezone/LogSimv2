@@ -145,6 +145,18 @@ EXCLUDED = {
     "Office 365 Exchange Online": {
         "mail_accessed_multi_ip_subnet",                                   # many outside IPs
     },
+    "Cisco Duo": {
+        # account used from outside (attacker infrastructure, another metro or country)
+        "wip_sso_brute_force", "wip_intense_sso_failures", "wip_sso_password_spray",
+        "wip_ip_rotation_sso", "wip_sso_tor", "wip_sso_tunnel_operator", "wip_sso_tunnel_success",
+        "wip_sso_suspicious_asn", "wip_sso_first_asn_user", "wip_sso_first_asn_org",
+        "wip_sso_impossible_travel", "wip_sso_possible_imp_travel", "wip_sso_new_country",
+        "wip_sso_first_country_org", "wip_sso_suspicious_country", "wip_sso_abnormal_ua",
+        "wip_push_fatigue", "wip_fraud_report", "wip_new_phone_takeover", "wip_bypass_code_abuse",
+        # other actors: honey, machine, service and departed accounts, help desk, toll fraud
+        "wip_honey_sso", "wip_sso_machine_account", "wip_sso_service_account",
+        "wip_disabled_user_sso", "wip_sms_pumping", "wip_policy_weakened",
+    },
     "Office 365 SharePoint Online": {
         "unusual_m365_storage_access", "wip_unusual_m365_storage_access",  # an application
     },
