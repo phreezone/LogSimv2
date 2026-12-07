@@ -91,7 +91,60 @@ Each agent supports the full per-agent field set (`_WINRM_PORT/SCHEME/AUTH`, `_T
 - `GET /api/attack/health?agent=<id>` → preflight one agent (default: agent 1); the response also lists all agents.
 - `POST /api/attack/run` with `{"agents": ["alert-policy-box", "prevent-policy-box"], ...}` → starts one run per agent and returns `runs: [{agent_id, label, run_id}]` (plus `run_id` = the first, for back-compat). Omit `agents` to run agent 1.
 
+
 `WorkstationConnection.agent_descriptors(config)` lists the agents and `connection_for(config, agent_id)` builds a selected one; `run_story` / `run_story_id` accept a `connection=` to target it, and stamp `summary["agent"]`.
+
+### Windows Firewall
+
+The console connects to the box on one port: WinRM, TCP 5985, inbound from the console's
+address. Everything else the box does is outbound.
+
+The installer adds a **LogSim WinRM (scoped)** rule that allows TCP 5985 from the console's
+address on Domain, Private and Public networks, and the self-heal task puts it back if it's
+removed. The console is still blocked when:
+
+| Cause | Fix |
+|---|---|
+| The box sees the console at another address (a second network card, NAT, a VPN) | Before running the script, set `$ConsoleIP` at its top to the address the box sees |
+| WinRM over HTTPS (`XDR_TARGET_WINRM_SCHEME=https`) | Create the HTTPS listener, then rerun the script with `-Refresh`. It adds 5986 to the rule once a listener exists |
+| Group Policy manages the firewall and ignores local rules | Add the rule below to the GPO |
+| The Cortex agent's host firewall profile blocks inbound | Allow TCP 5985 from the console in the box's host firewall profile in Cortex |
+
+The same rule by hand, run elevated on the box (`-Uninstall` removes it):
+
+```powershell
+New-NetFirewallRule -DisplayName 'LogSim WinRM (scoped)' -Direction Inbound -Protocol TCP -LocalPort 5985 -RemoteAddress <console IP> -Profile Any -Action Allow
+```
+
+Check it from the console machine. `TcpTestSucceeded` should be `True`:
+
+```powershell
+Test-NetConnection <box> -Port 5985
+```
+
+On a dedicated lab box you can turn Windows Firewall off instead. Group Policy may turn it
+back on, and this doesn't affect the Cortex host firewall:
+
+```powershell
+Set-NetFirewallProfile -Profile Domain,Private,Public -Enabled False
+```
+
+Windows Firewall allows all outbound traffic by default. If outbound is restricted, the box
+needs:
+
+| Destination | Used by |
+|---|---|
+| The console's URL | The installer and self-heal task: the provisioning list and readiness reports |
+| `www.powershellgallery.com`, `github.com`, `raw.githubusercontent.com`, and their download hosts | Installing Atomic Red Team, its tests, Mimikatz and LaZagne |
+| `live.sysinternals.com` (443) | ProcDump |
+| `downloads.sourceforge.net` (443) | Process Hacker |
+| `wildfire.paloaltonetworks.com` (80) | `xdr_wildfire`, at run time |
+
+The installer's last step reports whether the box can reach Sysinternals and WildFire.
+
+Before any run, **preflight** checks the `.env` settings, WinRM sign-in, the box's identity,
+Atomic Red Team and the agent's `cyserver` service. Nothing fires unless it passes.
+
 
 ---
 

@@ -8,7 +8,8 @@
 #   • exactly the atomics the selected story needs (technique IDs → -GetPrereqs).
 #
 # What the generated script does (run once, elevated, on the box):
-#   1. Enable/configure WinRM, firewall rule SCOPED to the console IP, and
+#   1. Enable/configure WinRM, firewall rule SCOPED to the console IP on every
+#      network profile (Domain, Private and Public), and
 #      LocalAccountTokenFilterPolicy=1 (local admin gets a full token remotely).
 #   2. Install Invoke-AtomicRedTeam + atomics UNATTENDED (NuGet provider, trusted
 #      PSGallery, powershell-yaml) -- no approval prompts, so it also works over WinRM.
@@ -136,14 +137,18 @@ function Assert-Config {
     # WinRM + a firewall rule scoped to the console IP + the local-admin token policy.
     # Idempotent: this is what the self-heal task re-asserts after a reboot / GPO sweep.
     Enable-PSRemoting -Force -SkipNetworkProfileCheck | Out-Null
+    # Keep the built-in Domain/Private rule limited to the console.
+    try { Set-NetFirewallRule -Name 'WINRM-HTTP-In-TCP' -RemoteAddress $ConsoleIP -ErrorAction Stop } catch {}
+    # Plus our own rule on EVERY profile: the built-in Public rule only admits the local
+    # subnet, so a box on a Public network would block a console on another subnet.
+    # Recreated each time so a changed console IP or a new HTTPS listener is picked up.
+    $ports = @(5985)
     try {
-        Set-NetFirewallRule -Name 'WINRM-HTTP-In-TCP' -RemoteAddress $ConsoleIP -ErrorAction Stop
-    } catch {
-        if (-not (Get-NetFirewallRule -DisplayName $FwRuleName -ErrorAction SilentlyContinue)) {
-            New-NetFirewallRule -DisplayName $FwRuleName -Direction Inbound -Protocol TCP `
-                -LocalPort 5985 -RemoteAddress $ConsoleIP -Action Allow | Out-Null
-        }
-    }
+        if (Get-ChildItem WSMan:\localhost\Listener -ErrorAction Stop | Where-Object { $_.Keys -contains 'Transport=HTTPS' }) { $ports += 5986 }
+    } catch {}
+    Get-NetFirewallRule -DisplayName $FwRuleName -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
+    New-NetFirewallRule -DisplayName $FwRuleName -Direction Inbound -Protocol TCP `
+        -LocalPort $ports -RemoteAddress $ConsoleIP -Profile Any -Action Allow | Out-Null
     New-ItemProperty -Path $RegKeyPath -Name 'LocalAccountTokenFilterPolicy' -PropertyType DWord -Value 1 -Force | Out-Null
 }
 
