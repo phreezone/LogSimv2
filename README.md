@@ -43,6 +43,7 @@ every product's logs.
 | Apache httpd | `apache_httpd_raw` | Syslog | [httpd.md](docs/modules/httpd.md) |
 | Infoblox NIOS | `infoblox_infoblox_raw` | Syslog | [infoblox.md](docs/modules/infoblox.md) |
 | VMware ESXi | `vmware_esxi_raw` | Syslog | [vmware-esxi.md](docs/modules/vmware-esxi.md) |
+| Linux (sshd, sudo, cron, auditd) | `linux_linux_raw` | Syslog | [linux-auth.md](docs/modules/linux-auth.md) |
 | Okta | `okta_sso_raw` | HTTP collector | [okta.md](docs/modules/okta.md) |
 | Cisco Duo | `duo_duo_raw` | HTTP collector | [cisco-duo.md](docs/modules/cisco-duo.md) |
 | Proofpoint TAP | `proofpoint_tap_raw` | HTTP collector | [proofpoint.md](docs/modules/proofpoint.md) |

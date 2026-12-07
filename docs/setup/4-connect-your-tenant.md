@@ -77,7 +77,7 @@ Palo Alto NGFW needs no pack; XSIAM parses it natively.
 ## Syslog sources
 
 Covers Cisco ASA, Cisco Firepower, Check Point, Fortinet FortiGate, Palo Alto NGFW,
-Zscaler, Apache httpd, Infoblox and VMware ESXi. These need an XSIAM **Broker VM**.
+Zscaler, Apache httpd, Infoblox, VMware ESXi and Linux Auth. These need an XSIAM **Broker VM**.
 
 1. In XSIAM, go to **Settings → Data Sources → Add Data Source → Syslog**.
 2. Pick your Broker VM and add one listener for each row below.
@@ -89,6 +89,7 @@ Zscaler, Apache httpd, Infoblox and VMware ESXi. These need an XSIAM **Broker VM
    | 1515 | TCP | RAW | apache | httpd | Apache httpd |
    | 1516 | TCP | RAW | infoblox | infoblox | Infoblox |
    | 1518 | TCP | RAW | VMware | ESXi | VMware ESXi |
+   | 1520 | TCP | RAW | linux | linux | Linux Auth |
 
    ![TODO: screenshot — Syslog applet with the listeners added](../images/xsiam-syslog-applet.png)
 

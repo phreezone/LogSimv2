@@ -133,12 +133,33 @@ EXCLUDED = {
     "Infoblox NIOS": {
         "DHCP_STARVATION",                                                 # not a user action
     },
+<<<<<<< HEAD
     "Microsoft DHCP": {
         # network-level, not a single insider's workstation action
         "wip_dhcp_starvation", "wip_dhcp_mac_spoof",
     },
     # Microsoft DNS: tunneling/dga/c2/zone-transfer all originate from the target's own
     # workstation IP under focus, so none are excluded.
+    "Linux Auth": {
+        # outside-in: an internet address against the exposed SFTP server, never the target
+        "wip_ssh_brute_force", "wip_ssh_user_spray", "wip_root_ssh_external",
+        "wip_linux_killchain",                                             # starts from the internet
+        # no person attribution: a cron-dropped miner and a crashing setuid binary run on a host,
+        # not from the target's session (ptrace-attach does, so it stays allowed)
+        "wip_cryptominer", "wip_setuid_crash_loop",
+    },
+    # Microsoft DNS: tunneling/dga/c2/zone-transfer all originate from the target's own
+    # workstation IP under focus, so none are excluded.
+=======
+    "Linux Auth": {
+        # outside-in: an internet address against the exposed SFTP server, never the target
+        "wip_ssh_brute_force", "wip_ssh_user_spray", "wip_root_ssh_external",
+        "wip_linux_killchain",                                             # starts from the internet
+        # no person attribution: a cron-dropped miner and a crashing setuid binary run on a host,
+        # not from the target's session (ptrace-attach does, so it stays allowed)
+        "wip_cryptominer", "wip_setuid_crash_loop",
+    },
+>>>>>>> feature/port-linux-auth
     "Office 365 Azure AD": {
         "password_spray", "brute_force", "impossible_travel", "tor_signin",
     },

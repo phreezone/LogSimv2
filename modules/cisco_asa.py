@@ -43,6 +43,10 @@ try:
     from modules.session_utils import focus_egress_ip as _focus_egress_ip, focus_ips as _focus_ips
 except ImportError:  # pragma: no cover - script-style import
     from session_utils import focus_egress_ip as _focus_egress_ip, focus_ips as _focus_ips
+try:
+    from modules.session_utils import xfeed_take as _xfeed_take
+except ImportError:  # pragma: no cover - script-style import
+    from session_utils import xfeed_take as _xfeed_take
 
 # Events that must happen at least once per UTC DAY, whatever the weighted draw does.
 # Each is CLOCK-KEYED by its detector, so a probability-keyed emission wastes days:
@@ -518,7 +522,7 @@ def _generate_connection_session(config, protocol, src_ip, dest_ip, dest_port,
                                   user, bytes_sent, bytes_received, duration_sec,
                                   direction="outbound",
                                   src_interface="inside", dest_interface="outside",
-                                  teardown_reason="TCP FINs", event_time=None):
+                                  teardown_reason="TCP FINs", event_time=None, src_port=None):
     """
     Generates a Built + Teardown log pair for a TCP, UDP, or ICMP session.
 
@@ -566,7 +570,7 @@ def _generate_connection_session(config, protocol, src_ip, dest_ip, dest_port,
     """
     session_logs = []
     conn_id  = random.randint(100000, 999999)
-    src_port = random.randint(49152, 65535)
+    src_port = src_port or random.randint(49152, 65535)
 
     # Built at event_time, Teardown duration_sec later. Both stay None when the caller
     # does not ask for placement, so _generate_full_syslog_message falls back to now.
@@ -704,6 +708,39 @@ def _generate_connection_session(config, protocol, src_ip, dest_ip, dest_port,
     )
     session_logs.append(_generate_full_syslog_message(config, teardown_log, teardown_time))
     return session_logs
+
+
+def _handed_off_flows(config, session_context=None):
+    """Built/Teardown pairs for sessions another module has already logged at the far end
+    (session_utils topic network_flow: the Linux servers' SSH sessions), with the same
+    source port and times, so the server's sshd line and this connection join exactly."""
+    lines = []
+    for f in _xfeed_take("network_flow", "cisco_asa", limit=20):
+        try:
+            outside = not ip_network(f["src_ip"]).is_private
+            dst_external = bool(f.get("external")) or not ip_network(f["dst_ip"]).is_private
+        except ValueError:
+            continue
+        user = None if outside else _get_user_from_ip(config, f["src_ip"], session_context)
+        if user == "N/A":
+            user = None
+        start = datetime.fromtimestamp(f["start_ts"], tz=timezone.utc)
+        # A flow to the internet (an internal host beaconing out) leaves on the outside
+        # interface; an inbound session from the internet enters on it; internal<->internal
+        # stays inside.
+        if outside:
+            direction, src_if, dst_if = "inbound", "outside", "inside"
+        elif dst_external:
+            direction, src_if, dst_if = "outbound", "inside", "outside"
+        else:
+            direction, src_if, dst_if = "outbound", "inside", "inside"
+        lines += _generate_connection_session(
+            config, "TCP", f["src_ip"], f["dst_ip"], f["dst_port"], user,
+            f.get("bytes_sent", 5000), f.get("bytes_received", 20000),
+            max(1, int(f["end_ts"] - f["start_ts"])),
+            direction=direction, src_interface=src_if, dest_interface=dst_if,
+            event_time=start, src_port=f["src_port"])
+    return lines
 
 
 def _generate_anyconnect_vpn_log(config, user=None, public_ip=None, session_context=None,
@@ -2781,6 +2818,12 @@ def generate_log(config, scenario=None, threat_level="Realistic",
             )
         # Named threat from dashboard — strip any "[Non-Analytic] " prefix, then dispatch
         forced_choice = _strip_non_analytic_prefix(scenario_event).lower()
+
+    # --- Sessions other feeds already logged (Linux SSH), carried through this ASA ---
+    if not scenario_event:
+        flows = _handed_off_flows(config, session_context)
+        if flows:
+            return flows
 
     # --- Event mix from config or fallback defaults ---
     module_config = config.get(CONFIG_KEY, {})

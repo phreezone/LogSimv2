@@ -184,6 +184,12 @@ def _internal_zone(config):
     for name, ip in grid_members(config):
         zone[f"{name}.{ad_domain}"] = [ip]
 
+    # The Linux servers (linux_auth_config.hosts) under their own names, so the
+    # firewall sessions to them and their syslog hostname agree.
+    for h in ((config.get("linux_auth_config") or {}).get("hosts") or []):
+        if isinstance(h, dict) and h.get("hostname") and h.get("ip"):
+            zone.setdefault(f"{str(h['hostname']).lower()}.{ad_domain}", [h["ip"]])
+
     # Every remaining internal server gets a host name too, so a firewall that
     # names a server and Infoblox answering a PTR for it agree.
     named = {ip for ips in zone.values() for ip in ips}

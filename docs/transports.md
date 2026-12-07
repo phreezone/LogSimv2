@@ -12,7 +12,7 @@ The routing lives in `integrations/transport.py`; the Cribl wire format and cata
 
 | Pipe | Modules | Set up when |
 |---|---|---|
-| `syslog` (Broker VM Syslog Collector) | Cisco ASA, Firepower, PAN NGFW, FortiGate, Check Point, Zscaler, Infoblox, Apache, VMware ESXi | `SYSLOG_HOST` is set (port from the module's `syslog_port`) |
+| `syslog` (Broker VM Syslog Collector) | Cisco ASA, Firepower, PAN NGFW, FortiGate, Check Point, Zscaler, Infoblox, Apache, VMware ESXi, Linux Auth | `SYSLOG_HOST` is set (port from the module's `syslog_port`) |
 | `http` (XSIAM HTTP Log Collector) | Okta, Proofpoint | the collector's URL (`*_COLLECTOR_URL` or `HTTP_COLLECTOR_URL`) and key are set |
 | `s3` | AWS CloudTrail | `S3_BUCKET_NAME` and AWS credentials (`AWS_ACCESS_KEY_ID` + `AWS_SECRET_ACCESS_KEY`, or `AWS_PROFILE`) |
 | `pubsub` | GCP | `GCP_PROJECT_ID`, `GCP_PUBSUB_TOPIC`, credentials, and `google-cloud-pubsub` installed |
@@ -100,7 +100,7 @@ copied into `cribl_direct.CATALOG`.
 The syslog sources have no dedicated catalog UUID, so they use the generic one. The vendor
 and product come from each CEF line's header (so Check Point's products and Zscaler's web
 and firewall logs each reach their own dataset), else from the module's `XSIAM_VENDOR` /
-`XSIAM_PRODUCT`: Cisco/ASA, Cisco/Firepower, infoblox/infoblox, apache/httpd, VMware/ESXi.
+`XSIAM_PRODUCT`: Cisco/ASA, Cisco/Firepower, infoblox/infoblox, apache/httpd, VMware/ESXi, linux/linux.
 
 ### Caveats
 

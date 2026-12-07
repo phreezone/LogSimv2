@@ -45,6 +45,41 @@ _ACTIVITY_PENDING = collections.deque()      # (username, session) awaiting a re
 _ACTIVITY_VIEW = ((), float("-inf"))         # (sessions, built_at)
 ACTIVITY_VIEW_TTL_S = 0.25
 
+# ── Cross-feed hand-offs ──────────────────────────────────────────────────────
+# One module records something another feed must also show (a Linux SSH session the
+# firewall carried, a Kerberos ticket the DC issued for it); each consumer module takes
+# what it has not seen yet. Topics are free-form strings. Every consumer keeps its own
+# cursor, so several firewall modules can each log the same flow. Items older than
+# XFEED_MAX_AGE_S are dropped, so a consumer started late does not replay old sessions.
+_XFEED_LOCK = threading.Lock()
+_XFEED = {}                    # topic -> deque[(seq, published_at, item)]
+_XFEED_CURSOR = {}             # (topic, consumer) -> last seq taken
+_XFEED_SEQ = [0]
+XFEED_MAX_AGE_S = 900.0
+
+
+def xfeed_publish(topic, item):
+    """Hand *item* (a dict) to every consumer of *topic*."""
+    with _XFEED_LOCK:
+        _XFEED_SEQ[0] += 1
+        _XFEED.setdefault(topic, collections.deque(maxlen=2000)).append(
+            (_XFEED_SEQ[0], time.time(), item))
+
+
+def xfeed_take(topic, consumer, limit=100):
+    """Items of *topic* that *consumer* has not taken yet, oldest first."""
+    q = _XFEED.get(topic)
+    if not q:
+        return []
+    now = time.time()
+    with _XFEED_LOCK:
+        last = _XFEED_CURSOR.get((topic, consumer), 0)
+        fresh = [(seq, item) for seq, at, item in q
+                 if seq > last and now - at <= XFEED_MAX_AGE_S][:limit]
+        if fresh:
+            _XFEED_CURSOR[(topic, consumer)] = fresh[-1][0]
+    return [item for _, item in fresh]
+
 
 def _activity_prune(now):
     stale = [u for u, s in _ACTIVITY.items() if now - s["ts"] > ACTIVITY_WINDOW_S]
@@ -2235,6 +2270,9 @@ def reset_caches():
         _ACTIVITY.clear()
         _ACTIVITY_PENDING.clear()
         _ACTIVITY_VIEW = ((), float("-inf"))
+    with _XFEED_LOCK:
+        _XFEED.clear()
+        _XFEED_CURSOR.clear()
 
 
 def get_users_by_department(session_context):
