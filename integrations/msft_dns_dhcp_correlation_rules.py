@@ -1,0 +1,357 @@
+"""Build the Microsoft DHCP + Microsoft DNS correlation rules (one per threat).
+
+    python integrations/msft_dns_dhcp_correlation_rules.py           # write XSIAM imports/msdhcp_*.json + msdns_*.json + bundle
+    python integrations/msft_dns_dhcp_correlation_rules.py --check [--minutes N]   # run each rule's query on tenant data
+    python integrations/msft_dns_dhcp_correlation_rules.py --apply   # create missing rules, update ones whose description changed
+
+XSIAM ships no OOTB analytics for the Microsoft DHCP audit log (msft_dhcp_raw) or the
+Microsoft DNS debug log (microsoft_dns_raw), so each wip_ threat in modules/ms_dhcp.py and
+modules/ms_dns.py needs a custom correlation rule. Both feeds arrive as a bare raw body
+through Cribl (no parsing rule), so every rule extracts its own fields from _raw_log:
+
+  DHCP rows are the WS2012+ 19-column audit CSV
+      ID,Date,Time,Description,IP,Host,MAC,User,TransactionID,QResult,...  (positional)
+  DNS lines are the native single-line debug "PACKET" record
+      M/D/YYYY H:MM:SS AM|PM <thread> PACKET  <ctx> <UDP|TCP> <Snd|Rcv> <ip> <xid> <qr>
+        [<flags>   <chars> <RCODE>] <qtype> <length-prefixed labels>
+  where flags 0001 = client query, 8081 = recursive (non-authoritative) answer,
+  8481 = authoritative answer. Rules read only the server's Snd response legs so each
+  query is counted once and the rcode/flags are present.
+
+Modelled on integrations/esxi_correlation_rules.py: same build()/write()/check()/apply()
+scaffolding, same SEV_020_LOW + scheduled-every-10-minutes + 1h-suppression shape.
+"""
+
+import argparse
+import json
+import os
+import sys
+
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, _ROOT)
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
+_IMPORTS = os.path.join(_ROOT, "XSIAM imports")
+
+
+# ── Microsoft DHCP ────────────────────────────────────────────────────────────────
+# Positional CSV extraction: field 1 ID, 4 Description, 5 IP, 6 Host, 7 MAC, 8 User, 9 xid.
+# scope is the /24 of the lease (from the IP, or from the Host of a server-level event such
+# as Pool exhausted, whose Host column carries the scope's network address).
+_DHCP_COMMON = r'''| alter dhcp_event = arrayindex(regextract(_raw_log, "^(\d+),"), 0),
+        dhcp_desc = arrayindex(regextract(_raw_log, "^\d+,[^,]*,[^,]*,([^,]*),"), 0),
+        client_ip = arrayindex(regextract(_raw_log, "^(?:[^,]*,){4}([^,]*),"), 0),
+        client_host = arrayindex(regextract(_raw_log, "^(?:[^,]*,){5}([^,]*),"), 0),
+        client_mac = arrayindex(regextract(_raw_log, "^(?:[^,]*,){6}([^,]*),"), 0),
+        client_user = arrayindex(regextract(_raw_log, "^(?:[^,]*,){7}([^,]*),"), 0),
+        txid = arrayindex(regextract(_raw_log, "^(?:[^,]*,){8}([^,]*),"), 0)
+| alter scope = coalesce(arrayindex(regextract(client_ip, "^(\d+\.\d+\.\d+)\."), 0),
+                         arrayindex(regextract(client_host, "^(\d+\.\d+\.\d+)\."), 0))
+'''
+
+_DHCP_COMP = '''count() as event_count,
+       values(client_host) as client_hosts,
+       values(client_ip) as client_ips,
+       values(client_mac) as client_macs,
+       values(client_user) as client_users,
+       values(dhcp_desc) as descriptions,
+       values(dhcp_event) as event_ids,
+       values(_raw_log) as events_seen'''
+
+_DHCP_ALERT_FIELDS = {
+    "agent_hostname": "client_hosts",
+    "action_remote_ip": "client_ips",
+    "actor_effective_username": "client_users",
+    "eventid": "event_ids",
+    "eventaction": "descriptions",
+    "action_evtlog_message": "events_seen",
+}
+
+
+# ── Microsoft DNS ─────────────────────────────────────────────────────────────────
+# Operate on the server's Snd response legs only (base filter), so each client query is
+# counted once and the bracketed flags/rcode are present. flags 8081 = recursive answer
+# (non-authoritative), 8481 = authoritative answer; the client query leg is 0001 (excluded).
+# qname is rebuilt from the length-prefixed labels; long_label flags a single label >= 25
+# chars (the encoded blob of a DNS-tunnelling query).
+_DNS_RESPONSE = r'_raw_log ~= " Snd .* \[8[0-9]{3} "'
+
+_DNS_COMMON = r'''| alter dns_proto = arrayindex(regextract(_raw_log, "PACKET\s+[0-9A-Fa-f]+ (UDP|TCP) "), 0),
+        client_ip = arrayindex(regextract(_raw_log, " Snd (\d+\.\d+\.\d+\.\d+)"), 0),
+        dns_flags = arrayindex(regextract(_raw_log, "\[([0-9]{4})\s"), 0),
+        dns_rcode = arrayindex(regextract(_raw_log, "\[[0-9]{4}\s+\S+\s+(\S+)\]"), 0),
+        dns_qtype = arrayindex(regextract(_raw_log, "\]\s+(\S+)\s+\("), 0),
+        dns_labels = arrayindex(regextract(_raw_log, "\]\s+\S+\s+(\(.*)$"), 0)
+| alter dns_qname = arraystring(regextract(dns_labels, "\(\d+\)([^()]+)"), "."),
+        long_label = if(dns_labels ~= "\((?:2[5-9]|[3-9][0-9]|[1-9][0-9][0-9])\)", 1, 0)
+'''
+
+_DNS_COMP = '''count() as event_count,
+       values(dns_qname) as query_names,
+       values(dns_qtype) as query_types,
+       values(dns_rcode) as rcodes,
+       values(dns_proto) as protocols,
+       values(_raw_log) as events_seen'''
+
+_DNS_ALERT_FIELDS = {
+    "action_remote_ip": "client_ip",
+    "action_external_hostname": "query_names",
+    "eventaction": "query_types",
+    "action_evtlog_message": "events_seen",
+}
+
+
+MODULES = {
+    "dhcp": dict(dataset="msft_dhcp_raw", prefix="Microsoft DHCP — ", file="msdhcp",
+                 common=_DHCP_COMMON, comp=_DHCP_COMP, base_filter=None,
+                 alert_fields=_DHCP_ALERT_FIELDS),
+    "dns": dict(dataset="microsoft_dns_raw", prefix="Microsoft DNS — ", file="msdns",
+                common=_DNS_COMMON, comp=_DNS_COMP, base_filter=_DNS_RESPONSE,
+                alert_fields=_DNS_ALERT_FIELDS),
+}
+
+
+# module, event, title, category, tactic, techniques, filter, alter, post_filter, extra,
+# keys (group + suppression), threshold, span, what, why
+RULES = [
+    dict(
+        module="dhcp", event="dhcp_starvation",
+        title="DHCP Scope Starvation",
+        category="TAMPERING", tactic="TA0040 - Impact",
+        techniques=["T1498 - Network Denial of Service",
+                    "T1499.002 - Endpoint Denial of Service: Service Exhaustion Flood"],
+        filter=r'_raw_log ~= "^(10|14),"',
+        alter='''| alter assign_mac = if(dhcp_event = "10", client_mac, null),
+        exhausted = if(dhcp_event = "14", 1, 0)''',
+        extra=",\n       count_distinct(assign_mac) as distinct_macs,\n       sum(exhausted) as pool_exhausted",
+        keys=["scope"], threshold="distinct_macs >= 15 or pool_exhausted >= 1", span="10m",
+        what="One DHCP scope handed out leases (event 10) to 15 or more distinct MAC "
+             "addresses within 10 minutes, or logged a pool-exhausted event (14).",
+        why="A flood of leases to many spoofed MACs on one scope is DHCP starvation: the "
+            "pool is drained so legitimate clients cannot get an address, often paired with "
+            "a rogue DHCP server for a man-in-the-middle.",
+    ),
+    dict(
+        module="dhcp", event="dhcp_mac_spoof",
+        title="DHCP Lease to Spoofed MAC with Address Conflict",
+        category="TAMPERING", tactic="TA0040 - Impact",
+        techniques=["T1021 - Remote Services", "T1557 - Adversary-in-the-Middle"],
+        filter=r'_raw_log ~= "^(10|13),"',
+        alter='''| alter is_assign = if(dhcp_event = "10", 1, 0),
+        is_conflict = if(dhcp_event = "13", 1, 0)''',
+        extra=",\n       sum(is_assign) as assigns,\n       sum(is_conflict) as conflicts",
+        keys=["client_host", "client_ip"],
+        threshold="assigns >= 1 and conflicts >= 1", span="1h",
+        what="One host/IP got a new lease (event 10) and an address conflict (event 13) "
+             "within the same hour.",
+        why="A lease for a known host from a MAC that is not its real NIC, followed by an "
+            "address conflict when the genuine host is still online, is MAC/NIC spoofing "
+            "— identity impersonation or an adversary-in-the-middle setup.",
+    ),
+    dict(
+        module="dns", event="dns_tunneling",
+        title="DNS Tunneling (Long-Label Query Burst)",
+        category="EXFILTRATION", tactic="TA0010 - Exfiltration",
+        techniques=["T1048.003 - Exfiltration Over Unencrypted Non-C2 Protocol",
+                    "T1071.004 - Application Layer Protocol: DNS"],
+        filter=_DNS_RESPONSE,
+        post_filter='dns_flags = "8081" and long_label = 1',
+        keys=["client_ip"], threshold="event_count >= 15", span="10m",
+        what="One client made 15 or more recursive (non-authoritative) DNS queries carrying a "
+             "label of 25 or more characters within 10 minutes.",
+        why="Long encoded subdomains repeated to one domain are the signature of DNS "
+            "tunnelling — data or C2 smuggled in the query name past egress controls.",
+    ),
+    dict(
+        module="dns", event="dns_dga",
+        title="DGA Domain Beaconing (NXDOMAIN Burst)",
+        category="INFILTRATION", tactic="TA0011 - Command and Control",
+        techniques=["T1568.002 - Dynamic Resolution: Domain Generation Algorithms"],
+        filter=_DNS_RESPONSE,
+        post_filter='dns_flags = "8081" and dns_rcode = "NXDOMAIN"',
+        keys=["client_ip"], threshold="event_count >= 12", span="10m",
+        what="One client received 12 or more recursive NXDOMAIN answers within 10 minutes.",
+        why="Malware using a domain generation algorithm queries many algorithmic names to "
+            "find its live C2 rendezvous; nearly all miss, producing an NXDOMAIN burst from "
+            "a single host that no normal browsing creates.",
+    ),
+    dict(
+        module="dns", event="dns_nxdomain_recon",
+        title="Internal Name Enumeration (Authoritative NXDOMAIN Burst)",
+        category="DISCOVERY", tactic="TA0007 - Discovery",
+        techniques=["T1590.002 - Gather Victim Network Information: DNS",
+                    "T1087 - Account Discovery"],
+        filter=_DNS_RESPONSE,
+        post_filter='dns_flags = "8481" and dns_rcode = "NXDOMAIN"',
+        extra=",\n       count_distinct(dns_qname) as distinct_names",
+        keys=["client_ip"], threshold="distinct_names >= 10", span="10m",
+        what="One client got authoritative NXDOMAIN answers for 10 or more distinct names in "
+             "the AD-integrated zone within 10 minutes.",
+        why="Authoritative NXDOMAIN (not public recursion) means the client is guessing server "
+            "names directly against the internal zone — brute-force enumeration of the AD "
+            "namespace to map targets.",
+    ),
+    dict(
+        module="dns", event="dns_zone_transfer",
+        title="DNS Zone Transfer Attempt (AXFR)",
+        category="DISCOVERY", tactic="TA0007 - Discovery",
+        techniques=["T1590.002 - Gather Victim Network Information: DNS"],
+        filter=_DNS_RESPONSE + r' and _raw_log ~= "\]\s+AXFR"',
+        post_filter='dns_qtype = "AXFR"',
+        keys=["client_ip"], threshold="event_count >= 1", span="1h",
+        what="A client requested a full zone transfer (AXFR, over TCP) of the AD zone.",
+        why="AXFR dumps every record in a zone at once; the server should allow it only to "
+            "its secondaries, so a request from a workstation is reconnaissance or an attempt "
+            "to exfiltrate the whole internal namespace.",
+    ),
+]
+
+
+def _query(r):
+    mod = MODULES[r["module"]]
+    q = f"dataset = {mod['dataset']}\n| filter {r['filter']}\n" + mod["common"]
+    q += r.get("alter", "")
+    if not q.endswith("\n"):
+        q += "\n"
+    if r.get("post_filter"):
+        q += f"| filter {r['post_filter']}\n"
+    keys = r["keys"]
+    by = "".join(f", {k}" for k in keys)
+    q += f"| bin _time span = {r['span']}\n"
+    q += "| comp " + mod["comp"] + r.get("extra", "") + f"\n       by _time{by}\n"
+    q += f"| filter {r['threshold']}\n"
+    return q
+
+
+def build(r):
+    mod = MODULES[r["module"]]
+    name = mod["prefix"] + r["title"]
+    keys = r["keys"]
+    mitre = "; ".join(r["techniques"])
+    return {
+        "name": name,
+        "severity": "SEV_020_LOW",
+        "xql_query": _query(r),
+        "is_enabled": True,
+        "description": r["what"],
+        "alert_name": f"{name} on ${keys[0]}",
+        "alert_category": r["category"],
+        "alert_type": None,
+        "alert_description": (
+            f"What fired: {r['what']}\n\n"
+            f"Why it matters: {r['why']} Assessed severity: Low.\n\n"
+            f"MITRE ATT&CK: {mitre} ({r['tactic']}).\n\n"
+            "Investigate:\n"
+            "  - Read events_seen for the exact raw log lines (client, MAC/query name, rcode).\n"
+            "  - Confirm with the network/AD owner whether the client and activity were "
+            "expected (new device onboarding, a monitoring tool, an authorized scan).\n"
+            f"  - Pivot on the alert's key ({', '.join(keys)}) to the firewall, proxy, Windows "
+            "and identity activity from the same host in the same window.\n"
+            "  - Check the host for other alerts (lateral movement, credential access) that "
+            "would make this part of a chain rather than noise."
+        ),
+        "alert_domain": "DOMAIN_SECURITY",
+        "alert_fields": dict(mod["alert_fields"]),
+        "execution_mode": "SCHEDULED",
+        "search_window": "1 hours",
+        "simple_schedule": "10 minutes",
+        "timezone": "America/New_York",
+        "crontab": "*/10 * * * *",
+        "suppression_enabled": True,
+        "suppression_duration": "1 hours",
+        "suppression_fields": list(keys),
+        "dataset": "alerts",
+        "user_defined_severity": None,
+        "user_defined_category": None,
+        "mitre_defs": {r["tactic"]: list(r["techniques"])},
+        "investigation_query_link": "",
+        "drilldown_query_timeframe": "ALERT",
+        "mapping_strategy": "CUSTOM",   # raw-dataset query + explicit alert_fields
+        "action": "ALERTS",
+        "lookup_mapping": [],
+    }
+
+
+def _bundle_path():
+    return os.path.join(_IMPORTS, "bundle.json")
+
+
+def write():
+    rules = [build(r) for r in RULES]
+    for r, rule in zip(RULES, rules):
+        fn = f"{MODULES[r['module']]['file']}_{r['event']}.json"
+        with open(os.path.join(_IMPORTS, fn), "w", encoding="utf-8") as f:
+            json.dump([rule], f, indent=2)
+            f.write("\n")
+    with open(_bundle_path(), encoding="utf-8") as f:
+        bundle = json.load(f)
+    names = {r["name"] for r in rules}
+    bundle = [b for b in bundle if b.get("name") not in names] + rules
+    with open(_bundle_path(), "w", encoding="utf-8") as f:
+        json.dump(bundle, f, indent=2)
+        f.write("\n")
+    print(f"wrote {len(rules)} rule files + bundle.json ({len(bundle)} rules)")
+
+
+def check(minutes):
+    from integrations.xsiam_client import XsiamClient
+    c = XsiamClient()
+    bad = 0
+    for r in RULES:
+        try:
+            rows = c.xql_query(_query(r), minutes_back=minutes, limit=50)
+            print(f"  {len(rows):>3} hit window(s)  {r['event']}")
+            for row in rows[:2]:
+                print("        ", {k: row.get(k) for k in (r["keys"][0], "event_count")})
+        except Exception as e:  # noqa: BLE001 - report every failing query, keep going
+            bad += 1
+            print(f"  ERROR  {r['event']}: {str(e)[:600]}")
+    return 1 if bad else 0
+
+
+def apply():
+    from integrations.xsiam_client import XsiamClient
+    c = XsiamClient()
+    live = {r["name"]: r for r in c.get_correlation_rules()}
+    failed = 0
+    for rule in (build(r) for r in RULES):
+        cur = live.get(rule["name"])
+        if cur is not None:
+            if all(cur.get(k) == rule[k] for k in ("description", "xql_query", "suppression_fields")):
+                print(f"  exists   {rule['name']}")
+                continue
+            rep = c.insert_correlation_rules([dict(rule, rule_id=cur["rule_id"])])
+            rep = rep.get("reply", rep) or {}
+            now = {r["name"]: r for r in c.get_correlation_rules()}.get(rule["name"]) or {}
+            ok = all(now.get(k) == rule[k] for k in ("description", "xql_query", "suppression_fields"))
+            failed += not ok
+            print(f"  {'updated' if ok else 'FAILED '}  {rule['name']}  {'' if ok else rep}")
+            if not ok:
+                break
+            continue
+        rep = c.insert_correlation_rules([rule])
+        rep = rep.get("reply", rep) or {}
+        ok = rule["name"] in {r["name"] for r in c.get_correlation_rules()}
+        failed += not ok
+        print(f"  {'created' if ok else 'FAILED '}  {rule['name']}  {'' if ok else rep}")
+        if not ok:
+            break
+    return 1 if failed else 0
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--check", action="store_true")
+    ap.add_argument("--minutes", type=int, default=7 * 1440, help="--check window (default 7 days)")
+    ap.add_argument("--apply", action="store_true")
+    args = ap.parse_args()
+    if args.check:
+        return check(args.minutes)
+    if args.apply:
+        return apply()
+    write()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

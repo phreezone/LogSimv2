@@ -1,0 +1,47 @@
+[
+  {
+    "name": "Microsoft DHCP \u2014 DHCP Lease to Spoofed MAC with Address Conflict",
+    "severity": "SEV_020_LOW",
+    "xql_query": "dataset = msft_dhcp_raw\n| filter _raw_log ~= \"^(10|13),\"\n| alter dhcp_event = arrayindex(regextract(_raw_log, \"^(\\d+),\"), 0),\n        dhcp_desc = arrayindex(regextract(_raw_log, \"^\\d+,[^,]*,[^,]*,([^,]*),\"), 0),\n        client_ip = arrayindex(regextract(_raw_log, \"^(?:[^,]*,){4}([^,]*),\"), 0),\n        client_host = arrayindex(regextract(_raw_log, \"^(?:[^,]*,){5}([^,]*),\"), 0),\n        client_mac = arrayindex(regextract(_raw_log, \"^(?:[^,]*,){6}([^,]*),\"), 0),\n        client_user = arrayindex(regextract(_raw_log, \"^(?:[^,]*,){7}([^,]*),\"), 0),\n        txid = arrayindex(regextract(_raw_log, \"^(?:[^,]*,){8}([^,]*),\"), 0)\n| alter scope = coalesce(arrayindex(regextract(client_ip, \"^(\\d+\\.\\d+\\.\\d+)\\.\"), 0),\n                         arrayindex(regextract(client_host, \"^(\\d+\\.\\d+\\.\\d+)\\.\"), 0))\n| alter is_assign = if(dhcp_event = \"10\", 1, 0),\n        is_conflict = if(dhcp_event = \"13\", 1, 0)\n| bin _time span = 1h\n| comp count() as event_count,\n       values(client_host) as client_hosts,\n       values(client_ip) as client_ips,\n       values(client_mac) as client_macs,\n       values(client_user) as client_users,\n       values(dhcp_desc) as descriptions,\n       values(dhcp_event) as event_ids,\n       values(_raw_log) as events_seen,\n       sum(is_assign) as assigns,\n       sum(is_conflict) as conflicts\n       by _time, client_host, client_ip\n| filter assigns >= 1 and conflicts >= 1\n",
+    "is_enabled": true,
+    "description": "One host/IP got a new lease (event 10) and an address conflict (event 13) within the same hour.",
+    "alert_name": "Microsoft DHCP \u2014 DHCP Lease to Spoofed MAC with Address Conflict on $client_host",
+    "alert_category": "TAMPERING",
+    "alert_type": null,
+    "alert_description": "What fired: One host/IP got a new lease (event 10) and an address conflict (event 13) within the same hour.\n\nWhy it matters: A lease for a known host from a MAC that is not its real NIC, followed by an address conflict when the genuine host is still online, is MAC/NIC spoofing \u2014 identity impersonation or an adversary-in-the-middle setup. Assessed severity: Low.\n\nMITRE ATT&CK: T1021 - Remote Services; T1557 - Adversary-in-the-Middle (TA0040 - Impact).\n\nInvestigate:\n  - Read events_seen for the exact raw log lines (client, MAC/query name, rcode).\n  - Confirm with the network/AD owner whether the client and activity were expected (new device onboarding, a monitoring tool, an authorized scan).\n  - Pivot on the alert's key (client_host, client_ip) to the firewall, proxy, Windows and identity activity from the same host in the same window.\n  - Check the host for other alerts (lateral movement, credential access) that would make this part of a chain rather than noise.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "agent_hostname": "client_hosts",
+      "action_remote_ip": "client_ips",
+      "actor_effective_username": "client_users",
+      "eventid": "event_ids",
+      "eventaction": "descriptions",
+      "action_evtlog_message": "events_seen"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "client_host",
+      "client_ip"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0040 - Impact": [
+        "T1021 - Remote Services",
+        "T1557 - Adversary-in-the-Middle"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  }
+]
