@@ -52,7 +52,11 @@ def _now(offset_s=0):
 
 
 def _tor_ip(config):
-    nodes = (config or {}).get("tor_exit_nodes") if isinstance(config, dict) else None
+    try:
+        from modules.tor_enrichment import live_tor_nodes
+    except ImportError:  # pragma: no cover - script-style import
+        from tor_enrichment import live_tor_nodes
+    nodes = live_tor_nodes(config)
     if nodes:
         n = random.choice(nodes)
         return n.get("ip") if isinstance(n, dict) else n

@@ -512,6 +512,15 @@ def _get_random_ip_and_context(config, source_list_key="benign_ingress_sources")
     if source_list_key == "tor_exit_nodes" and not getattr(_THREAT_STATE, "allow_tor", False):
         return _attacker_ip_context(config)
     source_list = config.get(source_list_key, [{}])
+    # A missing key comes back as [{}], which is truthy but carries no address.
+    # Treat that as empty so the live Tor list is fetched instead of emitting a
+    # documentation-range IP labelled as a Tor exit.
+    if source_list_key == "tor_exit_nodes" and not any(s for s in source_list if s):
+        try:
+            from modules.tor_enrichment import live_tor_nodes
+        except ImportError:  # pragma: no cover - script-style import
+            from tor_enrichment import live_tor_nodes
+        source_list = live_tor_nodes(config) or []
     proxy_type = _ANONYMIZER_SOURCE_LISTS.get(source_list_key)
     if not source_list:
         # The Tor list is live-fetched and ships EMPTY in config.json, so this

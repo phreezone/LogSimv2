@@ -38,6 +38,55 @@ _ONIONOO_URL = (
 
 _UA = "LogSim/2.0 (+tor-exit-enrichment)"
 
+# Live Tor exit list. Kept here so both the simulator startup path and standalone
+# generators (sweeps, one-shot verification scripts) read the same current list
+# instead of a shipped static snapshot, which goes stale within weeks.
+_BULK_EXIT_URL = "https://check.torproject.org/torbulkexitlist"
+
+
+def fetch_live_exit_nodes(timeout=30, enrich=True):
+    """Fetch the current Tor bulk exit list as [{"ip": ...}, ...].
+
+    Returns an empty list on any failure. Callers must treat that as "Tor
+    unavailable" rather than substituting a non-Tor address.
+    """
+    try:
+        raw = _get(_BULK_EXIT_URL, timeout).decode("utf-8", "replace")
+    except Exception:
+        return []
+    nodes = [{"ip": ln.strip()} for ln in raw.splitlines() if ln.strip()]
+    if enrich and nodes:
+        nodes, _ = enrich_tor_nodes(nodes, timeout=timeout)
+    return nodes
+
+
+# Process-local cache so a standalone sweep does not re-download the list for
+# every generator it calls. The simulator itself overwrites config['tor_exit_nodes']
+# at startup, so this only serves code paths that never run that fetch.
+_LIVE_NODES_CACHE = None
+_LIVE_NODES_ATTEMPTED = False
+
+
+def live_tor_nodes(config=None, refresh=False, timeout=30):
+    """Tor exit nodes for any module: the config list when populated, else live.
+
+    `config['tor_exit_nodes']` is authoritative because the simulator replaces it
+    with the daily fetch at startup. Standalone generators (sweeps, tests) that
+    never run that fetch get the current list from the Tor Project here instead
+    of a shipped static snapshot, which goes stale within weeks.
+
+    Returns [] when the list cannot be fetched. Callers must treat that as "Tor
+    unavailable", not quietly relabel an ordinary address as a Tor exit.
+    """
+    nodes = (config or {}).get("tor_exit_nodes") if isinstance(config, dict) else None
+    if nodes:
+        return nodes
+    global _LIVE_NODES_CACHE, _LIVE_NODES_ATTEMPTED
+    if refresh or not _LIVE_NODES_ATTEMPTED:
+        _LIVE_NODES_ATTEMPTED = True
+        _LIVE_NODES_CACHE = fetch_live_exit_nodes(timeout=timeout) or []
+    return _LIVE_NODES_CACHE or []
+
 
 def _get(url, timeout):
     req = urllib.request.Request(

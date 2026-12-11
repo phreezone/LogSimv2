@@ -375,6 +375,15 @@ def _random_external_ip():
     return random_external_ip()
 
 
+def _live_tor_nodes(config):
+    """Config's Tor list when the simulator populated it, else the live list."""
+    try:
+        from modules.tor_enrichment import live_tor_nodes
+    except ImportError:  # pragma: no cover - script-style import
+        from tor_enrichment import live_tor_nodes
+    return live_tor_nodes(config)
+
+
 def _rare_external_ip():
     """A public IP from the shared rare-destination pool (session_utils).
 
@@ -1582,9 +1591,10 @@ def _simulate_tor_connection_session(config, internal_host_ip, session_context=N
     """
     dest_ip = _beacon_target_map.get(f"tor::{internal_host_ip}")
     if not dest_ip:
-        tor_nodes = config.get('tor_exit_nodes', [])
+        tor_nodes = _live_tor_nodes(config)
         if tor_nodes:
-            dest_ip = random.choice(tor_nodes).get("ip")
+            node = random.choice(tor_nodes)
+            dest_ip = node.get("ip") if isinstance(node, dict) else str(node)
         if not dest_ip:
             dest_ip = _random_external_ip()
         _beacon_target_map[f"tor::{internal_host_ip}"] = dest_ip
