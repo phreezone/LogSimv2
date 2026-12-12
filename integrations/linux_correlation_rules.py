@@ -135,6 +135,22 @@ _PROCMEM_COMP = ("count() as event_count,\n"
 _PROCMEM_ALERTS = {"agent_hostname": "linux_host", "actor_effective_username": "actor_user",
                    "action_evtlog_message": "commands"}
 
+# --- Process masquerade: auditd SYSCALL with a bracketed kernel-thread comm but a real exe ---
+# A genuine kernel thread has no backing file (exe="(null)") and never execs or opens sockets,
+# so comm="[kworker/...]" with exe="/<real path>" is the invariant violation. SYSCALL carries
+# auid, so the rule keys on the actor. . = a literal quote.
+_MASQ_COMMON = r'''| alter linux_host = ''' + _HOST + r''',
+        kthread_comm = arrayindex(regextract(_raw_log, "comm=.(\[[^\x22]+\])"), 0),
+        proc_exe = arrayindex(regextract(_raw_log, "exe=.(/[^\x22]+)"), 0),
+        actor_uid = arrayindex(regextract(_raw_log, "\bauid=(\d+)"), 0)
+'''
+_MASQ_COMP = ("count() as event_count,\n"
+              "       values(kthread_comm) as kernel_thread_names,\n"
+              "       values(proc_exe) as backing_files,\n"
+              "       values(_raw_log) as events_seen")
+_MASQ_ALERTS = {"agent_hostname": "linux_host", "actor_process_image_name": "kernel_thread_names",
+                "action_evtlog_message": "events_seen"}
+
 
 RULES = [
     dict(
@@ -256,6 +272,30 @@ RULES = [
              "on one host — memory scraping for credentials.",
         why="Process memory holds decrypted keys, tokens and passwords (ssh-agent, sshd, "
             "keyring); dumping it is credential theft, not administration.",
+    ),
+    dict(
+        event="process_masquerade",
+        title="Process Masquerading as a Kernel Thread",
+        category="EVASION", tactic="TA0005 - Defense Evasion",
+        techniques=["T1036.003 - Masquerading: Rename System Utilities"],
+        common=_MASQ_COMMON, comp=_MASQ_COMP, alert_fields=_MASQ_ALERTS,
+        # A SYSCALL whose comm is a bracketed kernel-thread name but whose exe is a real file.
+        # Genuine kernel threads have exe="(null)", so the exe=/ requirement excludes them.
+        filter=r'_raw_log contains "type=SYSCALL" and _raw_log ~= "comm=.\[[^\x22]+\]" and '
+               r'_raw_log ~= "exe=./"',
+        post_filter="kthread_comm != null and proc_exe != null",
+        keys=["linux_host", "actor_uid"],
+        threshold="event_count >= 1", span="10m",
+        provenance=dict(
+            corroborated="Kernel-thread-name masquerade with a userspace backing is a recognised "
+                         "evasion (Falco, auditd rules); gocortexio SignalBench models T1036.003.",
+            observed="Linux implants rename themselves to [kworker/...] / [kthreadd] to hide in "
+                     "`ps`; the userspace exe and socket activity break the kernel-thread invariant."),
+        what="A process with a kernel-thread name (e.g. [kworker/0:0]) executed from, or ran "
+             "with, a real userspace backing file — a masquerade, since genuine kernel threads "
+             "have no backing file.",
+        why="Naming a userspace implant after a kernel worker hides it from eyeballing `ps`; the "
+            "real exe and the syscalls it makes (exec, sockets) are activity no kworker performs.",
     ),
 ]
 

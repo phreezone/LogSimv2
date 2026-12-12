@@ -100,6 +100,7 @@ _THREATS = [
     {"event": "wip_memfd_exec",        "weight": 4},
     {"event": "wip_credential_harvest", "weight": 6},
     {"event": "wip_proc_mem_dump",     "weight": 5},
+    {"event": "wip_process_masquerade", "weight": 4},
     {"event": "wip_selinux_permissive", "weight": 4},
     {"event": "wip_clock_change",      "weight": 3},
     {"event": "wip_sudo_group_add",    "weight": 6},
@@ -2415,6 +2416,41 @@ def _t_proc_mem_dump(config, ctx):
     return seq.lines()
 
 
+_MASQ_NAMES = ("[kworker/0:0]", "[ksoftirqd/0]", "[kthreadd]", "[migration/0]", "[rcu_sched]")
+
+
+def _t_process_masquerade(config, ctx):
+    """Process masquerade (MITRE T1036.003): a userspace binary renames itself to a kernel-thread
+    name via prctl(PR_SET_NAME) so it hides among real kernel workers in `ps`. The tell is a hard
+    invariant violation -- a genuine kworker has no backing file and never execs or opens sockets,
+    so an auditd SYSCALL whose comm is "[kworker/0:0]" but whose exe is a real file (here under
+    /tmp) is the masquerade. Needs an auditd host."""
+    seq, user, src, pid, port, sid, tty = _human_session(config, ctx, where=lambda h: h.get("auditd"))
+    if not seq.host.get("auditd"):
+        return seq.lines()
+    auid, ses = _uid(user), sid % 10000
+    seq.gap(5, 40)
+    name = random.choice(_MASQ_NAMES)
+    exe = f"/tmp/.sb-{random.randint(1000, 9999)}/{name.strip('[]').split('/')[0]}"
+    ppid, p = _pid(), _pid()
+
+    def rec(syscall):
+        def _r(dt):
+            return (f'type=SYSCALL msg=audit({dt.timestamp():.3f}:{random.randint(100000, 999999)}): '
+                    f'arch=c000003e syscall={syscall} success=yes exit=0 '
+                    f'a0=7ffc{random.randint(0, 0xffffffff):08x} a1=0 a2=0 a3=0 items=0 ppid={ppid} '
+                    f'pid={p} auid={auid} uid=0 gid=0 euid=0 suid=0 fsuid=0 egid=0 sgid=0 fsgid=0 '
+                    f'tty=pts{ses % 4} ses={ses} comm="{name}" exe="{exe}" {_SUBJ} key="masquerade"')
+        return _r
+    # execve of the masquerading binary, then a socket() -- a real kworker does neither.
+    seq.add(_USER, _INFO, "audispd", rec(59))
+    seq.gap(0.2, 2)
+    seq.add(_USER, _INFO, "audispd", rec(41))
+    seq.gap(10, 120)
+    _ssh_close(seq, user, src, pid, port, sid)
+    return seq.lines()
+
+
 def _t_firewall_disable(config, ctx):
     """The host firewall turned off: `ufw disable` on the Ubuntu servers that run ufw (ufw
     logs nothing itself; the sudo line is the record), firewalld stopped and disabled on
@@ -3025,6 +3061,7 @@ _THREAT_FUNCS = {
     "wip_memfd_exec":        _t_memfd_exec,
     "wip_credential_harvest": _t_credential_harvest,
     "wip_proc_mem_dump":     _t_proc_mem_dump,
+    "wip_process_masquerade": _t_process_masquerade,
     "wip_selinux_permissive": _t_selinux_permissive,
     "wip_clock_change":      _t_clock_change,
     "wip_sudo_group_add":    _t_sudo_group_add,
