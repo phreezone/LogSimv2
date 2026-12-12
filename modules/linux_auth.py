@@ -97,6 +97,7 @@ _THREATS = [
     {"event": "wip_firewall_disable",  "weight": 5},
     {"event": "wip_disable_security_tools", "weight": 6},
     {"event": "wip_lolbin_exec",       "weight": 5},
+    {"event": "wip_memfd_exec",        "weight": 4},
     {"event": "wip_selinux_permissive", "weight": 4},
     {"event": "wip_clock_change",      "weight": 3},
     {"event": "wip_sudo_group_add",    "weight": 6},
@@ -2323,6 +2324,42 @@ def _t_lolbin_exec(config, ctx):
     return seq.lines()
 
 
+def _t_memfd_exec(config, ctx):
+    """Fileless ELF execution (MITRE T1620): a loader compiled in /tmp runs an ELF straight
+    from an anonymous in-memory file (memfd_create + fexecve), so nothing touches disk. The
+    empty-name memfd_create is an eBPF/EDR fingerprint; in auditd syslog the observable is the
+    execve whose exe is backed by /memfd:... (deleted). Needs an auditd host. (BPFDoor /
+    Symbiote class.)"""
+    seq, user, src, pid, port, sid, tty = _human_session(config, ctx, where=lambda h: h.get("auditd"))
+    if not seq.host.get("auditd"):
+        return seq.lines()
+    auid, ses = _uid(user), sid % 10000
+    seq.gap(5, 40)
+    # Staging: compile a small loader in /tmp, then run it (the gcc -> /tmp -> exec precursor).
+    tmp = f"/tmp/.sb-{random.randint(1000, 9999)}"
+    _audit_execve(seq, ["gcc", "-O2", "-o", f"{tmp}/loader", f"{tmp}/loader.c"], auid, ses,
+                  exe="/usr/bin/gcc", key="memfd")
+    seq.gap(0.3, 2)
+    _audit_execve(seq, [f"{tmp}/loader"], auid, ses, exe=f"{tmp}/loader", key="memfd")
+    seq.gap(0.2, 1)
+    # The payload fexecve'd from the memfd: auditd records exe="/memfd:<name> (deleted)".
+    serial, ppid, p = random.randint(100000, 999999), _pid(), _pid()
+    payload = random.choice(("sshd", "kworker", "dbus-daemon", "systemd-udevd", ""))
+    memfd, comm = f"/memfd:{payload} (deleted)", (payload or "loader")[:15]
+
+    def rec(dt):
+        return (f'type=SYSCALL msg=audit({dt.timestamp():.3f}:{serial}): arch=c000003e syscall=59 '
+                f'success=yes exit=0 a0=7ffc{random.randint(0, 0xffffffff):08x} '
+                f'a1=7ffc{random.randint(0, 0xffffffff):08x} a2=7ffc{random.randint(0, 0xffffffff):08x} '
+                f'a3=0 items=0 ppid={ppid} pid={p} auid={auid} uid=0 gid=0 euid=0 suid=0 fsuid=0 '
+                f'egid=0 sgid=0 fsgid=0 tty=pts{ses % 4} ses={ses} comm="{comm}" exe="{memfd}" '
+                f'{_SUBJ} key="memfd"')
+    seq.add(_USER, _INFO, "audispd", rec)
+    seq.gap(10, 120)
+    _ssh_close(seq, user, src, pid, port, sid)
+    return seq.lines()
+
+
 def _t_firewall_disable(config, ctx):
     """The host firewall turned off: `ufw disable` on the Ubuntu servers that run ufw (ufw
     logs nothing itself; the sudo line is the record), firewalld stopped and disabled on
@@ -2930,6 +2967,7 @@ _THREAT_FUNCS = {
     "wip_firewall_disable":  _t_firewall_disable,
     "wip_disable_security_tools": _t_disable_security_tools,
     "wip_lolbin_exec":       _t_lolbin_exec,
+    "wip_memfd_exec":        _t_memfd_exec,
     "wip_selinux_permissive": _t_selinux_permissive,
     "wip_clock_change":      _t_clock_change,
     "wip_sudo_group_add":    _t_sudo_group_add,

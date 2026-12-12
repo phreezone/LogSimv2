@@ -78,6 +78,21 @@ _LOLBIN_COMP = ("count() as event_count,\n"
 _LOLBIN_ALERTS = {"agent_hostname": "linux_host", "actor_process_image_name": "binaries",
                   "action_evtlog_message": "events_seen"}
 
+# --- Fileless memfd exec: auditd SYSCALL record whose exe is anonymous memory ---
+# A process executed from a memfd shows exe="/memfd:<name> (deleted)" in the SYSCALL record,
+# which (unlike EXECVE) also carries auid, so this rule keys on the actor. . = a literal quote.
+_MEMFD_COMMON = r'''| alter linux_host = ''' + _HOST + r''',
+        memfd_exe = arrayindex(regextract(_raw_log, "exe=.(/memfd:[^\x22]*)"), 0),
+        proc_comm = arrayindex(regextract(_raw_log, "comm=.([^\x22]+)"), 0),
+        actor_uid = arrayindex(regextract(_raw_log, "\bauid=(\d+)"), 0)
+'''
+_MEMFD_COMP = ("count() as event_count,\n"
+               "       values(proc_comm) as process_names,\n"
+               "       values(memfd_exe) as memfd_paths,\n"
+               "       values(_raw_log) as events_seen")
+_MEMFD_ALERTS = {"agent_hostname": "linux_host", "actor_process_image_name": "process_names",
+                 "action_evtlog_message": "events_seen"}
+
 
 RULES = [
     dict(
@@ -128,6 +143,29 @@ RULES = [
              "EXECVE event.",
         why="These binaries almost never fork a shell in normal use; the shell-out argv is the "
             "signature of GTFOBins privilege escalation or parent-process evasion.",
+    ),
+    dict(
+        event="memfd_exec",
+        title="Fileless ELF Execution from Anonymous Memory (memfd)",
+        category="EVASION", tactic="TA0005 - Defense Evasion",
+        techniques=["T1620 - Reflective Code Loading"],
+        common=_MEMFD_COMMON, comp=_MEMFD_COMP, alert_fields=_MEMFD_ALERTS,
+        # An execve SYSCALL whose exe is backed by an anonymous memfd. /memfd: specifically,
+        # not any "(deleted)" path, so a binary updated while running is not caught.
+        filter=r'_raw_log contains "type=SYSCALL" and _raw_log ~= "exe=./memfd:"',
+        post_filter="memfd_exe != null",
+        keys=["linux_host", "actor_uid"],
+        threshold="event_count >= 1", span="10m",
+        provenance=dict(
+            corroborated="Elastic, Falco and Sysdig cover the memfd_create+fexecve pair "
+                         "natively; gocortexio SignalBench models it as T1620.",
+            observed="Fileless-ELF pattern of BPFDoor, Symbiote and most modern Linux implants; "
+                     "the empty-name memfd is an eBPF/EDR fingerprint, auditd shows the execve "
+                     "backed by /memfd:... (deleted)."),
+        what="A process executed from an anonymous in-memory file (exe backed by /memfd:... "
+             "(deleted)) — fileless ELF execution that leaves nothing on disk.",
+        why="Running an ELF straight from a memfd bypasses on-disk AV/YARA and inotify watches; "
+            "it is the hallmark of modern Linux implants (BPFDoor, Symbiote).",
     ),
 ]
 
