@@ -128,6 +128,8 @@ _THREATS = [
     {"event": "wip_linux_fileless_implant", "weight": 2},
     {"event": "wip_linux_cred_theft_lateral", "weight": 2},
     {"event": "wip_linux_c2_crossfeed", "weight": 2},
+    {"event": "wip_linux_cred_to_cloud", "weight": 2},
+    {"event": "wip_linux_to_ad_lateral", "weight": 2},
 ]
 
 
@@ -3186,6 +3188,65 @@ def _t_linux_c2_crossfeed(config, ctx):
     return seq.lines()
 
 
+def _t_linux_cred_to_cloud(config, ctx):
+    """ATTACK PATH (cross-module) -- a stolen Linux credential reused for a cloud sign-in. An actor
+    with sudo on a Linux host reads another user's secrets (SSH key, cloud credentials, shadow),
+    then that victim's credential authenticates from a rare external address -- surfacing as a Duo
+    sign-in for the victim from an anomalous location (cisco_duo, via the duo_unix_auth bus). The
+    Linux theft and the Duo sign-in join on the victim's username."""
+    seq, attacker, src, pid, port, sid, tty = _human_session(config, ctx)
+    h = seq.host
+    victim, _v = _person(config, ctx)
+    t = 0
+    while victim == attacker and t < 3:
+        victim, _v = _person(config, ctx)
+        t += 1
+    seq.gap(10, 60)
+    for cmd in (f"/usr/bin/cat /home/{victim}/.ssh/id_rsa",
+                f"/usr/bin/cat /home/{victim}/.aws/credentials",
+                "/usr/bin/cp /etc/shadow /tmp/.s"):
+        _sudo(seq, attacker, cmd, tty=tty)
+        seq.gap(0.3, 2)
+        _sudo_end(seq)
+    seq.gap(20, 120)
+    badip = rare_external_ip()
+    seq.hook(lambda ts: xfeed_publish("duo_unix_auth",
+             {"username": victim, "client_ip": badip, "host": h["hostname"], "ts": ts}))
+    seq.gap(10, 60)
+    _ssh_close(seq, attacker, src, pid, port, sid)
+    return seq.lines()
+
+
+def _t_linux_to_ad_lateral(config, ctx):
+    """ATTACK PATH (cross-module) -- stolen Linux credentials replayed against Active Directory.
+    After harvesting credentials on a compromised Linux host, the attacker requests Kerberos TGTs
+    for several different users from that one host, so the Windows DC logs a burst of 4768/4769
+    for many identities all sourced from one Linux server IP (windows_events, via the
+    kerberos_password_logon bus). The Linux compromise and the DC Kerberos burst join on the
+    server IP."""
+    seq, attacker, src, pid, port, sid, tty = _human_session(config, ctx)
+    h = seq.host
+    seq.gap(10, 60)
+    _sudo(seq, attacker, "/usr/bin/cp /etc/shadow /tmp/.s", tty=tty)
+    seq.gap(0.3, 2)
+    _sudo_end(seq)
+    seq.gap(10, 40)
+    victims, want = [], random.randint(5, 7)
+    for _ in range(12):
+        v, _s = _person(config, ctx)
+        if v != attacker and v not in victims:
+            victims.append(v)
+        if len(victims) >= want:
+            break
+    for v in victims:
+        seq.hook(lambda ts, vv=v: xfeed_publish("kerberos_password_logon",
+                 {"username": vv, "client_ip": h["ip"], "host": h["hostname"], "ts": ts}))
+        seq.gap(0.5, 4)
+    seq.gap(10, 60)
+    _ssh_close(seq, attacker, src, pid, port, sid)
+    return seq.lines()
+
+
 def _t_linux_killchain(config, ctx):
     """A full chain across feeds: an internet source brute-forces the exposed SFTP server,
     a partner account falls and its files are pulled, the credential is reused to pivot to
@@ -3285,6 +3346,8 @@ _THREAT_FUNCS = {
     "wip_linux_fileless_implant": _t_linux_fileless_implant,
     "wip_linux_cred_theft_lateral": _t_linux_cred_theft_lateral,
     "wip_linux_c2_crossfeed": _t_linux_c2_crossfeed,
+    "wip_linux_cred_to_cloud": _t_linux_cred_to_cloud,
+    "wip_linux_to_ad_lateral": _t_linux_to_ad_lateral,
 }
 
 
