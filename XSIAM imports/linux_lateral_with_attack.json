@@ -1,0 +1,45 @@
+[
+  {
+    "name": "Linux \u2014 Lateral Movement with Attack Activity (Cross-Host Chain)",
+    "severity": "SEV_040_MEDIUM",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: Correlating an account's cross-host logins with hands-on-keyboard attack activity is standard lateral-movement detection; SignalBench models SSH lateral movement (T1021.004).\n//   Observed: After stealing a key or password, operators reuse it to pivot server to server; the pivot plus credential/execution activity is the hands-on chain.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"Accepted \\S+ for \" or _raw_log ~= \"(COMMAND=.*(?:pkill|kill|systemctl (?:stop|disable)).*(?:falcon-sensor|crowdstrike|cortex-xdr|cortex-agent|traps_pmd|cb-response|cbagentd|carbonblack|wazuh-agent|osqueryd|osquery|falcod?|sysdig|clamd|clamav|s1agent|sentinelone|xagt|mdatp)|ufw disable|systemctl (?:stop|disable --now) firewalld|setenforce 0|auditctl -e 0|service auditd stop|truncate -s0 /var/log|comm=.\\[[^\\x22]+\\].*exe=./|exe=.(?:/tmp|/dev/shm|/home/[^\\x22/]+/\\.local/bin)\\S*/(?:ls|ps|sudo|ssh|curl|wget|whoami|id|netstat)|/etc/(?:shadow|gshadow)|id_(?:rsa|ed25519|dsa|ecdsa)|\\.(?:aws/credentials|kube/config|git-credentials|netrc|docker/config)|AKIA(?:[0-9A-Z]{16}|\\[0-9A-Z\\])|BEGIN.*PRIVATE.?KEY|/proc/\\d+/mem|\\bgcore\\b|BEGIN\\{system\\(|pty\\.spawn\\(|--checkpoint-action=exec=|:!/(?:usr/)?bin/|exe=./memfd:|-exec. a\\d+=./(?:usr/)?bin/(?:sh|bash|dash)|/dev/tcp/|curl -fsSL http|\\)\\s*\\|\\s*sh\\b|crontab\\[|systemctl enable --now|authorized_keys|tee -a /home/\\S+/\\.bashrc|/etc/cron\\.d/|msr: Write to unrecognized MSR)\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        actor_user = coalesce(arrayindex(regextract(_raw_log, \"Accepted \\S+ for (?:user )?(\\S+) from\"), 0),\n                              arrayindex(regextract(_raw_log, \"sudo:\\s+(\\S+)\\s+:\\s\"), 0)),\n        is_login = if(_raw_log ~= \"Accepted \\S+ for (?:user )?\\S+ from\", 1, 0),\n        attack_flag = if(_raw_log ~= \"(COMMAND=.*(?:pkill|kill|systemctl (?:stop|disable)).*(?:falcon-sensor|crowdstrike|cortex-xdr|cortex-agent|traps_pmd|cb-response|cbagentd|carbonblack|wazuh-agent|osqueryd|osquery|falcod?|sysdig|clamd|clamav|s1agent|sentinelone|xagt|mdatp)|ufw disable|systemctl (?:stop|disable --now) firewalld|setenforce 0|auditctl -e 0|service auditd stop|truncate -s0 /var/log|comm=.\\[[^\\x22]+\\].*exe=./|exe=.(?:/tmp|/dev/shm|/home/[^\\x22/]+/\\.local/bin)\\S*/(?:ls|ps|sudo|ssh|curl|wget|whoami|id|netstat)|/etc/(?:shadow|gshadow)|id_(?:rsa|ed25519|dsa|ecdsa)|\\.(?:aws/credentials|kube/config|git-credentials|netrc|docker/config)|AKIA(?:[0-9A-Z]{16}|\\[0-9A-Z\\])|BEGIN.*PRIVATE.?KEY|/proc/\\d+/mem|\\bgcore\\b|BEGIN\\{system\\(|pty\\.spawn\\(|--checkpoint-action=exec=|:!/(?:usr/)?bin/|exe=./memfd:|-exec. a\\d+=./(?:usr/)?bin/(?:sh|bash|dash)|/dev/tcp/|curl -fsSL http|\\)\\s*\\|\\s*sh\\b|crontab\\[|systemctl enable --now|authorized_keys|tee -a /home/\\S+/\\.bashrc|/etc/cron\\.d/|msr: Write to unrecognized MSR)\", 1, 0)\n| alter login_host = if(is_login = 1, linux_host, null)\n| filter actor_user != null\n| bin _time span = 1h\n| comp count() as event_count,\n       count_distinct(login_host) as hosts_logged_in,\n       sum(attack_flag) as attack_events,\n       values(login_host) as login_hosts,\n       values(_raw_log) as events_seen\n       by _time, actor_user\n| filter hosts_logged_in >= 2 and attack_events >= 1\n",
+    "is_enabled": true,
+    "description": "One account logged into two or more Linux hosts and also triggered at least one attack-stage signal (credential access, execution, defense evasion, persistence) within an hour.",
+    "alert_name": "Linux \u2014 Lateral Movement with Attack Activity (Cross-Host Chain) on $actor_user",
+    "alert_category": "LATERAL_MOVEMENT",
+    "alert_type": null,
+    "alert_description": "What fired: One account logged into two or more Linux hosts and also triggered at least one attack-stage signal (credential access, execution, defense evasion, persistence) within an hour.\n\nWhy it matters: Benign admins pivot across many hosts but do not trip the attack signatures; a pivoting account that also runs hands-on-keyboard attack activity is an intrusion spreading laterally. Tune by excluding a known automation account on actor_user. Assessed severity: Low.\n\nMITRE ATT&CK: T1021.004 - Remote Services: SSH; T1570 - Lateral Tool Transfer (TA0008 - Lateral Movement).\n\nInvestigate:\n  - Read commands/events_seen for the exact sudo lines and which agents were hit.\n  - Confirm with the host/security owner whether this was planned maintenance (change ticket) or an intrusion \u2014 a sweep across several agents is rarely planned.\n  - Pivot on the alert's key (actor_user) to the host's other activity in the same window (new accounts, cron/systemd persistence, mass file writes).\n  - Tune by excluding a legitimate maintenance account on the actor_user field, not in the rule.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "actor_effective_username": "actor_user",
+      "agent_hostname": "login_hosts",
+      "action_evtlog_message": "events_seen"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "actor_user"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0008 - Lateral Movement": [
+        "T1021.004 - Remote Services: SSH"
+      ],
+      "TA0006 - Credential Access": [
+        "T1003 - OS Credential Dumping"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  }
+]

@@ -219,6 +219,27 @@ _KC_MITRE = {"TA0005 - Defense Evasion": ["T1562.001 - Impair Defenses: Disable 
              "TA0003 - Persistence": ["T1053.003 - Scheduled Task/Job: Cron"],
              "TA0040 - Impact": ["T1496 - Resource Hijacking"]}
 
+# --- PATH-LEVEL (cross-host): lateral movement with attack activity ---
+# One account logs into two or more hosts AND trips at least one attack-stage signal. Benign
+# admins pivot across many hosts but never match the high-fidelity attack signatures (measured
+# 0), so the attack-stage requirement -- not the host count -- is what keeps this out of the
+# admin-jump-host false positives, and it needs no hardcoded server-subnet list. Attributed by
+# username (the SSH Accepted line and the sudo attack commands both carry it).
+_LAT_COMMON = r'''| alter linux_host = ''' + _HOST + r''',
+        actor_user = coalesce(arrayindex(regextract(_raw_log, "Accepted \S+ for (?:user )?(\S+) from"), 0),
+                              arrayindex(regextract(_raw_log, "sudo:\s+(\S+)\s+:\s"), 0)),
+        is_login = if(_raw_log ~= "Accepted \S+ for (?:user )?\S+ from", 1, 0),
+        attack_flag = if(_raw_log ~= "''' + _KC_ANY + r'''", 1, 0)
+| alter login_host = if(is_login = 1, linux_host, null)
+'''
+_LAT_COMP = ("count() as event_count,\n"
+             "       count_distinct(login_host) as hosts_logged_in,\n"
+             "       sum(attack_flag) as attack_events,\n"
+             "       values(login_host) as login_hosts,\n"
+             "       values(_raw_log) as events_seen")
+_LAT_ALERTS = {"actor_effective_username": "actor_user", "agent_hostname": "login_hosts",
+               "action_evtlog_message": "events_seen"}
+
 
 RULES = [
     dict(
@@ -415,6 +436,35 @@ RULES = [
              "credential access, execution, C2, persistence, impact) within an hour.",
         why="A single host exhibiting several kill-chain stages together is an active, "
             "multi-stage intrusion, not isolated noise; the attack_stages field shows the chain.",
+    ),
+    dict(
+        event="lateral_with_attack",
+        title="Lateral Movement with Attack Activity (Cross-Host Chain)",
+        category="LATERAL_MOVEMENT", tactic="TA0008 - Lateral Movement",
+        techniques=["T1021.004 - Remote Services: SSH", "T1570 - Lateral Tool Transfer"],
+        severity="SEV_040_MEDIUM",
+        mitre_defs={"TA0008 - Lateral Movement": ["T1021.004 - Remote Services: SSH"],
+                    "TA0006 - Credential Access": ["T1003 - OS Credential Dumping"]},
+        common=_LAT_COMMON, comp=_LAT_COMP, alert_fields=_LAT_ALERTS,
+        # Pre-select SSH accepts and any attack-stage line; attribute by username; fire when one
+        # account both logged into >=2 hosts and tripped >=1 attack-stage signal in the window.
+        # The attack_events requirement is the false-positive guard against benign admin pivots.
+        filter='_raw_log ~= "Accepted \\S+ for " or _raw_log ~= "' + _KC_ANY + '"',
+        post_filter="actor_user != null",
+        keys=["actor_user"],
+        threshold="hosts_logged_in >= 2 and attack_events >= 1", span="1h",
+        provenance=dict(
+            corroborated="Correlating an account's cross-host logins with hands-on-keyboard "
+                         "attack activity is standard lateral-movement detection; SignalBench "
+                         "models SSH lateral movement (T1021.004).",
+            observed="After stealing a key or password, operators reuse it to pivot server to "
+                     "server; the pivot plus credential/execution activity is the hands-on chain."),
+        what="One account logged into two or more Linux hosts and also triggered at least one "
+             "attack-stage signal (credential access, execution, defense evasion, persistence) "
+             "within an hour.",
+        why="Benign admins pivot across many hosts but do not trip the attack signatures; a "
+            "pivoting account that also runs hands-on-keyboard attack activity is an intrusion "
+            "spreading laterally. Tune by excluding a known automation account on actor_user.",
     ),
 ]
 
