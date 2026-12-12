@@ -170,6 +170,55 @@ _PATHHIJACK_COMP = ("count() as event_count,\n"
 _PATHHIJACK_ALERTS = {"agent_hostname": "linux_host", "actor_process_image_name": "hijacked_commands",
                       "action_file_name": "exe_paths", "action_evtlog_message": "events_seen"}
 
+# --- PATH-LEVEL: multi-stage intrusion (kill chain) on one host ---
+# Classify each line into the ATT&CK tactic it evidences (reusing the component rules'
+# signatures), then fire when one host shows >=3 distinct tactics in an hour -- an active
+# intrusion, not a single stray event. Benign hosts show 0-1 of these high-fidelity signals.
+# Each line is classified once (first match wins). . = a literal quote, [^\x22] = not a quote.
+_SIG_EVASION = (r"COMMAND=.*(?:pkill|kill|systemctl (?:stop|disable)).*(?:" + _AGENTS + r")|"
+                r"ufw disable|systemctl (?:stop|disable --now) firewalld|setenforce 0|"
+                r"auditctl -e 0|service auditd stop|truncate -s0 /var/log|"
+                r"comm=.\[[^\x22]+\].*exe=./|"
+                r"exe=.(?:/tmp|/dev/shm|/home/[^\x22/]+/\.local/bin)\S*/(?:ls|ps|sudo|ssh|curl|wget|whoami|id|netstat)")
+_SIG_CRED = _CRED_SIG + r"|/proc/\d+/mem|\bgcore\b"
+_SIG_EXEC = (r"BEGIN\{system\(|pty\.spawn\(|--checkpoint-action=exec=|:!/(?:usr/)?bin/|"
+             r"exe=./memfd:|-exec. a\d+=./(?:usr/)?bin/(?:sh|bash|dash)")
+_SIG_C2 = r"/dev/tcp/|curl -fsSL http|\)\s*\|\s*sh\b"
+_SIG_PERSIST = r"crontab\[|systemctl enable --now|authorized_keys|tee -a /home/\S+/\.bashrc|/etc/cron\.d/"
+_SIG_IMPACT = r"msr: Write to unrecognized MSR"
+
+_KC_STAGES = [(_SIG_EVASION, "defense_evasion"), (_SIG_CRED, "credential_access"),
+              (_SIG_EXEC, "execution"), (_SIG_C2, "command_and_control"),
+              (_SIG_PERSIST, "persistence"), (_SIG_IMPACT, "impact")]
+
+
+def _kc_classifier():
+    expr = "null"
+    for sig, label in reversed(_KC_STAGES):
+        expr = f'if(_raw_log ~= "{sig}", "{label}",\n           {expr})'
+    return expr
+
+
+_KC_ANY = "(" + "|".join(sig for sig, _ in _KC_STAGES) + ")"
+_KC_COMMON = r'''| alter linux_host = ''' + _HOST + r''',
+        kc_actor = coalesce(arrayindex(regextract(_raw_log, "sudo:\s+(\S+)\s+:\s"), 0),
+                            arrayindex(regextract(_raw_log, "\bauid=(\d+)"), 0),
+                            arrayindex(regextract(_raw_log, "Accepted \S+ for (?:user )?(\S+) from"), 0))
+| alter kc_stage = ''' + _kc_classifier() + '''
+'''
+_KC_COMP = ("count() as event_count,\n"
+            "       count_distinct(kc_stage) as stages_seen,\n"
+            "       values(kc_stage) as attack_stages,\n"
+            "       values(kc_actor) as actors,\n"
+            "       values(_raw_log) as events_seen")
+_KC_ALERTS = {"agent_hostname": "linux_host", "actor_effective_username": "actors",
+              "action_evtlog_message": "events_seen"}
+_KC_MITRE = {"TA0005 - Defense Evasion": ["T1562.001 - Impair Defenses: Disable or Modify Tools"],
+             "TA0006 - Credential Access": ["T1003 - OS Credential Dumping"],
+             "TA0002 - Execution": ["T1059 - Command and Scripting Interpreter"],
+             "TA0003 - Persistence": ["T1053.003 - Scheduled Task/Job: Cron"],
+             "TA0040 - Impact": ["T1496 - Resource Hijacking"]}
+
 
 RULES = [
     dict(
@@ -340,6 +389,33 @@ RULES = [
         why="These utilities always live in /bin or /usr/bin; a copy run from a writable "
             "directory ahead of them in PATH is command interception, not normal execution.",
     ),
+    dict(
+        event="multistage_intrusion",
+        title="Multi-Stage Intrusion on a Linux Host (Kill Chain)",
+        category="TAMPERING", tactic="TA0040 - Impact",
+        techniques=["T1562.001 - Impair Defenses", "T1003 - OS Credential Dumping",
+                    "T1496 - Resource Hijacking"],
+        severity="SEV_040_MEDIUM", mitre_defs=_KC_MITRE,
+        common=_KC_COMMON, comp=_KC_COMP, alert_fields=_KC_ALERTS,
+        # Pre-select lines matching any stage signature, classify each into its ATT&CK tactic,
+        # then require >=3 distinct tactics on one host in the window. This is the path-level
+        # detection: it fires on all three attack paths (ransomware chain, fileless implant,
+        # cred-theft-to-lateral) and on any real multi-stage intrusion, where the component
+        # rules each see only their own slice.
+        filter='_raw_log ~= "' + _KC_ANY + '"',
+        post_filter="kc_stage != null",
+        keys=["linux_host"],
+        threshold="stages_seen >= 3", span="1h",
+        provenance=dict(
+            corroborated="Multi-tactic co-occurrence on one host is the standard kill-chain "
+                         "correlation (XSIAM case-grouping, SOC runbooks); SignalBench chains it.",
+            observed="Linux ransomware and implant operators run exactly this sequence -- disable "
+                     "defenses, steal credentials, execute, persist, impact -- within minutes."),
+        what="One Linux host showed three or more distinct ATT&CK tactics (defense evasion, "
+             "credential access, execution, C2, persistence, impact) within an hour.",
+        why="A single host exhibiting several kill-chain stages together is an active, "
+            "multi-stage intrusion, not isolated noise; the attack_stages field shows the chain.",
+    ),
 ]
 
 
@@ -372,7 +448,7 @@ def build(r):
     mitre = "; ".join(r["techniques"])
     return {
         "name": name,
-        "severity": "SEV_020_LOW",
+        "severity": r.get("severity", "SEV_020_LOW"),
         "xql_query": _query(r),
         "is_enabled": True,
         "description": r["what"],
@@ -405,7 +481,7 @@ def build(r):
         "dataset": "alerts",
         "user_defined_severity": None,
         "user_defined_category": None,
-        "mitre_defs": {r["tactic"]: list(r["techniques"])},
+        "mitre_defs": r.get("mitre_defs") or {r["tactic"]: list(r["techniques"])},
         "investigation_query_link": "",
         "drilldown_query_timeframe": "ALERT",
         "mapping_strategy": "CUSTOM",
