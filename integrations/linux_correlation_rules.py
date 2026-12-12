@@ -118,6 +118,23 @@ _CRED_COMP = ("count() as event_count,\n"
 _CRED_ALERTS = {"agent_hostname": "linux_host", "actor_effective_username": "actor_user",
                 "action_evtlog_message": "commands"}
 
+# --- Process-memory dump: sudo COMMAND= reading /proc/<pid>/mem or gcore (real benign class) ---
+_PROCMEM_COMMON = r'''| alter linux_host = ''' + _HOST + r''',
+        actor_user = arrayindex(regextract(_raw_log, "sudo:\s+(\S+)\s+:\s"), 0),
+        sudo_command = arrayindex(regextract(_raw_log, "COMMAND=(.*)$"), 0)
+| alter dump_method = if(sudo_command ~= "\bgcore\b", "gcore",
+                      if(sudo_command ~= "/proc/\d+/mem", "proc_mem_read", null)),
+        target_pid = coalesce(arrayindex(regextract(sudo_command, "/proc/(\d+)/mem"), 0),
+                              arrayindex(regextract(sudo_command, "gcore\s+(?:-o\s+\S+\s+)?(\d+)"), 0))
+'''
+_PROCMEM_COMP = ("count() as event_count,\n"
+                 "       values(dump_method) as methods,\n"
+                 "       values(target_pid) as target_pids,\n"
+                 "       values(sudo_command) as commands,\n"
+                 "       values(_raw_log) as events_seen")
+_PROCMEM_ALERTS = {"agent_hostname": "linux_host", "actor_effective_username": "actor_user",
+                   "action_evtlog_message": "commands"}
+
 
 RULES = [
     dict(
@@ -216,6 +233,29 @@ RULES = [
              "one host within 10 minutes.",
         why="Reaching across several credential stores in one session is collection for "
             "offline cracking, lateral movement and cloud pivots, not routine administration.",
+    ),
+    dict(
+        event="proc_mem_dump",
+        title="Process Memory Dump for Credentials",
+        category="CREDENTIAL_ACCESS", tactic="TA0006 - Credential Access",
+        techniques=["T1003.007 - OS Credential Dumping: Proc Filesystem"],
+        common=_PROCMEM_COMMON, comp=_PROCMEM_COMP, alert_fields=_PROCMEM_ALERTS,
+        # A sudo command reading another process's memory (/proc/<pid>/mem) or gcore. maps-only
+        # reads do not fire (dump_method requires mem or gcore); surface actor_user to exclude a
+        # legitimate crash-debugging account.
+        filter=r'_raw_log contains "COMMAND=" and _raw_log ~= "(/proc/\d+/mem|\bgcore\b)"',
+        post_filter="dump_method != null",
+        keys=["linux_host", "actor_user"],
+        threshold="event_count >= 1", span="10m",
+        provenance=dict(
+            corroborated="/proc/<pid>/mem and gcore memory scraping is a recognised credential-"
+                         "dump technique (Cortex/EDR, auditd rules); SignalBench models T1003.007.",
+            observed="The Linux equivalent of LSASS dumping: ssh-agent, sshd and gnome-keyring "
+                     "memory is scraped for decrypted keys, tokens and passwords."),
+        what="An actor read another process's memory via /proc/<pid>/mem or gcore through sudo "
+             "on one host — memory scraping for credentials.",
+        why="Process memory holds decrypted keys, tokens and passwords (ssh-agent, sshd, "
+            "keyring); dumping it is credential theft, not administration.",
     ),
 ]
 

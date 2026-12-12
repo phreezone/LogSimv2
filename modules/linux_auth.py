@@ -99,6 +99,7 @@ _THREATS = [
     {"event": "wip_lolbin_exec",       "weight": 5},
     {"event": "wip_memfd_exec",        "weight": 4},
     {"event": "wip_credential_harvest", "weight": 6},
+    {"event": "wip_proc_mem_dump",     "weight": 5},
     {"event": "wip_selinux_permissive", "weight": 4},
     {"event": "wip_clock_change",      "weight": 3},
     {"event": "wip_sudo_group_add",    "weight": 6},
@@ -2391,6 +2392,29 @@ def _t_credential_harvest(config, ctx):
     return seq.lines()
 
 
+def _t_proc_mem_dump(config, ctx):
+    """Process-memory credential dumping (MITRE T1003.007), the Linux LSASS equivalent: an actor
+    reads the maps then the memory of a credential-bearing process (sshd, ssh-agent, gnome-
+    keyring) via /proc/<pid>/mem or gcore through sudo, to scrape decrypted keys, tokens and
+    passwords. Benign administration does not read other processes' memory."""
+    seq, user, src, pid, port, sid, tty = _human_session(config, ctx)
+    seq.gap(10, 90)
+    target = random.randint(700, 4000)
+    _sudo(seq, user, f"/usr/bin/cat /proc/{target}/maps", tty=tty)
+    seq.gap(0.2, 2)
+    _sudo_end(seq)
+    if random.random() < 0.6:
+        _sudo(seq, user, f"/usr/bin/dd if=/proc/{target}/mem bs=4096 skip={random.randint(1, 999)} "
+                         f"count={random.randint(1, 64)} of=/tmp/.m{random.randint(10, 99)}", tty=tty)
+    else:
+        _sudo(seq, user, f"/usr/bin/gcore -o /tmp/.c{random.randint(10, 99)} {target}", tty=tty)
+    seq.gap(0.2, 2)
+    _sudo_end(seq)
+    seq.gap(10, 120)
+    _ssh_close(seq, user, src, pid, port, sid)
+    return seq.lines()
+
+
 def _t_firewall_disable(config, ctx):
     """The host firewall turned off: `ufw disable` on the Ubuntu servers that run ufw (ufw
     logs nothing itself; the sudo line is the record), firewalld stopped and disabled on
@@ -3000,6 +3024,7 @@ _THREAT_FUNCS = {
     "wip_lolbin_exec":       _t_lolbin_exec,
     "wip_memfd_exec":        _t_memfd_exec,
     "wip_credential_harvest": _t_credential_harvest,
+    "wip_proc_mem_dump":     _t_proc_mem_dump,
     "wip_selinux_permissive": _t_selinux_permissive,
     "wip_clock_change":      _t_clock_change,
     "wip_sudo_group_add":    _t_sudo_group_add,

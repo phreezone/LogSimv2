@@ -5012,5 +5012,46 @@
     "mapping_strategy": "CUSTOM",
     "action": "ALERTS",
     "lookup_mapping": []
+  },
+  {
+    "name": "Linux \u2014 Process Memory Dump for Credentials",
+    "severity": "SEV_020_LOW",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: /proc/<pid>/mem and gcore memory scraping is a recognised credential-dump technique (Cortex/EDR, auditd rules); SignalBench models T1003.007.\n//   Observed: The Linux equivalent of LSASS dumping: ssh-agent, sshd and gnome-keyring memory is scraped for decrypted keys, tokens and passwords.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log contains \"COMMAND=\" and _raw_log ~= \"(/proc/\\d+/mem|\\bgcore\\b)\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        actor_user = arrayindex(regextract(_raw_log, \"sudo:\\s+(\\S+)\\s+:\\s\"), 0),\n        sudo_command = arrayindex(regextract(_raw_log, \"COMMAND=(.*)$\"), 0)\n| alter dump_method = if(sudo_command ~= \"\\bgcore\\b\", \"gcore\",\n                      if(sudo_command ~= \"/proc/\\d+/mem\", \"proc_mem_read\", null)),\n        target_pid = coalesce(arrayindex(regextract(sudo_command, \"/proc/(\\d+)/mem\"), 0),\n                              arrayindex(regextract(sudo_command, \"gcore\\s+(?:-o\\s+\\S+\\s+)?(\\d+)\"), 0))\n| filter dump_method != null\n| bin _time span = 10m\n| comp count() as event_count,\n       values(dump_method) as methods,\n       values(target_pid) as target_pids,\n       values(sudo_command) as commands,\n       values(_raw_log) as events_seen\n       by _time, linux_host, actor_user\n| filter event_count >= 1\n",
+    "is_enabled": true,
+    "description": "An actor read another process's memory via /proc/<pid>/mem or gcore through sudo on one host \u2014 memory scraping for credentials.",
+    "alert_name": "Linux \u2014 Process Memory Dump for Credentials on $linux_host",
+    "alert_category": "CREDENTIAL_ACCESS",
+    "alert_type": null,
+    "alert_description": "What fired: An actor read another process's memory via /proc/<pid>/mem or gcore through sudo on one host \u2014 memory scraping for credentials.\n\nWhy it matters: Process memory holds decrypted keys, tokens and passwords (ssh-agent, sshd, keyring); dumping it is credential theft, not administration. Assessed severity: Low.\n\nMITRE ATT&CK: T1003.007 - OS Credential Dumping: Proc Filesystem (TA0006 - Credential Access).\n\nInvestigate:\n  - Read commands/events_seen for the exact sudo lines and which agents were hit.\n  - Confirm with the host/security owner whether this was planned maintenance (change ticket) or an intrusion \u2014 a sweep across several agents is rarely planned.\n  - Pivot on the alert's key (linux_host, actor_user) to the host's other activity in the same window (new accounts, cron/systemd persistence, mass file writes).\n  - Tune by excluding a legitimate maintenance account on the actor_user field, not in the rule.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "agent_hostname": "linux_host",
+      "actor_effective_username": "actor_user",
+      "action_evtlog_message": "commands"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "linux_host",
+      "actor_user"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0006 - Credential Access": [
+        "T1003.007 - OS Credential Dumping: Proc Filesystem"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
   }
 ]
