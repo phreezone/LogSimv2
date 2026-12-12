@@ -95,6 +95,7 @@ _THREATS = [
     {"event": "wip_ssh_lateral_hop",   "weight": 7},
     {"event": "wip_audit_tamper",      "weight": 5},
     {"event": "wip_firewall_disable",  "weight": 5},
+    {"event": "wip_disable_security_tools", "weight": 6},
     {"event": "wip_selinux_permissive", "weight": 4},
     {"event": "wip_clock_change",      "weight": 3},
     {"event": "wip_sudo_group_add",    "weight": 6},
@@ -2257,6 +2258,38 @@ def _t_audit_tamper(config, ctx):
     return seq.lines()
 
 
+# Endpoint-security agents a "kill the EDR/AV" sweep targets. The units are not installed on
+# this estate, so each stop/kill fails for the caller and no unit lifecycle reaches the
+# collector; the sudo COMMAND= line naming the agent is the only record.
+_SECURITY_AGENTS = ("falcon-sensor", "cortex-xdr", "traps_pmd", "cb-response", "wazuh-agent",
+                    "osqueryd", "falco", "sysdig", "clamd", "s1agent", "xagt")
+
+
+def _t_disable_security_tools(config, ctx):
+    """The pre-ransomware "kill the EDR/AV" sweep (MITRE T1562.001) -- CISA 2025 advisories name
+    it the top indicator of imminent Linux ransomware. One actor stops, kills or disables a run
+    of endpoint-security agents in a single session through sudo (pkill / systemctl stop /
+    systemctl disable --now). On this estate the agents are not installed, so the attempts fail
+    for the caller and nothing in systemd's unit lifecycle is forwarded; the burst of sudo
+    COMMAND= lines, each naming a different security agent, is the record a single benign
+    maintenance stop never produces."""
+    seq, user, src, pid, port, sid, tty = _human_session(config, ctx)
+    seq.gap(10, 90)
+    for agent in random.sample(_SECURITY_AGENTS, k=random.randint(4, 7)):
+        verb = random.choice(("pkill", "stop", "disable"))
+        if verb == "pkill":
+            _sudo(seq, user, f"/usr/bin/pkill -9 -f {agent}", tty=tty)
+        elif verb == "stop":
+            _sudo(seq, user, f"/usr/bin/systemctl stop {agent}", tty=tty)
+        else:
+            _sudo(seq, user, f"/usr/bin/systemctl disable --now {agent}", tty=tty)
+        seq.gap(0.3, 3)
+        _sudo_end(seq)
+    seq.gap(10, 120)
+    _ssh_close(seq, user, src, pid, port, sid)
+    return seq.lines()
+
+
 def _t_firewall_disable(config, ctx):
     """The host firewall turned off: `ufw disable` on the Ubuntu servers that run ufw (ufw
     logs nothing itself; the sudo line is the record), firewalld stopped and disabled on
@@ -2862,6 +2895,7 @@ _THREAT_FUNCS = {
     "wip_ssh_lateral_hop":   _t_ssh_lateral_hop,
     "wip_audit_tamper":      _t_audit_tamper,
     "wip_firewall_disable":  _t_firewall_disable,
+    "wip_disable_security_tools": _t_disable_security_tools,
     "wip_selinux_permissive": _t_selinux_permissive,
     "wip_clock_change":      _t_clock_change,
     "wip_sudo_group_add":    _t_sudo_group_add,

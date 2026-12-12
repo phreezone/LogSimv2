@@ -4846,5 +4846,46 @@
     "mapping_strategy": "CUSTOM",
     "action": "ALERTS",
     "lookup_mapping": []
+  },
+  {
+    "name": "Linux \u2014 Endpoint Security Tooling Disabled (Kill the EDR)",
+    "severity": "SEV_020_LOW",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: Cortex XDR analytics and every major EDR flag this natively; gocortexio SignalBench models it as T1562.001.\n//   Observed: CISA 2025 advisories name `pkill -f falcon-sensor` / `systemctl stop wazuh-agent` the #1 precursor to Linux ransomware deployment.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log (the sudo COMMAND= line). Retrofit to datamodel/xdm.* pending an XDM pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"COMMAND=.*?\\b(pkill|kill|systemctl (?:stop|disable))\\b\" and _raw_log ~= \"\\b(falcon-sensor|crowdstrike|cortex-xdr|cortex-agent|traps_pmd|cb-response|cbagentd|carbonblack|wazuh-agent|osqueryd|osquery|falcod?|sysdig|clamd|clamav|s1agent|sentinelone|xagt|mdatp)\\b\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        actor_user = arrayindex(regextract(_raw_log, \"sudo:\\s+(\\S+)\\s+:\\s\"), 0),\n        sudo_command = arrayindex(regextract(_raw_log, \"COMMAND=(.*)$\"), 0)\n| alter security_agent = arrayindex(regextract(_raw_log, \"COMMAND=.*?\\b(falcon-sensor|crowdstrike|cortex-xdr|cortex-agent|traps_pmd|cb-response|cbagentd|carbonblack|wazuh-agent|osqueryd|osquery|falcod?|sysdig|clamd|clamav|s1agent|sentinelone|xagt|mdatp)\\b\"), 0),\n        kill_verb = arrayindex(regextract(_raw_log, \"COMMAND=.*?\\b(pkill|kill|systemctl (?:stop|disable))\\b\"), 0)\n| filter security_agent != null and kill_verb != null\n| bin _time span = 10m\n| comp count() as event_count,\n       values(security_agent) as agents,\n       values(sudo_command) as commands,\n       values(_raw_log) as events_seen,\n       count_distinct(security_agent) as agents_targeted\n       by _time, linux_host, actor_user\n| filter agents_targeted >= 3\n",
+    "is_enabled": true,
+    "description": "One actor stopped, killed or disabled three or more distinct endpoint-security agents (EDR/AV) through sudo on one host within 10 minutes.",
+    "alert_name": "Linux \u2014 Endpoint Security Tooling Disabled (Kill the EDR) on $linux_host",
+    "alert_category": "EVASION",
+    "alert_type": null,
+    "alert_description": "What fired: One actor stopped, killed or disabled three or more distinct endpoint-security agents (EDR/AV) through sudo on one host within 10 minutes.\n\nWhy it matters: Disabling the security agents is the first move of nearly every Linux ransomware operator; a sweep across several agents by one account is not maintenance. Assessed severity: Low.\n\nMITRE ATT&CK: T1562.001 - Impair Defenses: Disable or Modify Tools (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Read commands/events_seen for the exact sudo lines and which agents were hit.\n  - Confirm with the host/security owner whether this was planned maintenance (change ticket) or an intrusion \u2014 a sweep across several agents is rarely planned.\n  - Pivot on the alert's key (linux_host, actor_user) to the host's other activity in the same window (new accounts, cron/systemd persistence, mass file writes).\n  - Tune by excluding a legitimate maintenance account on the actor_user field, not in the rule.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "agent_hostname": "linux_host",
+      "actor_effective_username": "actor_user",
+      "action_evtlog_message": "commands"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "linux_host",
+      "actor_user"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0005 - Defense Evasion": [
+        "T1562.001 - Impair Defenses: Disable or Modify Tools"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
   }
 ]

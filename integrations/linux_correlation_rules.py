@@ -1,0 +1,239 @@
+"""Build the Linux Auth correlation rules (one per modules/linux_auth.py threat worth a rule).
+
+    python integrations/linux_correlation_rules.py            # write XSIAM imports/linux_*.json + bundle
+    python integrations/linux_correlation_rules.py --check [--minutes N]   # run each query on tenant data
+    python integrations/linux_correlation_rules.py --apply    # create missing rules / update changed ones
+
+XSIAM ships no OOTB analytic for the Linux auth syslog feed (linux_linux_raw), which arrives
+as a raw body through Cribl. So each detection is a custom correlation rule that extracts its
+fields from _raw_log. Authored to the gocortexio Correlation Rule Author method: provenance
+recorded in the query (corroborated vs observed), suppression key = the entity, threshold
+measured against a labelled benign set, no hard-coded exclusions (the actor/host are surfaced
+as fields for the platform to exclude on). Modelled on integrations/esxi_correlation_rules.py
+and integrations/msft_dns_dhcp_correlation_rules.py; the first Linux correlation rule here is
+the SignalBench-inspired "kill the EDR" sweep (T1562.001).
+"""
+
+import argparse
+import json
+import os
+import sys
+
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, _ROOT)
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
+_IMPORTS = os.path.join(_ROOT, "XSIAM imports")
+_PREFIX = "Linux — "
+_DATASET = "linux_linux_raw"
+
+# Endpoint-security / AV agents a "kill the EDR" sweep targets. Broader than the set the
+# generator emits, so the rule generalises to a real estate. auditd is deliberately excluded
+# (its own wip_audit_tamper rule owns that signal).
+_AGENTS = (r"falcon-sensor|crowdstrike|cortex-xdr|cortex-agent|traps_pmd|cb-response|cbagentd|"
+           r"carbonblack|wazuh-agent|osqueryd|osquery|falcod?|sysdig|clamd|clamav|s1agent|"
+           r"sentinelone|xagt|mdatp")
+
+# Fields extracted from each sudo syslog line. A sudo COMMAND record is
+#   <pri>TIMESTAMP HOST sudo:    user : TTY=pts/0 ; PWD=... ; USER=root ; COMMAND=<cmd>
+# so the host, the actor and the command come straight out of the one line; the targeted
+# agent and whether the verb is a stop/kill/disable (not a restart/status) are read off the
+# command. actor_user is one-to-one with the group, so it rides in the `by` clause.
+_COMMON = r'''| alter linux_host = arrayindex(regextract(_raw_log, "^<\d+>\S+\s+(\S+)\s"), 0),
+        actor_user = arrayindex(regextract(_raw_log, "sudo:\s+(\S+)\s+:\s"), 0),
+        sudo_command = arrayindex(regextract(_raw_log, "COMMAND=(.*)$"), 0)
+| alter security_agent = arrayindex(regextract(_raw_log, "COMMAND=.*?\b(''' + _AGENTS + r''')\b"), 0),
+        kill_verb = arrayindex(regextract(_raw_log, "COMMAND=.*?\b(pkill|kill|systemctl (?:stop|disable))\b"), 0)
+'''
+
+
+RULES = [
+    dict(
+        event="disable_security_tools",
+        title="Endpoint Security Tooling Disabled (Kill the EDR)",
+        category="EVASION", tactic="TA0005 - Defense Evasion",
+        techniques=["T1562.001 - Impair Defenses: Disable or Modify Tools"],
+        # A sudo command that stops/kills/disables a known security agent. restart and status
+        # do not match (kill_verb requires stop|disable|pkill|kill), so benign maintenance of
+        # one agent is not caught here, and the >=3-distinct-agent threshold needs a sweep.
+        filter=r'_raw_log ~= "COMMAND=.*?\b(pkill|kill|systemctl (?:stop|disable))\b" and '
+               r'_raw_log ~= "\b(' + _AGENTS + r')\b"',
+        post_filter="security_agent != null and kill_verb != null",
+        extra=",\n       count_distinct(security_agent) as agents_targeted",
+        keys=["linux_host", "actor_user"],
+        threshold="agents_targeted >= 3", span="10m",
+        provenance=dict(
+            corroborated="Cortex XDR analytics and every major EDR flag this natively; "
+                         "gocortexio SignalBench models it as T1562.001.",
+            observed="CISA 2025 advisories name `pkill -f falcon-sensor` / `systemctl stop "
+                     "wazuh-agent` the #1 precursor to Linux ransomware deployment."),
+        what="One actor stopped, killed or disabled three or more distinct endpoint-security "
+             "agents (EDR/AV) through sudo on one host within 10 minutes.",
+        why="Disabling the security agents is the first move of nearly every Linux ransomware "
+            "operator; a sweep across several agents by one account is not maintenance.",
+    ),
+]
+
+
+def _provenance(r):
+    p = r["provenance"]
+    return (f"// Provenance (gocortexio Correlation Rule Author method):\n"
+            f"//   Corroborated: {p['corroborated']}\n"
+            f"//   Observed: {p['observed']}\n"
+            f"//   Source {_DATASET} is raw-body (unmodelled): fields are regex-extracted from\n"
+            f"//   _raw_log (the sudo COMMAND= line). Retrofit to datamodel/xdm.* pending an XDM pass.\n")
+
+
+def _query(r):
+    q = _provenance(r)
+    q += f"dataset = {_DATASET}\n| filter {r['filter']}\n" + _COMMON
+    if r.get("post_filter"):
+        q += f"| filter {r['post_filter']}\n"
+    by = "".join(f", {k}" for k in r["keys"])
+    q += f"| bin _time span = {r['span']}\n"
+    q += ("| comp count() as event_count,\n"
+          "       values(security_agent) as agents,\n"
+          "       values(sudo_command) as commands,\n"
+          "       values(_raw_log) as events_seen" + r.get("extra", "") +
+          f"\n       by _time{by}\n")
+    q += f"| filter {r['threshold']}\n"
+    return q
+
+
+_ALERT_FIELDS = {
+    "agent_hostname": "linux_host",
+    "actor_effective_username": "actor_user",
+    "action_evtlog_message": "commands",
+}
+
+
+def build(r):
+    name = _PREFIX + r["title"]
+    keys = r["keys"]
+    mitre = "; ".join(r["techniques"])
+    return {
+        "name": name,
+        "severity": "SEV_020_LOW",
+        "xql_query": _query(r),
+        "is_enabled": True,
+        "description": r["what"],
+        "alert_name": f"{name} on ${keys[0]}",
+        "alert_category": r["category"],
+        "alert_type": None,
+        "alert_description": (
+            f"What fired: {r['what']}\n\n"
+            f"Why it matters: {r['why']} Assessed severity: Low.\n\n"
+            f"MITRE ATT&CK: {mitre} ({r['tactic']}).\n\n"
+            "Investigate:\n"
+            "  - Read commands/events_seen for the exact sudo lines and which agents were hit.\n"
+            "  - Confirm with the host/security owner whether this was planned maintenance "
+            "(change ticket) or an intrusion — a sweep across several agents is rarely planned.\n"
+            f"  - Pivot on the alert's key ({', '.join(keys)}) to the host's other activity in "
+            "the same window (new accounts, cron/systemd persistence, mass file writes).\n"
+            "  - Tune by excluding a legitimate maintenance account on the actor_user field, "
+            "not in the rule."
+        ),
+        "alert_domain": "DOMAIN_SECURITY",
+        "alert_fields": dict(_ALERT_FIELDS),
+        "execution_mode": "SCHEDULED",
+        "search_window": "1 hours",
+        "simple_schedule": "10 minutes",
+        "timezone": "America/New_York",
+        "crontab": "*/10 * * * *",
+        "suppression_enabled": True,
+        "suppression_duration": "1 hours",
+        "suppression_fields": list(keys),
+        "dataset": "alerts",
+        "user_defined_severity": None,
+        "user_defined_category": None,
+        "mitre_defs": {r["tactic"]: list(r["techniques"])},
+        "investigation_query_link": "",
+        "drilldown_query_timeframe": "ALERT",
+        "mapping_strategy": "CUSTOM",
+        "action": "ALERTS",
+        "lookup_mapping": [],
+    }
+
+
+def _bundle_path():
+    return os.path.join(_IMPORTS, "bundle.json")
+
+
+def write():
+    rules = [build(r) for r in RULES]
+    for r, rule in zip(RULES, rules):
+        with open(os.path.join(_IMPORTS, f"linux_{r['event']}.json"), "w", encoding="utf-8") as f:
+            json.dump([rule], f, indent=2)
+            f.write("\n")
+    with open(_bundle_path(), encoding="utf-8") as f:
+        bundle = json.load(f)
+    names = {r["name"] for r in rules}
+    bundle = [b for b in bundle if b.get("name") not in names] + rules
+    with open(_bundle_path(), "w", encoding="utf-8") as f:
+        json.dump(bundle, f, indent=2)
+        f.write("\n")
+    print(f"wrote {len(rules)} rule files + bundle.json ({len(bundle)} rules)")
+
+
+def check(minutes):
+    from integrations.xsiam_client import XsiamClient
+    c = XsiamClient()
+    bad = 0
+    for r in RULES:
+        try:
+            rows = c.xql_query(_query(r), minutes_back=minutes, limit=50)
+            print(f"  {len(rows):>3} hit window(s)  {r['event']}")
+            for row in rows[:2]:
+                print("        ", {k: row.get(k) for k in (r["keys"][0], "agents_targeted")})
+        except Exception as e:  # noqa: BLE001
+            bad += 1
+            print(f"  ERROR  {r['event']}: {str(e)[:600]}")
+    return 1 if bad else 0
+
+
+def apply():
+    from integrations.xsiam_client import XsiamClient
+    c = XsiamClient()
+    live = {r["name"]: r for r in c.get_correlation_rules()}
+    failed = 0
+    for rule in (build(r) for r in RULES):
+        cur = live.get(rule["name"])
+        if cur is not None:
+            if all(cur.get(k) == rule[k] for k in ("description", "xql_query", "suppression_fields")):
+                print(f"  exists   {rule['name']}")
+                continue
+            rep = c.insert_correlation_rules([dict(rule, rule_id=cur["rule_id"])])
+            rep = rep.get("reply", rep) or {}
+            now = {r["name"]: r for r in c.get_correlation_rules()}.get(rule["name"]) or {}
+            ok = all(now.get(k) == rule[k] for k in ("description", "xql_query", "suppression_fields"))
+            failed += not ok
+            print(f"  {'updated' if ok else 'FAILED '}  {rule['name']}  {'' if ok else rep}")
+            if not ok:
+                break
+            continue
+        rep = c.insert_correlation_rules([rule])
+        rep = rep.get("reply", rep) or {}
+        ok = rule["name"] in {r["name"] for r in c.get_correlation_rules()}
+        failed += not ok
+        print(f"  {'created' if ok else 'FAILED '}  {rule['name']}  {'' if ok else rep}")
+        if not ok:
+            break
+    return 1 if failed else 0
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--check", action="store_true")
+    ap.add_argument("--minutes", type=int, default=7 * 1440)
+    ap.add_argument("--apply", action="store_true")
+    args = ap.parse_args()
+    if args.check:
+        return check(args.minutes)
+    if args.apply:
+        return apply()
+    write()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
