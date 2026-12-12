@@ -34,17 +34,49 @@ _AGENTS = (r"falcon-sensor|crowdstrike|cortex-xdr|cortex-agent|traps_pmd|cb-resp
            r"carbonblack|wazuh-agent|osqueryd|osquery|falcod?|sysdig|clamd|clamav|s1agent|"
            r"sentinelone|xagt|mdatp")
 
-# Fields extracted from each sudo syslog line. A sudo COMMAND record is
+# Each rule carries its own field-extraction (common), comp aggregates and alert-field map,
+# so the one generator holds dissimilar Linux detections (a sudo-command rule and an auditd
+# EXECVE rule read different lines). The host prefix is shared.
+_HOST = r'arrayindex(regextract(_raw_log, "^<\d+>\S+\s+(\S+)\s"), 0)'
+
+# --- Kill-the-EDR: sudo COMMAND= line ---
 #   <pri>TIMESTAMP HOST sudo:    user : TTY=pts/0 ; PWD=... ; USER=root ; COMMAND=<cmd>
-# so the host, the actor and the command come straight out of the one line; the targeted
-# agent and whether the verb is a stop/kill/disable (not a restart/status) are read off the
-# command. actor_user is one-to-one with the group, so it rides in the `by` clause.
-_COMMON = r'''| alter linux_host = arrayindex(regextract(_raw_log, "^<\d+>\S+\s+(\S+)\s"), 0),
+# host/actor/command come off the one line; the targeted agent and whether the verb is a
+# stop/kill/disable (not restart/status) are read off the command. actor_user is one-to-one
+# with the group, so it rides in the `by` clause.
+_KILL_EDR_COMMON = r'''| alter linux_host = ''' + _HOST + r''',
         actor_user = arrayindex(regextract(_raw_log, "sudo:\s+(\S+)\s+:\s"), 0),
         sudo_command = arrayindex(regextract(_raw_log, "COMMAND=(.*)$"), 0)
 | alter security_agent = arrayindex(regextract(_raw_log, "COMMAND=.*?\b(''' + _AGENTS + r''')\b"), 0),
         kill_verb = arrayindex(regextract(_raw_log, "COMMAND=.*?\b(pkill|kill|systemctl (?:stop|disable))\b"), 0)
 '''
+_KILL_EDR_COMP = ("count() as event_count,\n"
+                  "       values(security_agent) as agents,\n"
+                  "       values(sudo_command) as commands,\n"
+                  "       values(_raw_log) as events_seen,\n"
+                  "       count_distinct(security_agent) as agents_targeted")
+_KILL_EDR_ALERTS = {"agent_hostname": "linux_host", "actor_effective_username": "actor_user",
+                    "action_evtlog_message": "commands"}
+
+# --- LOLBin / GTFOBins shell-out: auditd EXECVE record (tag audispd) ---
+# An interpreter/utility forks a shell or reads a secret; the shell-out argv is the signature
+# and a0 is the binary. A `.` stands for a literal double quote and [^\x22] for "not a quote"
+# (the repo's auditd-regex convention). auid lives on the sibling SYSCALL record, not here, so
+# the rule keys on host + binary and names the audit event for the pivot to the actor.
+_LOLBIN_SIG = (r"BEGIN\{system\(|pty\.spawn\(|--checkpoint-action=exec=|:!/(?:usr/)?bin/|"
+               r"system\(./(?:usr/)?bin/(?:sh|bash|dash)|-exec. a\d+=./(?:usr/)?bin/(?:sh|bash|dash)|"
+               r"-ex. a\d+=.shell /(?:usr/)?bin/|xxd. a\d+=./etc/(?:shadow|passwd)")
+_LOLBIN_COMMON = r'''| alter linux_host = ''' + _HOST + r''',
+        lolbin = arrayindex(regextract(_raw_log, "argc=\d+ a0=.([^\x22]+)"), 0),
+        lolbin_sig = arrayindex(regextract(_raw_log, "(''' + _LOLBIN_SIG + r''')"), 0)
+'''
+_LOLBIN_COMP = ("count() as event_count,\n"
+                "       values(lolbin) as binaries,\n"
+                "       values(lolbin_sig) as signatures,\n"
+                "       values(_raw_log) as events_seen,\n"
+                "       count_distinct(lolbin) as binaries_used")
+_LOLBIN_ALERTS = {"agent_hostname": "linux_host", "actor_process_image_name": "binaries",
+                  "action_evtlog_message": "events_seen"}
 
 
 RULES = [
@@ -53,13 +85,13 @@ RULES = [
         title="Endpoint Security Tooling Disabled (Kill the EDR)",
         category="EVASION", tactic="TA0005 - Defense Evasion",
         techniques=["T1562.001 - Impair Defenses: Disable or Modify Tools"],
+        common=_KILL_EDR_COMMON, comp=_KILL_EDR_COMP, alert_fields=_KILL_EDR_ALERTS,
         # A sudo command that stops/kills/disables a known security agent. restart and status
         # do not match (kill_verb requires stop|disable|pkill|kill), so benign maintenance of
         # one agent is not caught here, and the >=3-distinct-agent threshold needs a sweep.
         filter=r'_raw_log ~= "COMMAND=.*?\b(pkill|kill|systemctl (?:stop|disable))\b" and '
                r'_raw_log ~= "\b(' + _AGENTS + r')\b"',
         post_filter="security_agent != null and kill_verb != null",
-        extra=",\n       count_distinct(security_agent) as agents_targeted",
         keys=["linux_host", "actor_user"],
         threshold="agents_targeted >= 3", span="10m",
         provenance=dict(
@@ -72,6 +104,31 @@ RULES = [
         why="Disabling the security agents is the first move of nearly every Linux ransomware "
             "operator; a sweep across several agents by one account is not maintenance.",
     ),
+    dict(
+        event="lolbin_exec",
+        title="Living-off-the-Land Binary Shell-Out",
+        category="EXECUTION", tactic="TA0002 - Execution",
+        techniques=["T1218 - System Binary Proxy Execution",
+                    "T1059.004 - Command and Scripting Interpreter: Unix Shell"],
+        common=_LOLBIN_COMMON, comp=_LOLBIN_COMP, alert_fields=_LOLBIN_ALERTS,
+        # auditd EXECVE record whose argv carries a living-off-the-land shell-out signature.
+        # Matches the shell-out form (-exec /bin/sh, BEGIN{system(, pty.spawn(, ...), not the
+        # binary, so benign find -exec rm / tar / awk are not caught.
+        filter=r'_raw_log contains "type=EXECVE" and _raw_log ~= "' + _LOLBIN_SIG + r'"',
+        post_filter="lolbin_sig != null",
+        keys=["linux_host", "lolbin"],
+        threshold="event_count >= 1", span="10m",
+        provenance=dict(
+            corroborated="Parent-process-anomaly / LOLBin abuse is flagged natively by "
+                         "CrowdStrike, Defender, SentinelOne and Elastic; SignalBench T1218.",
+            observed="GTFOBins documents these exact shell-out vectors; routinely used for "
+                     "sudo privilege escalation and parent-heuristic evasion."),
+        what="An interpreter or utility (awk, find, vim, python, perl, tar, gdb, xxd) spawned "
+             "a shell or read a secret via a living-off-the-land shell-out, in an auditd "
+             "EXECVE event.",
+        why="These binaries almost never fork a shell in normal use; the shell-out argv is the "
+            "signature of GTFOBins privilege escalation or parent-process evasion.",
+    ),
 ]
 
 
@@ -81,30 +138,21 @@ def _provenance(r):
             f"//   Corroborated: {p['corroborated']}\n"
             f"//   Observed: {p['observed']}\n"
             f"//   Source {_DATASET} is raw-body (unmodelled): fields are regex-extracted from\n"
-            f"//   _raw_log (the sudo COMMAND= line). Retrofit to datamodel/xdm.* pending an XDM pass.\n")
+            f"//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\n")
 
 
 def _query(r):
     q = _provenance(r)
-    q += f"dataset = {_DATASET}\n| filter {r['filter']}\n" + _COMMON
+    q += f"dataset = {_DATASET}\n| filter {r['filter']}\n" + r["common"]
+    if not q.endswith("\n"):
+        q += "\n"
     if r.get("post_filter"):
         q += f"| filter {r['post_filter']}\n"
     by = "".join(f", {k}" for k in r["keys"])
     q += f"| bin _time span = {r['span']}\n"
-    q += ("| comp count() as event_count,\n"
-          "       values(security_agent) as agents,\n"
-          "       values(sudo_command) as commands,\n"
-          "       values(_raw_log) as events_seen" + r.get("extra", "") +
-          f"\n       by _time{by}\n")
+    q += "| comp " + r["comp"] + f"\n       by _time{by}\n"
     q += f"| filter {r['threshold']}\n"
     return q
-
-
-_ALERT_FIELDS = {
-    "agent_hostname": "linux_host",
-    "actor_effective_username": "actor_user",
-    "action_evtlog_message": "commands",
-}
 
 
 def build(r):
@@ -134,7 +182,7 @@ def build(r):
             "not in the rule."
         ),
         "alert_domain": "DOMAIN_SECURITY",
-        "alert_fields": dict(_ALERT_FIELDS),
+        "alert_fields": dict(r["alert_fields"]),
         "execution_mode": "SCHEDULED",
         "search_window": "1 hours",
         "simple_schedule": "10 minutes",
@@ -184,7 +232,7 @@ def check(minutes):
             rows = c.xql_query(_query(r), minutes_back=minutes, limit=50)
             print(f"  {len(rows):>3} hit window(s)  {r['event']}")
             for row in rows[:2]:
-                print("        ", {k: row.get(k) for k in (r["keys"][0], "agents_targeted")})
+                print("        ", {k: row.get(k) for k in (r["keys"][0], "event_count")})
         except Exception as e:  # noqa: BLE001
             bad += 1
             print(f"  ERROR  {r['event']}: {str(e)[:600]}")

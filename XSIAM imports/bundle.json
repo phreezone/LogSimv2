@@ -4850,7 +4850,7 @@
   {
     "name": "Linux \u2014 Endpoint Security Tooling Disabled (Kill the EDR)",
     "severity": "SEV_020_LOW",
-    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: Cortex XDR analytics and every major EDR flag this natively; gocortexio SignalBench models it as T1562.001.\n//   Observed: CISA 2025 advisories name `pkill -f falcon-sensor` / `systemctl stop wazuh-agent` the #1 precursor to Linux ransomware deployment.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log (the sudo COMMAND= line). Retrofit to datamodel/xdm.* pending an XDM pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"COMMAND=.*?\\b(pkill|kill|systemctl (?:stop|disable))\\b\" and _raw_log ~= \"\\b(falcon-sensor|crowdstrike|cortex-xdr|cortex-agent|traps_pmd|cb-response|cbagentd|carbonblack|wazuh-agent|osqueryd|osquery|falcod?|sysdig|clamd|clamav|s1agent|sentinelone|xagt|mdatp)\\b\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        actor_user = arrayindex(regextract(_raw_log, \"sudo:\\s+(\\S+)\\s+:\\s\"), 0),\n        sudo_command = arrayindex(regextract(_raw_log, \"COMMAND=(.*)$\"), 0)\n| alter security_agent = arrayindex(regextract(_raw_log, \"COMMAND=.*?\\b(falcon-sensor|crowdstrike|cortex-xdr|cortex-agent|traps_pmd|cb-response|cbagentd|carbonblack|wazuh-agent|osqueryd|osquery|falcod?|sysdig|clamd|clamav|s1agent|sentinelone|xagt|mdatp)\\b\"), 0),\n        kill_verb = arrayindex(regextract(_raw_log, \"COMMAND=.*?\\b(pkill|kill|systemctl (?:stop|disable))\\b\"), 0)\n| filter security_agent != null and kill_verb != null\n| bin _time span = 10m\n| comp count() as event_count,\n       values(security_agent) as agents,\n       values(sudo_command) as commands,\n       values(_raw_log) as events_seen,\n       count_distinct(security_agent) as agents_targeted\n       by _time, linux_host, actor_user\n| filter agents_targeted >= 3\n",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: Cortex XDR analytics and every major EDR flag this natively; gocortexio SignalBench models it as T1562.001.\n//   Observed: CISA 2025 advisories name `pkill -f falcon-sensor` / `systemctl stop wazuh-agent` the #1 precursor to Linux ransomware deployment.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"COMMAND=.*?\\b(pkill|kill|systemctl (?:stop|disable))\\b\" and _raw_log ~= \"\\b(falcon-sensor|crowdstrike|cortex-xdr|cortex-agent|traps_pmd|cb-response|cbagentd|carbonblack|wazuh-agent|osqueryd|osquery|falcod?|sysdig|clamd|clamav|s1agent|sentinelone|xagt|mdatp)\\b\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        actor_user = arrayindex(regextract(_raw_log, \"sudo:\\s+(\\S+)\\s+:\\s\"), 0),\n        sudo_command = arrayindex(regextract(_raw_log, \"COMMAND=(.*)$\"), 0)\n| alter security_agent = arrayindex(regextract(_raw_log, \"COMMAND=.*?\\b(falcon-sensor|crowdstrike|cortex-xdr|cortex-agent|traps_pmd|cb-response|cbagentd|carbonblack|wazuh-agent|osqueryd|osquery|falcod?|sysdig|clamd|clamav|s1agent|sentinelone|xagt|mdatp)\\b\"), 0),\n        kill_verb = arrayindex(regextract(_raw_log, \"COMMAND=.*?\\b(pkill|kill|systemctl (?:stop|disable))\\b\"), 0)\n| filter security_agent != null and kill_verb != null\n| bin _time span = 10m\n| comp count() as event_count,\n       values(security_agent) as agents,\n       values(sudo_command) as commands,\n       values(_raw_log) as events_seen,\n       count_distinct(security_agent) as agents_targeted\n       by _time, linux_host, actor_user\n| filter agents_targeted >= 3\n",
     "is_enabled": true,
     "description": "One actor stopped, killed or disabled three or more distinct endpoint-security agents (EDR/AV) through sudo on one host within 10 minutes.",
     "alert_name": "Linux \u2014 Endpoint Security Tooling Disabled (Kill the EDR) on $linux_host",
@@ -4880,6 +4880,48 @@
     "mitre_defs": {
       "TA0005 - Defense Evasion": [
         "T1562.001 - Impair Defenses: Disable or Modify Tools"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  },
+  {
+    "name": "Linux \u2014 Living-off-the-Land Binary Shell-Out",
+    "severity": "SEV_020_LOW",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: Parent-process-anomaly / LOLBin abuse is flagged natively by CrowdStrike, Defender, SentinelOne and Elastic; SignalBench T1218.\n//   Observed: GTFOBins documents these exact shell-out vectors; routinely used for sudo privilege escalation and parent-heuristic evasion.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log contains \"type=EXECVE\" and _raw_log ~= \"BEGIN\\{system\\(|pty\\.spawn\\(|--checkpoint-action=exec=|:!/(?:usr/)?bin/|system\\(./(?:usr/)?bin/(?:sh|bash|dash)|-exec. a\\d+=./(?:usr/)?bin/(?:sh|bash|dash)|-ex. a\\d+=.shell /(?:usr/)?bin/|xxd. a\\d+=./etc/(?:shadow|passwd)\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        lolbin = arrayindex(regextract(_raw_log, \"argc=\\d+ a0=.([^\\x22]+)\"), 0),\n        lolbin_sig = arrayindex(regextract(_raw_log, \"(BEGIN\\{system\\(|pty\\.spawn\\(|--checkpoint-action=exec=|:!/(?:usr/)?bin/|system\\(./(?:usr/)?bin/(?:sh|bash|dash)|-exec. a\\d+=./(?:usr/)?bin/(?:sh|bash|dash)|-ex. a\\d+=.shell /(?:usr/)?bin/|xxd. a\\d+=./etc/(?:shadow|passwd))\"), 0)\n| filter lolbin_sig != null\n| bin _time span = 10m\n| comp count() as event_count,\n       values(lolbin) as binaries,\n       values(lolbin_sig) as signatures,\n       values(_raw_log) as events_seen,\n       count_distinct(lolbin) as binaries_used\n       by _time, linux_host, lolbin\n| filter event_count >= 1\n",
+    "is_enabled": true,
+    "description": "An interpreter or utility (awk, find, vim, python, perl, tar, gdb, xxd) spawned a shell or read a secret via a living-off-the-land shell-out, in an auditd EXECVE event.",
+    "alert_name": "Linux \u2014 Living-off-the-Land Binary Shell-Out on $linux_host",
+    "alert_category": "EXECUTION",
+    "alert_type": null,
+    "alert_description": "What fired: An interpreter or utility (awk, find, vim, python, perl, tar, gdb, xxd) spawned a shell or read a secret via a living-off-the-land shell-out, in an auditd EXECVE event.\n\nWhy it matters: These binaries almost never fork a shell in normal use; the shell-out argv is the signature of GTFOBins privilege escalation or parent-process evasion. Assessed severity: Low.\n\nMITRE ATT&CK: T1218 - System Binary Proxy Execution; T1059.004 - Command and Scripting Interpreter: Unix Shell (TA0002 - Execution).\n\nInvestigate:\n  - Read commands/events_seen for the exact sudo lines and which agents were hit.\n  - Confirm with the host/security owner whether this was planned maintenance (change ticket) or an intrusion \u2014 a sweep across several agents is rarely planned.\n  - Pivot on the alert's key (linux_host, lolbin) to the host's other activity in the same window (new accounts, cron/systemd persistence, mass file writes).\n  - Tune by excluding a legitimate maintenance account on the actor_user field, not in the rule.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "agent_hostname": "linux_host",
+      "actor_process_image_name": "binaries",
+      "action_evtlog_message": "events_seen"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "linux_host",
+      "lolbin"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0002 - Execution": [
+        "T1218 - System Binary Proxy Execution",
+        "T1059.004 - Command and Scripting Interpreter: Unix Shell"
       ]
     },
     "investigation_query_link": "",

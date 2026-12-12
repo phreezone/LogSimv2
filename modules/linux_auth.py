@@ -96,6 +96,7 @@ _THREATS = [
     {"event": "wip_audit_tamper",      "weight": 5},
     {"event": "wip_firewall_disable",  "weight": 5},
     {"event": "wip_disable_security_tools", "weight": 6},
+    {"event": "wip_lolbin_exec",       "weight": 5},
     {"event": "wip_selinux_permissive", "weight": 4},
     {"event": "wip_clock_change",      "weight": 3},
     {"event": "wip_sudo_group_add",    "weight": 6},
@@ -2290,6 +2291,38 @@ def _t_disable_security_tools(config, ctx):
     return seq.lines()
 
 
+# Living-off-the-land binary shell-outs (MITRE T1218 / GTFOBins): an interpreter or utility
+# that parent-process heuristics do not expect to fork a shell is used to spawn one or run a
+# command. Modelled as auditd EXECVE records -- the syscall surface, not auth.log -- so the
+# threat needs a host running auditd; the shell-out argv is the signature.
+_LOLBIN_EXEC = [
+    ["awk", "BEGIN{system(\"/bin/sh\")}"],
+    ["find", "/etc", "-maxdepth", "1", "-exec", "/bin/sh", "-i", ";"],
+    ["vim", "-c", ":!/bin/bash", "-c", ":q!"],
+    ["python3", "-c", "import os,pty;pty.spawn(\"/bin/bash\")"],
+    ["perl", "-e", "system(\"/bin/sh\")"],
+    ["tar", "-cf", "/dev/null", "/dev/null", "--checkpoint=1", "--checkpoint-action=exec=/bin/sh"],
+    ["gdb", "-q", "-batch", "-ex", "shell /bin/sh"],
+    ["xxd", "/etc/shadow"],
+]
+
+
+def _t_lolbin_exec(config, ctx):
+    """A run of living-off-the-land binary shell-outs (T1218): awk/find/vim/python/perl/tar/
+    gdb/xxd used to spawn a shell or read a secret, the parent-process anomaly EDR and auditd
+    flag. Lands on an auditd host and emits the SYSCALL/EXECVE/PROCTITLE triple for each; the
+    shell-out argv in the EXECVE record is the record a benign use of these tools never shows."""
+    seq, user, src, pid, port, sid, tty = _human_session(config, ctx, where=lambda h: h.get("auditd"))
+    auid = _uid(user)
+    seq.gap(5, 60)
+    for argv in random.sample(_LOLBIN_EXEC, k=random.randint(3, 6)):
+        _audit_execve(seq, argv, auid, sid % 10000, exe="/usr/bin/" + argv[0], key="lolbin")
+        seq.gap(0.5, 5)
+    seq.gap(10, 120)
+    _ssh_close(seq, user, src, pid, port, sid)
+    return seq.lines()
+
+
 def _t_firewall_disable(config, ctx):
     """The host firewall turned off: `ufw disable` on the Ubuntu servers that run ufw (ufw
     logs nothing itself; the sudo line is the record), firewalld stopped and disabled on
@@ -2896,6 +2929,7 @@ _THREAT_FUNCS = {
     "wip_audit_tamper":      _t_audit_tamper,
     "wip_firewall_disable":  _t_firewall_disable,
     "wip_disable_security_tools": _t_disable_security_tools,
+    "wip_lolbin_exec":       _t_lolbin_exec,
     "wip_selinux_permissive": _t_selinux_permissive,
     "wip_clock_change":      _t_clock_change,
     "wip_sudo_group_add":    _t_sudo_group_add,
