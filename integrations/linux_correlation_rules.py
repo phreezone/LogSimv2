@@ -151,6 +151,25 @@ _MASQ_COMP = ("count() as event_count,\n"
 _MASQ_ALERTS = {"agent_hostname": "linux_host", "actor_process_image_name": "kernel_thread_names",
                 "action_evtlog_message": "events_seen"}
 
+# --- PATH hijack: auditd record for a core command whose exe is outside a system bin dir ---
+# comm is the core utility, exe is the resolved binary; a trojaned ls/ps/sudo resolves to /tmp,
+# ~/.local/bin or /dev/shm instead of /bin or /usr/bin. The system-bin exclusion is a property
+# of the shape (where the binary IS), not a per-estate exclusion.
+_SYSBIN = r"^/(?:usr/(?:local/)?)?s?bin/"
+_PATHHIJACK_COMMON = r'''| alter linux_host = ''' + _HOST + r''',
+        proc_comm = arrayindex(regextract(_raw_log, "comm=.([^\x22]+)"), 0),
+        proc_exe = arrayindex(regextract(_raw_log, "exe=.(/[^\x22]+)"), 0),
+        actor_uid = arrayindex(regextract(_raw_log, "\bauid=(\d+)"), 0)
+| alter hijacked_cmd = if(proc_comm in ("ls","ps","sudo","ssh","curl","wget","whoami","id","netstat","ss","cat","find"), proc_comm, null)
+'''
+_PATHHIJACK_COMP = ("count() as event_count,\n"
+                    "       values(hijacked_cmd) as hijacked_commands,\n"
+                    "       values(proc_exe) as exe_paths,\n"
+                    "       values(_raw_log) as events_seen,\n"
+                    "       count_distinct(hijacked_cmd) as distinct_commands")
+_PATHHIJACK_ALERTS = {"agent_hostname": "linux_host", "actor_process_image_name": "hijacked_commands",
+                      "action_file_name": "exe_paths", "action_evtlog_message": "events_seen"}
+
 
 RULES = [
     dict(
@@ -296,6 +315,30 @@ RULES = [
              "have no backing file.",
         why="Naming a userspace implant after a kernel worker hides it from eyeballing `ps`; the "
             "real exe and the syscalls it makes (exec, sockets) are activity no kworker performs.",
+    ),
+    dict(
+        event="path_hijack",
+        title="Core Command Run from Outside a System Bin Directory (PATH Hijack)",
+        category="EVASION", tactic="TA0005 - Defense Evasion",
+        techniques=["T1574.007 - Hijack Execution Flow: Path Interception by PATH Environment Variable"],
+        common=_PATHHIJACK_COMMON, comp=_PATHHIJACK_COMP, alert_fields=_PATHHIJACK_ALERTS,
+        # A core system command (comm) whose exe resolves outside a system bin directory. Normal
+        # ls/ps/sudo always resolve to /bin or /usr/bin, so the _SYSBIN exclusion leaves only the
+        # trojaned copies in /tmp, ~/.local/bin, /dev/shm, etc.
+        filter=r'_raw_log contains "type=SYSCALL" and '
+               r'_raw_log ~= "comm=.(?:ls|ps|sudo|ssh|curl|wget|whoami|id|netstat|ss|cat|find)\b"',
+        post_filter=r'hijacked_cmd != null and proc_exe != null and not (proc_exe ~= "' + _SYSBIN + r'")',
+        keys=["linux_host", "actor_uid"],
+        threshold="event_count >= 1", span="10m",
+        provenance=dict(
+            corroborated="Common-command-from-non-standard-path is a recognised PATH-hijack / "
+                         "trojan-binary detection (Elastic, auditd rules); SignalBench T1574.007.",
+            observed="Trojan wrappers for ls/ps/sudo/ssh in a PATH-preceding directory intercept "
+                     "commands for logging, credential capture and privilege escalation."),
+        what="A core system command (ls, ps, sudo, ssh, …) was executed from a binary outside "
+             "any system bin directory (e.g. /tmp, ~/.local/bin, /dev/shm) — a PATH hijack.",
+        why="These utilities always live in /bin or /usr/bin; a copy run from a writable "
+            "directory ahead of them in PATH is command interception, not normal execution.",
     ),
 ]
 

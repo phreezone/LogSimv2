@@ -101,6 +101,7 @@ _THREATS = [
     {"event": "wip_credential_harvest", "weight": 6},
     {"event": "wip_proc_mem_dump",     "weight": 5},
     {"event": "wip_process_masquerade", "weight": 4},
+    {"event": "wip_path_hijack",       "weight": 4},
     {"event": "wip_selinux_permissive", "weight": 4},
     {"event": "wip_clock_change",      "weight": 3},
     {"event": "wip_sudo_group_add",    "weight": 6},
@@ -2416,6 +2417,30 @@ def _t_proc_mem_dump(config, ctx):
     return seq.lines()
 
 
+_HIJACK_CMDS = ("ls", "ps", "sudo", "ssh", "curl", "wget", "whoami", "id", "netstat")
+
+
+def _t_path_hijack(config, ctx):
+    """PATH interception with trojan binaries (MITRE T1574.007): wrappers named after core
+    commands are placed in a directory that precedes the real ones in PATH, so a plain ls/ps/
+    sudo runs the attacker's copy first (it logs the call, then chains to the real binary). In
+    auditd the tell is a core system command whose exe is NOT in a system bin directory. Needs
+    an auditd host."""
+    seq, user, src, pid, port, sid, tty = _human_session(config, ctx, where=lambda h: h.get("auditd"))
+    if not seq.host.get("auditd"):
+        return seq.lines()
+    auid, ses = _uid(user), sid % 10000
+    hijack = random.choice((f"/tmp/.h{random.randint(10, 99)}", f"/home/{user}/.local/bin", "/dev/shm/.p"))
+    seq.gap(5, 40)
+    for cmd in random.sample(_HIJACK_CMDS, k=random.randint(2, 4)):
+        argv = [cmd] + (["-la"] if cmd == "ls" else ["-ef"] if cmd == "ps" else [])
+        _audit_execve(seq, argv, auid, ses, exe=f"{hijack}/{cmd}", key="pathhijack")
+        seq.gap(0.3, 3)
+    seq.gap(10, 120)
+    _ssh_close(seq, user, src, pid, port, sid)
+    return seq.lines()
+
+
 _MASQ_NAMES = ("[kworker/0:0]", "[ksoftirqd/0]", "[kthreadd]", "[migration/0]", "[rcu_sched]")
 
 
@@ -3062,6 +3087,7 @@ _THREAT_FUNCS = {
     "wip_credential_harvest": _t_credential_harvest,
     "wip_proc_mem_dump":     _t_proc_mem_dump,
     "wip_process_masquerade": _t_process_masquerade,
+    "wip_path_hijack":       _t_path_hijack,
     "wip_selinux_permissive": _t_selinux_permissive,
     "wip_clock_change":      _t_clock_change,
     "wip_sudo_group_add":    _t_sudo_group_add,
