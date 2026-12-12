@@ -98,6 +98,7 @@ _THREATS = [
     {"event": "wip_disable_security_tools", "weight": 6},
     {"event": "wip_lolbin_exec",       "weight": 5},
     {"event": "wip_memfd_exec",        "weight": 4},
+    {"event": "wip_credential_harvest", "weight": 6},
     {"event": "wip_selinux_permissive", "weight": 4},
     {"event": "wip_clock_change",      "weight": 3},
     {"event": "wip_sudo_group_add",    "weight": 6},
@@ -2360,6 +2361,36 @@ def _t_memfd_exec(config, ctx):
     return seq.lines()
 
 
+# Sensitive credential stores a harvest reaches for, grouped by category so a sweep spans
+# more than one. Each is a command string run via sudo (root is needed to read most of them).
+_CRED_HARVEST = [
+    ("shadow_hash", "/usr/bin/cat /etc/shadow"),
+    ("shadow_hash", "/usr/bin/cp /etc/shadow /tmp/.cache/.s"),
+    ("ssh_private_key", "/usr/bin/find / -name id_rsa -o -name id_ed25519"),
+    ("ssh_private_key", "/usr/bin/cat /home/{u}/.ssh/id_rsa"),
+    ("cloud_cred", "/usr/bin/cat /home/{u}/.aws/credentials"),
+    ("cloud_cred", "/usr/bin/cat /root/.kube/config"),
+    ("aws_access_key", "/usr/bin/grep -rlE AKIA[0-9A-Z]{{16}} /etc /home /root"),
+    ("private_key_material", "/usr/bin/grep -rlE BEGIN.*PRIVATE.KEY /home /root /etc/ssl"),
+]
+
+
+def _t_credential_harvest(config, ctx):
+    """Credential collection (MITRE T1552.001 / T1003.008): one actor reads, copies or greps a
+    run of secret stores through sudo -- /etc/shadow, SSH private keys, cloud/kube credentials,
+    AWS access keys, PEM private-key material. Several distinct stores in one session is the
+    harvest; a benign admin reading one file is not."""
+    seq, user, src, pid, port, sid, tty = _human_session(config, ctx)
+    seq.gap(10, 90)
+    for _cat, cmd in random.sample(_CRED_HARVEST, k=random.randint(3, 5)):
+        _sudo(seq, user, cmd.format(u=user), tty=tty)
+        seq.gap(0.3, 4)
+        _sudo_end(seq)
+    seq.gap(10, 120)
+    _ssh_close(seq, user, src, pid, port, sid)
+    return seq.lines()
+
+
 def _t_firewall_disable(config, ctx):
     """The host firewall turned off: `ufw disable` on the Ubuntu servers that run ufw (ufw
     logs nothing itself; the sudo line is the record), firewalld stopped and disabled on
@@ -2968,6 +2999,7 @@ _THREAT_FUNCS = {
     "wip_disable_security_tools": _t_disable_security_tools,
     "wip_lolbin_exec":       _t_lolbin_exec,
     "wip_memfd_exec":        _t_memfd_exec,
+    "wip_credential_harvest": _t_credential_harvest,
     "wip_selinux_permissive": _t_selinux_permissive,
     "wip_clock_change":      _t_clock_change,
     "wip_sudo_group_add":    _t_sudo_group_add,

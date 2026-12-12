@@ -93,6 +93,31 @@ _MEMFD_COMP = ("count() as event_count,\n"
 _MEMFD_ALERTS = {"agent_hostname": "linux_host", "actor_process_image_name": "process_names",
                  "action_evtlog_message": "events_seen"}
 
+# --- Credential-store harvest: sudo COMMAND= line (a REAL benign negative class exists here,
+# unlike the EXECVE-surface rules -- admins run many sudo commands, just not against secrets).
+# cred_cat labels which store the command reached for; a harvest spans two or more categories.
+# The AWS-key signature matches a real key (AKIA + 16) OR the grep-for-keys pattern
+# (AKIA[0-9A-Z]...), so it fires whether a key is present or someone is hunting for one.
+_CRED_SIG = (r"/etc/(?:shadow|gshadow)|id_(?:rsa|ed25519|dsa|ecdsa)|"
+             r"\.(?:aws/credentials|kube/config|git-credentials|netrc|docker/config)|"
+             r"AKIA(?:[0-9A-Z]{16}|\[0-9A-Z\])|BEGIN.*PRIVATE.?KEY")
+_CRED_COMMON = r'''| alter linux_host = ''' + _HOST + r''',
+        actor_user = arrayindex(regextract(_raw_log, "sudo:\s+(\S+)\s+:\s"), 0),
+        sudo_command = arrayindex(regextract(_raw_log, "COMMAND=(.*)$"), 0)
+| alter cred_cat = if(sudo_command ~= "/etc/(?:shadow|gshadow)", "shadow_hash",
+                   if(sudo_command ~= "id_(?:rsa|ed25519|dsa|ecdsa)", "ssh_private_key",
+                   if(sudo_command ~= "\.(?:aws/credentials|kube/config|git-credentials|netrc|docker/config)", "cloud_cred",
+                   if(sudo_command ~= "AKIA(?:[0-9A-Z]{16}|\[0-9A-Z\])", "aws_access_key",
+                   if(sudo_command ~= "BEGIN.*PRIVATE.?KEY", "private_key_material", null)))))
+'''
+_CRED_COMP = ("count() as event_count,\n"
+              "       values(cred_cat) as credential_types,\n"
+              "       values(sudo_command) as commands,\n"
+              "       values(_raw_log) as events_seen,\n"
+              "       count_distinct(cred_cat) as credential_types_hit")
+_CRED_ALERTS = {"agent_hostname": "linux_host", "actor_effective_username": "actor_user",
+                "action_evtlog_message": "commands"}
+
 
 RULES = [
     dict(
@@ -166,6 +191,31 @@ RULES = [
              "(deleted)) — fileless ELF execution that leaves nothing on disk.",
         why="Running an ELF straight from a memfd bypasses on-disk AV/YARA and inotify watches; "
             "it is the hallmark of modern Linux implants (BPFDoor, Symbiote).",
+    ),
+    dict(
+        event="credential_harvest",
+        title="Sensitive Credential Store Harvest",
+        category="CREDENTIAL_ACCESS", tactic="TA0006 - Credential Access",
+        techniques=["T1552.001 - Unsecured Credentials: Credentials In Files",
+                    "T1003.008 - OS Credential Dumping: /etc/passwd and /etc/shadow"],
+        common=_CRED_COMMON, comp=_CRED_COMP, alert_fields=_CRED_ALERTS,
+        # A sudo command that reads/copies/greps a secret store. The >=2-distinct-categories
+        # threshold separates a harvest from a benign admin reading one file (the single
+        # /etc/shadow read in wip_sudo_shell trips one category, not two).
+        filter=r'_raw_log contains "COMMAND=" and _raw_log ~= "(' + _CRED_SIG + r')"',
+        post_filter="cred_cat != null",
+        keys=["linux_host", "actor_user"],
+        threshold="credential_types_hit >= 2", span="10m",
+        provenance=dict(
+            corroborated="Credential-file access / shadow-dump detection is widely shipped "
+                         "(Cortex Analytics, auditd rules); SignalBench models T1552.001/T1003.008.",
+            observed="Standard post-exploitation looting: /etc/shadow for offline cracking, "
+                     "~/.ssh and ~/.aws for lateral movement and cloud pivots."),
+        what="One actor read, copied or grepped two or more distinct secret stores (/etc/shadow, "
+             "SSH private keys, cloud/kube credentials, AWS keys, PEM material) through sudo on "
+             "one host within 10 minutes.",
+        why="Reaching across several credential stores in one session is collection for "
+            "offline cracking, lateral movement and cloud pivots, not routine administration.",
     ),
 ]
 

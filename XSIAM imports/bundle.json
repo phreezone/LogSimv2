@@ -4970,5 +4970,47 @@
     "mapping_strategy": "CUSTOM",
     "action": "ALERTS",
     "lookup_mapping": []
+  },
+  {
+    "name": "Linux \u2014 Sensitive Credential Store Harvest",
+    "severity": "SEV_020_LOW",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: Credential-file access / shadow-dump detection is widely shipped (Cortex Analytics, auditd rules); SignalBench models T1552.001/T1003.008.\n//   Observed: Standard post-exploitation looting: /etc/shadow for offline cracking, ~/.ssh and ~/.aws for lateral movement and cloud pivots.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log contains \"COMMAND=\" and _raw_log ~= \"(/etc/(?:shadow|gshadow)|id_(?:rsa|ed25519|dsa|ecdsa)|\\.(?:aws/credentials|kube/config|git-credentials|netrc|docker/config)|AKIA(?:[0-9A-Z]{16}|\\[0-9A-Z\\])|BEGIN.*PRIVATE.?KEY)\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        actor_user = arrayindex(regextract(_raw_log, \"sudo:\\s+(\\S+)\\s+:\\s\"), 0),\n        sudo_command = arrayindex(regextract(_raw_log, \"COMMAND=(.*)$\"), 0)\n| alter cred_cat = if(sudo_command ~= \"/etc/(?:shadow|gshadow)\", \"shadow_hash\",\n                   if(sudo_command ~= \"id_(?:rsa|ed25519|dsa|ecdsa)\", \"ssh_private_key\",\n                   if(sudo_command ~= \"\\.(?:aws/credentials|kube/config|git-credentials|netrc|docker/config)\", \"cloud_cred\",\n                   if(sudo_command ~= \"AKIA(?:[0-9A-Z]{16}|\\[0-9A-Z\\])\", \"aws_access_key\",\n                   if(sudo_command ~= \"BEGIN.*PRIVATE.?KEY\", \"private_key_material\", null)))))\n| filter cred_cat != null\n| bin _time span = 10m\n| comp count() as event_count,\n       values(cred_cat) as credential_types,\n       values(sudo_command) as commands,\n       values(_raw_log) as events_seen,\n       count_distinct(cred_cat) as credential_types_hit\n       by _time, linux_host, actor_user\n| filter credential_types_hit >= 2\n",
+    "is_enabled": true,
+    "description": "One actor read, copied or grepped two or more distinct secret stores (/etc/shadow, SSH private keys, cloud/kube credentials, AWS keys, PEM material) through sudo on one host within 10 minutes.",
+    "alert_name": "Linux \u2014 Sensitive Credential Store Harvest on $linux_host",
+    "alert_category": "CREDENTIAL_ACCESS",
+    "alert_type": null,
+    "alert_description": "What fired: One actor read, copied or grepped two or more distinct secret stores (/etc/shadow, SSH private keys, cloud/kube credentials, AWS keys, PEM material) through sudo on one host within 10 minutes.\n\nWhy it matters: Reaching across several credential stores in one session is collection for offline cracking, lateral movement and cloud pivots, not routine administration. Assessed severity: Low.\n\nMITRE ATT&CK: T1552.001 - Unsecured Credentials: Credentials In Files; T1003.008 - OS Credential Dumping: /etc/passwd and /etc/shadow (TA0006 - Credential Access).\n\nInvestigate:\n  - Read commands/events_seen for the exact sudo lines and which agents were hit.\n  - Confirm with the host/security owner whether this was planned maintenance (change ticket) or an intrusion \u2014 a sweep across several agents is rarely planned.\n  - Pivot on the alert's key (linux_host, actor_user) to the host's other activity in the same window (new accounts, cron/systemd persistence, mass file writes).\n  - Tune by excluding a legitimate maintenance account on the actor_user field, not in the rule.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "agent_hostname": "linux_host",
+      "actor_effective_username": "actor_user",
+      "action_evtlog_message": "commands"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "linux_host",
+      "actor_user"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0006 - Credential Access": [
+        "T1552.001 - Unsecured Credentials: Credentials In Files",
+        "T1003.008 - OS Credential Dumping: /etc/passwd and /etc/shadow"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
   }
 ]
