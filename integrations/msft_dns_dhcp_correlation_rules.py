@@ -77,7 +77,7 @@ _DHCP_ALERT_FIELDS = {
 _DNS_RESPONSE = r'_raw_log ~= " Snd .* \[8[0-9]{3} "'
 
 _DNS_COMMON = r'''| alter dns_proto = arrayindex(regextract(_raw_log, "PACKET\s+[0-9A-Fa-f]+ (UDP|TCP) "), 0),
-        client_ip = arrayindex(regextract(_raw_log, " Snd (\d+\.\d+\.\d+\.\d+)"), 0),
+        client_ip = arrayindex(regextract(_raw_log, " Snd (\S+)"), 0),
         dns_flags = arrayindex(regextract(_raw_log, "\[([0-9]{4})\s"), 0),
         dns_rcode = arrayindex(regextract(_raw_log, "\[[0-9]{4}\s+\S+\s+(\S+)\]"), 0),
         dns_qtype = arrayindex(regextract(_raw_log, "\]\s+(\S+)\s+\("), 0),
@@ -130,6 +130,11 @@ RULES = [
         why="A flood of leases to many spoofed MACs on one scope is DHCP starvation: the "
             "pool is drained so legitimate clients cannot get an address, often paired with "
             "a rogue DHCP server for a man-in-the-middle.",
+        provenance=dict(
+            corroborated="Infoblox ships a 'DHCP Starvation' correlation rule (present in this "
+                         "bundle); distinct-MAC-per-scope is a recognised detection shape.",
+            observed="Documented technique with public tooling (dhcpstarv, Yersinia); pool "
+                     "exhaustion precedes rogue-DHCP adversary-in-the-middle."),
     ),
     dict(
         module="dhcp", event="dhcp_mac_spoof",
@@ -147,6 +152,11 @@ RULES = [
         why="A lease for a known host from a MAC that is not its real NIC, followed by an "
             "address conflict when the genuine host is still online, is MAC/NIC spoofing "
             "— identity impersonation or an adversary-in-the-middle setup.",
+        provenance=dict(
+            corroborated="No vendor rule known for this exact assign+conflict pairing on the "
+                         "MS-DHCP audit log; the DHCP/ARP-spoof family is widely recognised.",
+            observed="MAC/NIC spoofing and DHCP-based AiTM are documented; the address "
+                     "conflict is the host's real NIC contending for the stolen lease."),
     ),
     dict(
         module="dns", event="dns_tunneling",
@@ -161,6 +171,11 @@ RULES = [
              "label of 25 or more characters within 10 minutes.",
         why="Long encoded subdomains repeated to one domain are the signature of DNS "
             "tunnelling — data or C2 smuggled in the query name past egress controls.",
+        provenance=dict(
+            corroborated="DNS-tunnelling detection is widely shipped (Infoblox, Cortex and "
+                         "others); the long-label/high-volume shape is standard.",
+            observed="Real tooling and campaigns: iodine, dnscat2, DNSMessenger, OilRig "
+                     "DNS C2."),
     ),
     dict(
         module="dns", event="dns_dga",
@@ -174,6 +189,11 @@ RULES = [
         why="Malware using a domain generation algorithm queries many algorithmic names to "
             "find its live C2 rendezvous; nearly all miss, producing an NXDOMAIN burst from "
             "a single host that no normal browsing creates.",
+        provenance=dict(
+            corroborated="DGA/NXDOMAIN-burst detection is widely shipped (Cortex Analytics, "
+                         "Infoblox); a recognised, mature detection shape.",
+            observed="Conficker, Necurs, Qakbot and many families cycle DGA domains; the "
+                     "NXDOMAIN burst is the canonical artefact."),
     ),
     dict(
         module="dns", event="dns_nxdomain_recon",
@@ -190,6 +210,11 @@ RULES = [
         why="Authoritative NXDOMAIN (not public recursion) means the client is guessing server "
             "names directly against the internal zone — brute-force enumeration of the AD "
             "namespace to map targets.",
+        provenance=dict(
+            corroborated="Less commonly shipped as a discrete rule; authoritative-NXDOMAIN "
+                         "enumeration is a recognised discovery pattern.",
+            observed="Internal DNS brute-forcing (e.g. via dnscan/gobuster-style wordlists) "
+                     "is documented AD reconnaissance."),
     ),
     dict(
         module="dns", event="dns_zone_transfer",
@@ -203,13 +228,31 @@ RULES = [
         why="AXFR dumps every record in a zone at once; the server should allow it only to "
             "its secondaries, so a request from a workstation is reconnaissance or an attempt "
             "to exfiltrate the whole internal namespace.",
+        provenance=dict(
+            corroborated="AXFR-from-non-secondary is a classic IDS signature (Snort/Suricata) "
+                         "and a long-standing recognised detection.",
+            observed="Zone-transfer recon is a textbook technique (dig axfr, dnsrecon -a)."),
     ),
 ]
 
 
+def _provenance(r):
+    """Provenance recorded inside the rule (Correlation Rule Author method): what the shape is
+    CORROBORATED by (someone ships this detection) vs OBSERVED (a real incident / tooling),
+    kept as distinct claims, plus the honest note that these feeds are raw-body and unmodelled."""
+    mod = MODULES[r["module"]]
+    p = r["provenance"]
+    return (f"// Provenance (gocortexio Correlation Rule Author method):\n"
+            f"//   Corroborated: {p['corroborated']}\n"
+            f"//   Observed: {p['observed']}\n"
+            f"//   Source {mod['dataset']} is raw-body (unmodelled): fields are regex-extracted\n"
+            f"//   from _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\n")
+
+
 def _query(r):
     mod = MODULES[r["module"]]
-    q = f"dataset = {mod['dataset']}\n| filter {r['filter']}\n" + mod["common"]
+    q = _provenance(r)
+    q += f"dataset = {mod['dataset']}\n| filter {r['filter']}\n" + mod["common"]
     q += r.get("alter", "")
     if not q.endswith("\n"):
         q += "\n"
