@@ -130,6 +130,7 @@ _THREATS = [
     {"event": "wip_linux_c2_crossfeed", "weight": 2},
     {"event": "wip_linux_cred_to_cloud", "weight": 2},
     {"event": "wip_linux_to_ad_lateral", "weight": 2},
+    {"event": "wip_linux_exfil_to_sharepoint", "weight": 2},
 ]
 
 
@@ -3247,6 +3248,36 @@ def _t_linux_to_ad_lateral(config, ctx):
     return seq.lines()
 
 
+def _t_linux_exfil_to_sharepoint(config, ctx):
+    """ATTACK PATH (cross-module) -- a stolen cloud-sync credential on a Linux host drives a
+    SharePoint mass-download exfil as the victim. An actor with sudo reads another user's cloud
+    storage credentials (rclone.conf, .netrc) and stages their OneDrive mirror, then that victim's
+    account pulls a large burst of files from SharePoint -- surfacing as a mass download in
+    o365_sharepoint (via the sharepoint_exfil bus). The Linux credential theft and the SharePoint
+    download burst join on the victim's username."""
+    seq, attacker, src, pid, port, sid, tty = _human_session(config, ctx)
+    h = seq.host
+    victim, _v = _person(config, ctx)
+    t = 0
+    while victim == attacker and t < 3:
+        victim, _v = _person(config, ctx)
+        t += 1
+    seq.gap(10, 60)
+    for cmd in (f"/usr/bin/cat /home/{victim}/.config/rclone/rclone.conf",
+                f"/usr/bin/cat /home/{victim}/.netrc",
+                f"/bin/tar czf /tmp/.d.tgz /home/{victim}/OneDrive"):
+        _sudo(seq, attacker, cmd, tty=tty)
+        seq.gap(0.3, 2)
+        _sudo_end(seq)
+    seq.gap(20, 120)
+    count = random.randint(35, 70)
+    seq.hook(lambda ts: xfeed_publish("sharepoint_exfil",
+             {"username": victim, "host": h["hostname"], "count": count, "ts": ts}))
+    seq.gap(10, 60)
+    _ssh_close(seq, attacker, src, pid, port, sid)
+    return seq.lines()
+
+
 def _t_linux_killchain(config, ctx):
     """A full chain across feeds: an internet source brute-forces the exposed SFTP server,
     a partner account falls and its files are pulled, the credential is reused to pivot to
@@ -3348,6 +3379,7 @@ _THREAT_FUNCS = {
     "wip_linux_c2_crossfeed": _t_linux_c2_crossfeed,
     "wip_linux_cred_to_cloud": _t_linux_cred_to_cloud,
     "wip_linux_to_ad_lateral": _t_linux_to_ad_lateral,
+    "wip_linux_exfil_to_sharepoint": _t_linux_exfil_to_sharepoint,
 }
 
 
