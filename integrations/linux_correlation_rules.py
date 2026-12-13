@@ -296,6 +296,88 @@ _XMOD_MITRE = {
     "TA0005 - Defense Evasion": ["T1078 - Valid Accounts"],
 }
 
+# --- CROSS-MODULE: stolen Linux credential reused for a Duo (MFA) sign-in ---
+# Sibling of the SharePoint join: the same Linux credential-theft arm, joined on the victim
+# username to a SUCCESSFUL Duo authentication for that identity. duo_duo_raw is PARSED (HTTP
+# collector + the "DUO Admin" pack) and the Duo Auth Logs v2 record keeps its JSON keys as
+# columns, nested objects as JSON (user.name, access_device.ip, application.name), so the
+# victim/ip/app come off json_extract_scalar(...) -- the same shape the shipped Windows rule
+# uses on event_data. Benign Duo UNIX-app sign-ins come from INTERNAL addresses; the reuse
+# here is a successful auth for a victim whose on-host secrets were just read. The ~0-benign
+# Linux theft arm is the gate (0 theft lines in 34,896 benign), so theft>=1 AND duo_success>=1
+# fires only in the attack window.
+_XDUO_QUERY = (
+    'dataset = ' + _DATASET + '\n'
+    '| filter _raw_log contains "COMMAND=" and _raw_log ~= "' + _XMOD_THEFT + '"\n'
+    '| alter victim = lowercase(arrayindex(regextract(_raw_log, "' + _XMOD_VICTIM + '"), 0)),\n'
+    '        source_linux_host = ' + _HOST + ',\n'
+    '        theft_actor = arrayindex(regextract(_raw_log, "sudo:\\s+(\\S+)\\s+:\\s"), 0),\n'
+    '        feed = "linux_cred_theft",\n'
+    '        evidence = _raw_log\n'
+    '| fields victim, source_linux_host, theft_actor, feed, evidence, _time\n'
+    '| union (\n'
+    '    dataset = duo_duo_raw\n'
+    '    | filter eventtype = "authentication" and result = "success"\n'
+    '    | alter victim = lowercase(json_extract_scalar(user, "$.name")),\n'
+    '            source_linux_host = null,\n'
+    '            theft_actor = null,\n'
+    '            feed = "duo_signin",\n'
+    '            evidence = concat("Duo ", coalesce(json_extract_scalar(application, "$.name"), "auth"),\n'
+    '                              " success from ", coalesce(json_extract_scalar(access_device, "$.ip"), "?"))\n'
+    '    | fields victim, source_linux_host, theft_actor, feed, evidence, _time\n'
+    '  )\n'
+    '| filter victim != null and victim != ""\n'
+    '| bin _time span = 1h\n'
+    '| comp sum(if(feed = "linux_cred_theft", 1, 0)) as linux_theft_events,\n'
+    '       sum(if(feed = "duo_signin", 1, 0)) as duo_success_events,\n'
+    '       values(feed) as feeds_seen,\n'
+    '       values(source_linux_host) as source_linux_hosts,\n'
+    '       values(theft_actor) as theft_actors,\n'
+    '       values(evidence) as events_seen\n'
+    '       by _time, victim\n'
+    '| filter linux_theft_events >= 1 and duo_success_events >= 1\n'
+)
+_XDUO_ALERTS = {"actor_effective_username": "victim", "agent_hostname": "source_linux_hosts",
+                "action_evtlog_message": "events_seen"}
+_XDUO_MITRE = {
+    "TA0006 - Credential Access": ["T1552.001 - Unsecured Credentials: Credentials In Files"],
+    "TA0005 - Defense Evasion": ["T1078 - Valid Accounts"],
+}
+
+# --- CROSS-MODULE (Windows-side footprint): Kerberos credential-replay burst from one source ---
+# The AD leg of the Linux->AD lateral path (wip_linux_to_ad_lateral) replays stolen creds to
+# request Kerberos TGTs for MANY distinct users from one compromised host, so the DC logs a
+# burst of 4768/4769 for many accounts all from ONE source IP. The Linux syslog never carries
+# the host's own IP (and the victims are not named on the Linux side), so there is no queryable
+# cross-dataset join key -- the detectable, high-fidelity signal is the Windows footprint:
+# one source IP requesting tickets for >=5 distinct (non-machine) accounts in 10 minutes. The
+# source IP is the pivot back to the compromised host (asset lookup / case-grouping).
+# microsoft_windows_raw is PARSED (event_id native column, event_data a JSON column) -- fields
+# via json_extract_scalar, exactly like the shipped "New Active Directory User Created" rule.
+# Machine accounts (HOST$) legitimately request many tickets, so they are excluded by shape.
+_XAD_QUERY = (
+    'dataset = microsoft_windows_raw\n'
+    '| filter event_id in ("4768", "4769")\n'
+    '| alter src_ip = json_extract_scalar(event_data, "$.IpAddress"),\n'
+    '        tgt_user = lowercase(json_extract_scalar(event_data, "$.TargetUserName")),\n'
+    '        dc_host = computer_name\n'
+    '| filter src_ip != null and src_ip != "" and src_ip != "-" and tgt_user != null\n'
+    '        and tgt_user != "" and not (tgt_user ~= "\\$$")\n'
+    '| bin _time span = 10m\n'
+    '| comp count_distinct(tgt_user) as distinct_accounts,\n'
+    '       count() as ticket_requests,\n'
+    '       values(tgt_user) as accounts,\n'
+    '       values(dc_host) as domain_controllers\n'
+    '       by _time, src_ip\n'
+    '| filter distinct_accounts >= 5\n'
+)
+_XAD_ALERTS = {"agent_hostname": "domain_controllers", "actor_effective_username": "accounts",
+               "action_evtlog_message": "accounts"}
+_XAD_MITRE = {
+    "TA0006 - Credential Access": ["T1110.003 - Brute Force: Password Spraying",
+                                   "T1558 - Steal or Forge Kerberos Tickets"],
+}
+
 
 RULES = [
     dict(
@@ -560,6 +642,79 @@ RULES = [
             "ins from new locations, mailbox rules, further SharePoint/OneDrive sharing).\n"
             "  - Tune by excluding a known backup/sync service account on the victim field."),
     ),
+    dict(
+        event="stolen_cred_duo_reuse",
+        title="Stolen Linux Credential Reused for an MFA Sign-In (Cross-Module Identity Compromise)",
+        category="CREDENTIAL_ACCESS", tactic="TA0006 - Credential Access",
+        techniques=["T1552.001 - Unsecured Credentials: Credentials In Files",
+                    "T1078 - Valid Accounts"],
+        severity="SEV_040_MEDIUM", mitre_defs=_XDUO_MITRE,
+        raw_query=_XDUO_QUERY, alert_fields=_XDUO_ALERTS, keys=["victim"], span="1h",
+        sources_note=(
+            "Sources: linux_linux_raw (raw-body, regex on _raw_log) JOINED to duo_duo_raw "
+            "(parsed Duo Auth Logs v2: json_extract_scalar on user/access_device/application) "
+            "on the victim username. The ~0-benign Linux credential-theft arm is the gate "
+            "(0 theft lines in 34,896 benign); benign Duo UNIX sign-ins are internal."),
+        provenance=dict(
+            corroborated="Tying on-host credential theft to that identity's MFA sign-in is "
+                         "standard identity-threat (ITDR) correlation; gocortexio SignalBench "
+                         "models the theft leg (T1552.001).",
+            observed="LogSim attack path wip_linux_cred_to_cloud (modules/linux_auth.py -> "
+                     "duo_unix_auth bus -> cisco_duo): an actor reads a victim's SSH/cloud creds "
+                     "via sudo, then the victim authenticates via Duo from a rare external IP."),
+        what="One victim identity had its credential material read through sudo on a Linux host "
+             "(SSH key, cloud creds, rclone/.netrc, OneDrive mirror) AND, within the hour, that "
+             "same identity completed a successful Duo (MFA) authentication — a stolen on-host "
+             "credential reused to sign in as the victim.",
+        why="The on-host theft and a successful MFA sign-in for the same username in one window "
+            "is credential theft followed by reuse across two data sources; benign Duo UNIX "
+            "sign-ins come from internal addresses, and the theft leg never fires benignly.",
+        investigate=(
+            "  - Read theft_actors for WHO ran the sudo credential reads on source_linux_hosts, "
+            "and events_seen for the sudo lines and the Duo app/source-IP of the sign-in.\n"
+            "  - Confirm the Duo sign-in's source IP and device against the victim's norm; a "
+            "UNIX-app Duo success from an external address is itself anomalous.\n"
+            "  - Pivot on the victim username to their other feeds in the window (SharePoint/"
+            "OneDrive downloads, Entra sign-ins, mailbox rules).\n"
+            "  - Tune by excluding a known automation/service identity on the victim field."),
+    ),
+    dict(
+        event="kerberos_replay_burst",
+        title="Kerberos Ticket Requests for Many Accounts from One Source (Credential Replay)",
+        prefix="Windows — ",
+        category="CREDENTIAL_ACCESS", tactic="TA0006 - Credential Access",
+        techniques=["T1110.003 - Brute Force: Password Spraying",
+                    "T1558 - Steal or Forge Kerberos Tickets"],
+        severity="SEV_040_MEDIUM", mitre_defs=_XAD_MITRE,
+        raw_query=_XAD_QUERY, alert_fields=_XAD_ALERTS, keys=["src_ip"], span="10m",
+        sources_note=(
+            "Source: microsoft_windows_raw (parsed Security channel: native event_id, event_data "
+            "a JSON column -> json_extract_scalar for TargetUserName/IpAddress), same surface as "
+            "the shipped 'New Active Directory User Created' rule. Single-dataset: the Linux host "
+            "IP is not carried in linux_linux_raw, so src_ip is the pivot back to the host."),
+        provenance=dict(
+            corroborated="One source requesting Kerberos tickets for many distinct accounts is a "
+                         "recognised credential-replay / password-spray pattern (Cortex Identity "
+                         "Analytics, AD monitoring); gocortexio SignalBench models Kerberos abuse.",
+            observed="LogSim attack path wip_linux_to_ad_lateral (modules/linux_auth.py -> "
+                     "kerberos_password_logon bus -> windows_events): a compromised Linux host "
+                     "replays stolen creds, so the DC logs 4768/4769 for 5-7 victims from one IP."),
+        what="One source IP requested Kerberos tickets (4768/4769) for five or more distinct "
+             "non-machine accounts within 10 minutes — a credential-replay / spray burst from a "
+             "single host against Active Directory.",
+        why="A normal workstation requests tickets for its own user; one address requesting them "
+            "for many distinct accounts is credential replay from a compromised host (e.g. a "
+            "Linux server replaying stolen passwords). The source IP is the pivot to that host.",
+        investigate=(
+            "  - Read accounts for the distinct identities targeted and domain_controllers for "
+            "which DC logged the burst.\n"
+            "  - Identify the asset at src_ip; a non-Windows server (e.g. a Linux host) spraying "
+            "Kerberos is a strong compromise indicator — pivot to its on-host activity.\n"
+            "  - Correlate the targeted accounts with any on-host credential theft in the same "
+            "window (the stolen-credential rules).\n"
+            "  - Tune by excluding a known AAA/SSO/jump host that legitimately brokers Kerberos "
+            "for many users, on the src_ip field."),
+    ),
 ]
 
 
@@ -598,7 +753,7 @@ _SEV_LABEL = {"SEV_010_INFO": "Informational", "SEV_020_LOW": "Low",
 
 
 def build(r):
-    name = _PREFIX + r["title"]
+    name = r.get("prefix", _PREFIX) + r["title"]
     keys = r["keys"]
     mitre = "; ".join(r["techniques"])
     sev_label = _SEV_LABEL.get(r.get("severity", "SEV_020_LOW"), "Low")

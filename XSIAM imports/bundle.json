@@ -5277,5 +5277,89 @@
     "mapping_strategy": "CUSTOM",
     "action": "ALERTS",
     "lookup_mapping": []
+  },
+  {
+    "name": "Linux \u2014 Stolen Linux Credential Reused for an MFA Sign-In (Cross-Module Identity Compromise)",
+    "severity": "SEV_040_MEDIUM",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: Tying on-host credential theft to that identity's MFA sign-in is standard identity-threat (ITDR) correlation; gocortexio SignalBench models the theft leg (T1552.001).\n//   Observed: LogSim attack path wip_linux_cred_to_cloud (modules/linux_auth.py -> duo_unix_auth bus -> cisco_duo): an actor reads a victim's SSH/cloud creds via sudo, then the victim authenticates via Duo from a rare external IP.\n//   Sources: linux_linux_raw (raw-body, regex on _raw_log) JOINED to\n//   duo_duo_raw (parsed Duo Auth Logs v2: json_extract_scalar on\n//   user/access_device/application) on the victim username. The ~0-benign\n//   Linux credential-theft arm is the gate (0 theft lines in 34,896 benign);\n//   benign Duo UNIX sign-ins are internal.\ndataset = linux_linux_raw\n| filter _raw_log contains \"COMMAND=\" and _raw_log ~= \"/home/[^/ ]+/(?:\\.ssh/id_|\\.aws/credentials|\\.config/rclone|\\.netrc|OneDrive)\"\n| alter victim = lowercase(arrayindex(regextract(_raw_log, \"/home/([^/ ]+)/(?:\\.ssh/|\\.aws/|\\.config/rclone|\\.netrc|OneDrive)\"), 0)),\n        source_linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        theft_actor = arrayindex(regextract(_raw_log, \"sudo:\\s+(\\S+)\\s+:\\s\"), 0),\n        feed = \"linux_cred_theft\",\n        evidence = _raw_log\n| fields victim, source_linux_host, theft_actor, feed, evidence, _time\n| union (\n    dataset = duo_duo_raw\n    | filter eventtype = \"authentication\" and result = \"success\"\n    | alter victim = lowercase(json_extract_scalar(user, \"$.name\")),\n            source_linux_host = null,\n            theft_actor = null,\n            feed = \"duo_signin\",\n            evidence = concat(\"Duo \", coalesce(json_extract_scalar(application, \"$.name\"), \"auth\"),\n                              \" success from \", coalesce(json_extract_scalar(access_device, \"$.ip\"), \"?\"))\n    | fields victim, source_linux_host, theft_actor, feed, evidence, _time\n  )\n| filter victim != null and victim != \"\"\n| bin _time span = 1h\n| comp sum(if(feed = \"linux_cred_theft\", 1, 0)) as linux_theft_events,\n       sum(if(feed = \"duo_signin\", 1, 0)) as duo_success_events,\n       values(feed) as feeds_seen,\n       values(source_linux_host) as source_linux_hosts,\n       values(theft_actor) as theft_actors,\n       values(evidence) as events_seen\n       by _time, victim\n| filter linux_theft_events >= 1 and duo_success_events >= 1\n",
+    "is_enabled": true,
+    "description": "One victim identity had its credential material read through sudo on a Linux host (SSH key, cloud creds, rclone/.netrc, OneDrive mirror) AND, within the hour, that same identity completed a successful Duo (MFA) authentication \u2014 a stolen on-host credential reused to sign in as the victim.",
+    "alert_name": "Linux \u2014 Stolen Linux Credential Reused for an MFA Sign-In (Cross-Module Identity Compromise) on $victim",
+    "alert_category": "CREDENTIAL_ACCESS",
+    "alert_type": null,
+    "alert_description": "What fired: One victim identity had its credential material read through sudo on a Linux host (SSH key, cloud creds, rclone/.netrc, OneDrive mirror) AND, within the hour, that same identity completed a successful Duo (MFA) authentication \u2014 a stolen on-host credential reused to sign in as the victim.\n\nWhy it matters: The on-host theft and a successful MFA sign-in for the same username in one window is credential theft followed by reuse across two data sources; benign Duo UNIX sign-ins come from internal addresses, and the theft leg never fires benignly. Assessed severity: Medium.\n\nMITRE ATT&CK: T1552.001 - Unsecured Credentials: Credentials In Files; T1078 - Valid Accounts (TA0006 - Credential Access).\n\nInvestigate:\n  - Read theft_actors for WHO ran the sudo credential reads on source_linux_hosts, and events_seen for the sudo lines and the Duo app/source-IP of the sign-in.\n  - Confirm the Duo sign-in's source IP and device against the victim's norm; a UNIX-app Duo success from an external address is itself anomalous.\n  - Pivot on the victim username to their other feeds in the window (SharePoint/OneDrive downloads, Entra sign-ins, mailbox rules).\n  - Tune by excluding a known automation/service identity on the victim field.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "actor_effective_username": "victim",
+      "agent_hostname": "source_linux_hosts",
+      "action_evtlog_message": "events_seen"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "victim"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0006 - Credential Access": [
+        "T1552.001 - Unsecured Credentials: Credentials In Files"
+      ],
+      "TA0005 - Defense Evasion": [
+        "T1078 - Valid Accounts"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  },
+  {
+    "name": "Windows \u2014 Kerberos Ticket Requests for Many Accounts from One Source (Credential Replay)",
+    "severity": "SEV_040_MEDIUM",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: One source requesting Kerberos tickets for many distinct accounts is a recognised credential-replay / password-spray pattern (Cortex Identity Analytics, AD monitoring); gocortexio SignalBench models Kerberos abuse.\n//   Observed: LogSim attack path wip_linux_to_ad_lateral (modules/linux_auth.py -> kerberos_password_logon bus -> windows_events): a compromised Linux host replays stolen creds, so the DC logs 4768/4769 for 5-7 victims from one IP.\n//   Source: microsoft_windows_raw (parsed Security channel: native event_id,\n//   event_data a JSON column -> json_extract_scalar for\n//   TargetUserName/IpAddress), same surface as the shipped 'New Active\n//   Directory User Created' rule. Single-dataset: the Linux host IP is not\n//   carried in linux_linux_raw, so src_ip is the pivot back to the host.\ndataset = microsoft_windows_raw\n| filter event_id in (\"4768\", \"4769\")\n| alter src_ip = json_extract_scalar(event_data, \"$.IpAddress\"),\n        tgt_user = lowercase(json_extract_scalar(event_data, \"$.TargetUserName\")),\n        dc_host = computer_name\n| filter src_ip != null and src_ip != \"\" and src_ip != \"-\" and tgt_user != null\n        and tgt_user != \"\" and not (tgt_user ~= \"\\$$\")\n| bin _time span = 10m\n| comp count_distinct(tgt_user) as distinct_accounts,\n       count() as ticket_requests,\n       values(tgt_user) as accounts,\n       values(dc_host) as domain_controllers\n       by _time, src_ip\n| filter distinct_accounts >= 5\n",
+    "is_enabled": true,
+    "description": "One source IP requested Kerberos tickets (4768/4769) for five or more distinct non-machine accounts within 10 minutes \u2014 a credential-replay / spray burst from a single host against Active Directory.",
+    "alert_name": "Windows \u2014 Kerberos Ticket Requests for Many Accounts from One Source (Credential Replay) on $src_ip",
+    "alert_category": "CREDENTIAL_ACCESS",
+    "alert_type": null,
+    "alert_description": "What fired: One source IP requested Kerberos tickets (4768/4769) for five or more distinct non-machine accounts within 10 minutes \u2014 a credential-replay / spray burst from a single host against Active Directory.\n\nWhy it matters: A normal workstation requests tickets for its own user; one address requesting them for many distinct accounts is credential replay from a compromised host (e.g. a Linux server replaying stolen passwords). The source IP is the pivot to that host. Assessed severity: Medium.\n\nMITRE ATT&CK: T1110.003 - Brute Force: Password Spraying; T1558 - Steal or Forge Kerberos Tickets (TA0006 - Credential Access).\n\nInvestigate:\n  - Read accounts for the distinct identities targeted and domain_controllers for which DC logged the burst.\n  - Identify the asset at src_ip; a non-Windows server (e.g. a Linux host) spraying Kerberos is a strong compromise indicator \u2014 pivot to its on-host activity.\n  - Correlate the targeted accounts with any on-host credential theft in the same window (the stolen-credential rules).\n  - Tune by excluding a known AAA/SSO/jump host that legitimately brokers Kerberos for many users, on the src_ip field.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "agent_hostname": "domain_controllers",
+      "actor_effective_username": "accounts",
+      "action_evtlog_message": "accounts"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "src_ip"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0006 - Credential Access": [
+        "T1110.003 - Brute Force: Password Spraying",
+        "T1558 - Steal or Forge Kerberos Tickets"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
   }
 ]
