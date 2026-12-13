@@ -240,6 +240,62 @@ _LAT_COMP = ("count() as event_count,\n"
 _LAT_ALERTS = {"actor_effective_username": "actor_user", "agent_hostname": "login_hosts",
                "action_evtlog_message": "events_seen"}
 
+# --- CROSS-MODULE (cross-dataset): stolen Linux credential reused in a cloud/SaaS feed ---
+# The identity-joined attack path: an actor with sudo on a Linux host reads ANOTHER user's
+# credential/sync material (SSH key, cloud creds, rclone/.netrc, OneDrive mirror), naming that
+# victim in the /home/<victim>/ path; the victim's account then pulls a burst of files out of
+# SharePoint. The two feeds join on the VICTIM USERNAME, which is the compromised entity.
+#
+# This is the only rule here that unions two datasets, so it supplies its own full query
+# (raw_query) instead of the single-dataset scaffold. Surfaces per dataset:
+#   - linux_linux_raw: raw-body (regex on _raw_log), same as every other Linux rule here.
+#   - msft_o365_sharepoint_online_raw: PARSED O365 Management Activity (native UserId/Operation/
+#     ObjectId; _raw_log is empty on parsed rows) via the dedicated-UUID Cribl pipe.
+# Both arms project the SAME columns (| fields ...) before the union so the schemas align.
+# victim = Linux local username == the SharePoint UserId local-part (lowercased both sides).
+# Threshold measured on the generators: benign Linux never names a /home/<victim>/secret path
+# (0 in 23,734 benign lines) and benign SharePoint downloads peak at 2/user per window, while
+# the exfil burst is 35-70 downloads -> sp_download_events >= 20 sits in a clean gap.
+_XMOD_VICTIM = r"/home/([^/ ]+)/(?:\.ssh/|\.aws/|\.config/rclone|\.netrc|OneDrive)"
+_XMOD_THEFT = r"/home/[^/ ]+/(?:\.ssh/id_|\.aws/credentials|\.config/rclone|\.netrc|OneDrive)"
+_XMOD_QUERY = (
+    'dataset = ' + _DATASET + '\n'
+    '| filter _raw_log contains "COMMAND=" and _raw_log ~= "' + _XMOD_THEFT + '"\n'
+    '| alter victim = lowercase(arrayindex(regextract(_raw_log, "' + _XMOD_VICTIM + '"), 0)),\n'
+    '        source_linux_host = ' + _HOST + ',\n'
+    '        theft_actor = arrayindex(regextract(_raw_log, "sudo:\\s+(\\S+)\\s+:\\s"), 0),\n'
+    '        feed = "linux_cred_theft",\n'
+    '        evidence = _raw_log\n'
+    '| fields victim, source_linux_host, theft_actor, feed, evidence, _time\n'
+    '| union (\n'
+    '    dataset = msft_o365_sharepoint_online_raw\n'
+    '    | filter Operation = "FileDownloaded"\n'
+    '    | alter victim = lowercase(arrayindex(regextract(to_string(UserId), "([^@]+)@"), 0)),\n'
+    '            source_linux_host = null,\n'
+    '            theft_actor = null,\n'
+    '            feed = "sharepoint_download",\n'
+    '            evidence = to_string(ObjectId)\n'
+    '    | fields victim, source_linux_host, theft_actor, feed, evidence, _time\n'
+    '  )\n'
+    '| filter victim != null and victim != ""\n'
+    '| bin _time span = 1h\n'
+    '| comp sum(if(feed = "linux_cred_theft", 1, 0)) as linux_theft_events,\n'
+    '       sum(if(feed = "sharepoint_download", 1, 0)) as sp_download_events,\n'
+    '       values(feed) as feeds_seen,\n'
+    '       values(source_linux_host) as source_linux_hosts,\n'
+    '       values(theft_actor) as theft_actors,\n'
+    '       values(evidence) as events_seen\n'
+    '       by _time, victim\n'
+    '| filter linux_theft_events >= 1 and sp_download_events >= 20\n'
+)
+_XMOD_ALERTS = {"actor_effective_username": "victim", "agent_hostname": "source_linux_hosts",
+                "action_evtlog_message": "events_seen"}
+_XMOD_MITRE = {
+    "TA0006 - Credential Access": ["T1552.001 - Unsecured Credentials: Credentials In Files"],
+    "TA0010 - Exfiltration": ["T1567.002 - Exfiltration Over Web Service: Exfiltration to Cloud Storage"],
+    "TA0005 - Defense Evasion": ["T1078 - Valid Accounts"],
+}
+
 
 RULES = [
     dict(
@@ -466,20 +522,65 @@ RULES = [
             "pivoting account that also runs hands-on-keyboard attack activity is an intrusion "
             "spreading laterally. Tune by excluding a known automation account on actor_user.",
     ),
+    dict(
+        event="stolen_cred_cloud_reuse",
+        title="Stolen Linux Credential Reused in Cloud Storage (Cross-Module Identity Compromise)",
+        category="EXFILTRATION", tactic="TA0010 - Exfiltration",
+        techniques=["T1552.001 - Unsecured Credentials: Credentials In Files",
+                    "T1567.002 - Exfiltration Over Web Service: Exfiltration to Cloud Storage",
+                    "T1078 - Valid Accounts"],
+        severity="SEV_040_MEDIUM", mitre_defs=_XMOD_MITRE,
+        raw_query=_XMOD_QUERY, alert_fields=_XMOD_ALERTS, keys=["victim"], span="1h",
+        sources_note=(
+            "Sources: linux_linux_raw (raw-body, regex on _raw_log) JOINED to "
+            "msft_o365_sharepoint_online_raw (parsed O365 Management Activity: native "
+            "UserId/Operation/ObjectId) on the victim username. Threshold measured on the "
+            "generators (benign Linux secret-theft 0/23,734 lines; benign SharePoint downloads "
+            "<=2/user/window; exfil burst 35-70)."),
+        provenance=dict(
+            corroborated="Correlating on-host credential theft with that identity's downstream "
+                         "cloud/SaaS activity is standard identity-threat (ITDR) detection; "
+                         "gocortexio SignalBench models both legs (T1552.001, T1567.002).",
+            observed="LogSim attack path wip_linux_exfil_to_sharepoint (modules/linux_auth.py -> "
+                     "sharepoint_exfil bus -> o365_sharepoint): an actor reads a victim's cloud-"
+                     "sync creds via sudo, then the victim's account bulk-downloads from SharePoint."),
+        what="One victim identity had its credential/sync material read through sudo on a Linux "
+             "host (SSH key, cloud creds, rclone/.netrc, OneDrive mirror) AND, within the hour, "
+             "that same identity pulled 20 or more files out of SharePoint — a stolen on-host "
+             "credential reused to exfiltrate the victim's cloud data.",
+        why="Neither leg is conclusive alone, but the same username being looted on a Linux host "
+            "and then mass-downloading from SharePoint in the same window is a credential-theft-"
+            "to-exfiltration chain across two data sources — a high-fidelity identity compromise.",
+        investigate=(
+            "  - Read theft_actors for WHO ran the sudo credential reads on source_linux_hosts, "
+            "and events_seen for the exact sudo lines and the downloaded ObjectIds.\n"
+            "  - Confirm whether the victim identity legitimately operates on that Linux host; a "
+            "third party reading /home/<victim>/.ssh or .aws is theft, not self-service.\n"
+            "  - Pivot on the victim username to their other feeds in the window (Duo/Entra sign-"
+            "ins from new locations, mailbox rules, further SharePoint/OneDrive sharing).\n"
+            "  - Tune by excluding a known backup/sync service account on the victim field."),
+    ),
 ]
 
 
 def _provenance(r):
     p = r["provenance"]
+    if r.get("sources_note"):        # cross-dataset rule: wrap its custom sources line
+        import textwrap
+        note = "\n".join("//   " + ln for ln in textwrap.wrap(r["sources_note"], 74))
+    else:                            # single-dataset default (kept byte-identical)
+        note = (f"//   Source {_DATASET} is raw-body (unmodelled): fields are regex-extracted from\n"
+                f"//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.")
     return (f"// Provenance (gocortexio Correlation Rule Author method):\n"
             f"//   Corroborated: {p['corroborated']}\n"
             f"//   Observed: {p['observed']}\n"
-            f"//   Source {_DATASET} is raw-body (unmodelled): fields are regex-extracted from\n"
-            f"//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\n")
+            f"{note}\n")
 
 
 def _query(r):
     q = _provenance(r)
+    if r.get("raw_query"):           # cross-dataset rule supplies its own full query
+        return q + r["raw_query"]
     q += f"dataset = {_DATASET}\n| filter {r['filter']}\n" + r["common"]
     if not q.endswith("\n"):
         q += "\n"
@@ -492,10 +593,23 @@ def _query(r):
     return q
 
 
+_SEV_LABEL = {"SEV_010_INFO": "Informational", "SEV_020_LOW": "Low",
+              "SEV_040_MEDIUM": "Medium", "SEV_070_HIGH": "High", "SEV_100_CRITICAL": "Critical"}
+
+
 def build(r):
     name = _PREFIX + r["title"]
     keys = r["keys"]
     mitre = "; ".join(r["techniques"])
+    sev_label = _SEV_LABEL.get(r.get("severity", "SEV_020_LOW"), "Low")
+    investigate = r.get("investigate") or (
+        "  - Read commands/events_seen for the exact sudo lines and which agents were hit.\n"
+        "  - Confirm with the host/security owner whether this was planned maintenance "
+        "(change ticket) or an intrusion — a sweep across several agents is rarely planned.\n"
+        f"  - Pivot on the alert's key ({', '.join(keys)}) to the host's other activity in "
+        "the same window (new accounts, cron/systemd persistence, mass file writes).\n"
+        "  - Tune by excluding a legitimate maintenance account on the actor_user field, "
+        "not in the rule.")
     return {
         "name": name,
         "severity": r.get("severity", "SEV_020_LOW"),
@@ -507,16 +621,10 @@ def build(r):
         "alert_type": None,
         "alert_description": (
             f"What fired: {r['what']}\n\n"
-            f"Why it matters: {r['why']} Assessed severity: Low.\n\n"
+            f"Why it matters: {r['why']} Assessed severity: {sev_label}.\n\n"
             f"MITRE ATT&CK: {mitre} ({r['tactic']}).\n\n"
             "Investigate:\n"
-            "  - Read commands/events_seen for the exact sudo lines and which agents were hit.\n"
-            "  - Confirm with the host/security owner whether this was planned maintenance "
-            "(change ticket) or an intrusion — a sweep across several agents is rarely planned.\n"
-            f"  - Pivot on the alert's key ({', '.join(keys)}) to the host's other activity in "
-            "the same window (new accounts, cron/systemd persistence, mass file writes).\n"
-            "  - Tune by excluding a legitimate maintenance account on the actor_user field, "
-            "not in the rule."
+            f"{investigate}"
         ),
         "alert_domain": "DOMAIN_SECURITY",
         "alert_fields": dict(r["alert_fields"]),
