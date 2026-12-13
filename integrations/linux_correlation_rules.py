@@ -554,7 +554,7 @@ RULES = [
         category="TAMPERING", tactic="TA0040 - Impact",
         techniques=["T1562.001 - Impair Defenses", "T1003 - OS Credential Dumping",
                     "T1496 - Resource Hijacking"],
-        severity="SEV_040_MEDIUM", mitre_defs=_KC_MITRE,
+        severity="SEV_030_MEDIUM", mitre_defs=_KC_MITRE,
         common=_KC_COMMON, comp=_KC_COMP, alert_fields=_KC_ALERTS,
         # Pre-select lines matching any stage signature, classify each into its ATT&CK tactic,
         # then require >=3 distinct tactics on one host in the window. This is the path-level
@@ -580,7 +580,7 @@ RULES = [
         title="Lateral Movement with Attack Activity (Cross-Host Chain)",
         category="LATERAL_MOVEMENT", tactic="TA0008 - Lateral Movement",
         techniques=["T1021.004 - Remote Services: SSH", "T1570 - Lateral Tool Transfer"],
-        severity="SEV_040_MEDIUM",
+        severity="SEV_030_MEDIUM",
         mitre_defs={"TA0008 - Lateral Movement": ["T1021.004 - Remote Services: SSH"],
                     "TA0006 - Credential Access": ["T1003 - OS Credential Dumping"]},
         common=_LAT_COMMON, comp=_LAT_COMP, alert_fields=_LAT_ALERTS,
@@ -611,7 +611,7 @@ RULES = [
         techniques=["T1552.001 - Unsecured Credentials: Credentials In Files",
                     "T1567.002 - Exfiltration Over Web Service: Exfiltration to Cloud Storage",
                     "T1078 - Valid Accounts"],
-        severity="SEV_040_MEDIUM", mitre_defs=_XMOD_MITRE,
+        severity="SEV_030_MEDIUM", mitre_defs=_XMOD_MITRE,
         raw_query=_XMOD_QUERY, alert_fields=_XMOD_ALERTS, keys=["victim"], span="1h",
         sources_note=(
             "Sources: linux_linux_raw (raw-body, regex on _raw_log) JOINED to "
@@ -648,7 +648,7 @@ RULES = [
         category="CREDENTIAL_ACCESS", tactic="TA0006 - Credential Access",
         techniques=["T1552.001 - Unsecured Credentials: Credentials In Files",
                     "T1078 - Valid Accounts"],
-        severity="SEV_040_MEDIUM", mitre_defs=_XDUO_MITRE,
+        severity="SEV_030_MEDIUM", mitre_defs=_XDUO_MITRE,
         raw_query=_XDUO_QUERY, alert_fields=_XDUO_ALERTS, keys=["victim"], span="1h",
         sources_note=(
             "Sources: linux_linux_raw (raw-body, regex on _raw_log) JOINED to duo_duo_raw "
@@ -685,7 +685,7 @@ RULES = [
         category="CREDENTIAL_ACCESS", tactic="TA0006 - Credential Access",
         techniques=["T1110.003 - Brute Force: Password Spraying",
                     "T1558 - Steal or Forge Kerberos Tickets"],
-        severity="SEV_040_MEDIUM", mitre_defs=_XAD_MITRE,
+        severity="SEV_030_MEDIUM", mitre_defs=_XAD_MITRE,
         raw_query=_XAD_QUERY, alert_fields=_XAD_ALERTS, keys=["src_ip"], span="10m",
         sources_note=(
             "Source: microsoft_windows_raw (parsed Security channel: native event_id, event_data "
@@ -749,7 +749,7 @@ def _query(r):
 
 
 _SEV_LABEL = {"SEV_010_INFO": "Informational", "SEV_020_LOW": "Low",
-              "SEV_040_MEDIUM": "Medium", "SEV_070_HIGH": "High", "SEV_100_CRITICAL": "Critical"}
+              "SEV_030_MEDIUM": "Medium", "SEV_040_HIGH": "High", "SEV_050_CRITICAL": "Critical"}
 
 
 def build(r):
