@@ -6,11 +6,20 @@ correlation rules, and the benign leases enrich the network logs with host names
 
 | | |
 |---|---|
-| Dataset | `msft_dhcp_raw` (the pre-seeded Cribl source), or `microsoft_dhcp_raw` via XDR Collector |
+| Dataset | `microsoft_dhcp_raw` (see [Which dataset](#which-dataset)) |
 | Sent by | Cribl (raw body), source `b55819e8…`; vendor `microsoft`, product `dhcp` |
 | Format | **Bare** CSV rows, Windows Server 2012+ 19-column schema (no syslog header) |
 | Settings | `microsoft_dhcp_config` in `config.json` |
 | Module | `modules/ms_dhcp.py` |
+
+## Which dataset
+
+Rows are sent under the dedicated Cribl catalog UUID for Microsoft DHCP (`b55819e8…`). Cortex's
+"Data source UUIDs" page lists that UUID's dataset as `msft_dhcp_raw`, but the tenant stores it
+in **`microsoft_dhcp_raw`** (`_collector_type` `MS_DHCP`). `msft_dhcp_raw` is never created, and
+any XQL or correlation rule that names it fails with 403 "Datasets not found". Read
+`microsoft_dhcp_raw`. Rows are raw-body: `_raw_log` holds the CSV line and no parsing rule
+splits it into columns, so queries extract fields from `_raw_log` themselves.
 
 ## Line format
 
@@ -99,5 +108,6 @@ Bad User mode excludes both (network-level, not a single insider's workstation a
 - NXLog / Microsoft "Analyze DHCP Server Log Files": the `DhcpSrvLog-<Day>.log` CSV, the
   WS2012+ column order, the Event ID Meaning table and QResult codes.
 - Cortex XSIAM "Ingest logs from Windows DHCP": the `^[0-9]+,` parser anchor, vendor=microsoft
-  product=dhcp, and the `microsoft_dhcp_raw` dataset (the XDR-Collector alternative to the
-  pre-seeded Cribl `msft_dhcp_raw`).
+  product=dhcp, and the `microsoft_dhcp_raw` dataset.
+- Cortex XSIAM "Data source UUIDs": the dedicated DHCP UUID. The page names its dataset
+  `msft_dhcp_raw`, but the tenant stores that UUID's rows in `microsoft_dhcp_raw`.

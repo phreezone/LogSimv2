@@ -73,7 +73,10 @@ CATALOG = {
     "azure_ad_audit":         ("0e076d5abe864bf78e8145ea9e0d749e", "msft_azure_ad_audit_raw"),
     "azure_ad_signin":        ("f56dcfdf6bca43e793a4b6e9290e7b12", "msft_azure_ad_raw"),
     "msft_defender":          ("ce9e8cf36e0742c38aa89787a256855f", "msft_defender_raw"),
-    "msft_dhcp":              ("b55819e8959c49728d5d98a6d87eafb6", "msft_dhcp_raw"),
+    # The UUIDs page lists msft_dhcp_raw, but the tenant files this source in
+    # microsoft_dhcp_raw (_collector_type MS_DHCP); msft_dhcp_raw is never created
+    # (XQL: 403 "Datasets not found"). Measured 2026-12-14.
+    "msft_dhcp":              ("b55819e8959c49728d5d98a6d87eafb6", "microsoft_dhcp_raw"),
     "graph_security_alerts":  ("5619f2f691fc46c4b202587fdaa031c3", "msft_graph_security_alerts_raw"),
     "o365_azure_ad":          ("e1f109f886ea42fbb96be6ec0cc597a9", "msft_o365_azure_ad_raw"),
     "o365_dlp":               ("8f052782739d4b8389644cca23b994ac", "msft_o365_dlp_raw"),
