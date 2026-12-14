@@ -4,7 +4,7 @@
     python integrations/msft_dns_dhcp_correlation_rules.py --check [--minutes N]   # run each rule's query on tenant data
     python integrations/msft_dns_dhcp_correlation_rules.py --apply   # create missing rules, update ones whose description changed
 
-XSIAM ships no OOTB analytics for the Microsoft DHCP audit log (msft_dhcp_raw) or the
+XSIAM ships no OOTB analytics for the Microsoft DHCP audit log (microsoft_dhcp_raw) or the
 Microsoft DNS debug log (microsoft_dns_raw), so each wip_ threat in modules/ms_dhcp.py and
 modules/ms_dns.py needs a custom correlation rule. Both feeds arrive as a bare raw body
 through Cribl (no parsing rule), so every rule extracts its own fields from _raw_log:
@@ -102,7 +102,10 @@ _DNS_ALERT_FIELDS = {
 
 
 MODULES = {
-    "dhcp": dict(dataset="msft_dhcp_raw", prefix="Microsoft DHCP — ", file="msdhcp",
+    # Not msft_dhcp_raw: the Cortex UUIDs page names that dataset for the DHCP Cribl UUID,
+    # but the tenant files those rows in microsoft_dhcp_raw and never creates msft_dhcp_raw
+    # (XQL 403 "Datasets not found"; measured 2026-12-14).
+    "dhcp": dict(dataset="microsoft_dhcp_raw", prefix="Microsoft DHCP — ", file="msdhcp",
                  common=_DHCP_COMMON, comp=_DHCP_COMP, base_filter=None,
                  alert_fields=_DHCP_ALERT_FIELDS),
     "dns": dict(dataset="microsoft_dns_raw", prefix="Microsoft DNS — ", file="msdns",
