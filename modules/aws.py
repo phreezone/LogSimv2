@@ -8212,6 +8212,69 @@ def _rand_hex(n=17):
     return ''.join(random.choices('0123456789abcdef', k=n))
 
 
+def _fresh_iam_user(config, actor_identity, ip_address, account_id, *,
+                    console=False):
+    """Create a brand-new IAM user and return (identity, events).
+
+    "First time" and "unusual identity" analytics are baseline-scoped: replaying
+    the same identity our own earlier sweeps already exercised keeps them silent
+    even when the API shape is right. Minting the user inside the payload makes
+    the identity genuinely new to the tenant, and CreateUser/CreateAccessKey
+    (plus CreateLoginProfile for a console login) is how that user would really
+    come into existence. `actor_identity` is the admin that creates it.
+    """
+    name = f"svc-{_rand_hex(6)}"
+    user_arn = f"arn:aws:iam::{account_id}:user/{name}"
+    user_id = f"AIDA{_rand_hex(17).upper()}"
+    now = datetime.datetime.now(datetime.UTC).strftime('%Y-%m-%dT%H:%M:%SZ')
+    resources = [{"type": "AWS::IAM::User", "ARN": user_arn,
+                  "accountId": account_id}]
+    events = []
+
+    ev = _get_base_event(config, actor_identity, ip_address, 'us-east-1',
+                         "CreateUser", "iam.amazonaws.com",
+                         api_version="2010-05-08", read_only=False)
+    ev.update({
+        "requestParameters": {"userName": name, "path": "/"},
+        "responseElements": {"user": {"path": "/", "userName": name,
+                                      "userId": user_id, "arn": user_arn,
+                                      "createDate": now}},
+        "resources": resources,
+    })
+    events.append(ev)
+
+    key = _get_base_event(config, actor_identity, ip_address, 'us-east-1',
+                          "CreateAccessKey", "iam.amazonaws.com",
+                          api_version="2010-05-08", read_only=False)
+    key.update({
+        "requestParameters": {"userName": name},
+        "responseElements": {"accessKey": {
+            "userName": name, "accessKeyId": f"AKIA{_rand_hex(16).upper()}",
+            "status": "Active", "createDate": now}},
+        "resources": resources,
+    })
+    events.append(key)
+
+    if console:
+        prof = _get_base_event(config, actor_identity, ip_address, 'us-east-1',
+                               "CreateLoginProfile", "iam.amazonaws.com",
+                               api_version="2010-05-08", read_only=False)
+        prof.update({
+            "requestParameters": {"userName": name,
+                                  "passwordResetRequired": False},
+            "responseElements": {"loginProfile": {
+                "userName": name, "createDate": now,
+                "passwordResetRequired": False}},
+            "resources": resources,
+        })
+        events.append(prof)
+
+    identity = {"type": "IAMUser", "name": name, "userName": name,
+                "arn": user_arn, "principalId": user_id,
+                "accountId": account_id}
+    return identity, events
+
+
 def _policy_doc(statements):
     return json.dumps({"Version": "2012-10-17", "Statement": statements},
                       separators=(',', ':'))
@@ -8789,13 +8852,19 @@ def _generate_ssm_inventory_association(config, context=None):
 
 
 def _generate_transfer_family_server(config, context=None):
-    """(Threat) CreateServer + CreateUser in AWS Transfer Family (SFTP).
+    """(Threat) A brand-new IAM user stands up and starts an AWS Transfer server.
 
     Triggers XSIAM: "AWS Transfer Family server created" (base Informational;
     Low+ variation "Unusual cloud transfer service activity").
+
+    The variation is identity-scoped. Replaying an inventory identity on
+    2026-12-13 stayed silent while the tenant's 2026-11-02/03 hits for this
+    analytic family came from transfer-service activity, so the payload mints
+    the actor and adds StartServer / ListServers after CreateServer/CreateUser.
     """
-    user_identity, ip_address, region, account_id = _gap_ctx(config, context)
+    actor, ip_address, region, account_id = _gap_ctx(config, context)
     aws_conf = config.get(CONFIG_KEY, {})
+    user_identity, events = _fresh_iam_user(config, actor, ip_address, account_id)
     server_id = f"s-{_rand_hex(17)}"
     user_name = f"svc-{_rand_hex(4)}"
     roles = [u for u in aws_conf.get('users_and_roles', [])
@@ -8803,7 +8872,9 @@ def _generate_transfer_family_server(config, context=None):
     role_name = (random.choice(roles).get('name', 'DevOpsAdminRole') if roles
                  else 'DevOpsAdminRole').split('/')[0]
     role_arn = f"arn:aws:iam::{account_id}:role/{role_name}"
-    events = []
+    server_arn = f"arn:aws:transfer:{region}:{account_id}:server/{server_id}"
+    server_res = [{"type": "AWS::Transfer::Server", "ARN": server_arn,
+                   "accountId": account_id}]
     ev = _get_base_event(config, user_identity, ip_address, region, "CreateServer",
                          "transfer.amazonaws.com", api_version="2018-11-14",
                          read_only=False)
@@ -8812,9 +8883,7 @@ def _generate_transfer_family_server(config, context=None):
                               "identityProviderType": "SERVICE_MANAGED",
                               "loggingRole": role_arn},
         "responseElements": {"serverId": server_id},
-        "resources": [{"type": "AWS::Transfer::Server",
-                       "ARN": f"arn:aws:transfer:{region}:{account_id}:server/{server_id}",
-                       "accountId": account_id}],
+        "resources": server_res,
     })
     events.append(ev)
     ev2 = _get_base_event(config, user_identity, ip_address, region, "CreateUser",
@@ -8830,6 +8899,20 @@ def _generate_transfer_family_server(config, context=None):
                        "accountId": account_id}],
     })
     events.append(ev2)
+    start = _get_base_event(config, user_identity, ip_address, region,
+                            "StartServer", "transfer.amazonaws.com",
+                            api_version="2018-11-14", read_only=False)
+    start.update({"requestParameters": {"serverId": server_id},
+                  "responseElements": None, "resources": server_res})
+    events.append(start)
+    listing = _get_base_event(config, user_identity, ip_address, region,
+                              "ListServers", "transfer.amazonaws.com",
+                              api_version="2018-11-14", read_only=True)
+    listing.update({"requestParameters": {"maxResults": 100},
+                    "responseElements": {"servers": [{"serverId": server_id,
+                                                      "state": "ONLINE"}]},
+                    "resources": server_res})
+    events.append(listing)
     return events
 
 
@@ -9831,26 +9914,52 @@ def _generate_serial_console_access(config, context=None):
 
 
 def _generate_ec2_user_data_read(config, context=None):
-    """(Threat) DescribeInstanceAttribute(attribute=userData).
+    """(Threat) DescribeInstanceAttribute(attribute=userData) as a new IAM user.
 
     Triggers XSIAM: "Retrieval of cloud compute EC2 instance user data" (base
     Informational; Low+ variation "Unusual Retrieval of cloud compute instance
     user data").
+
+    The variation is identity-scoped ("unusual"), and our 2026-12-13 re-fire of
+    a known identity stayed silent, so the payload now creates the reader first
+    (CreateUser / CreateAccessKey) and has it enumerate, then read user data
+    from an instance from the account inventory.
     """
-    user_identity, ip_address, region, account_id = _gap_ctx(config, context)
+    actor, ip_address, region, account_id = _gap_ctx(config, context)
     instance = random.choice(config.get(CONFIG_KEY, {}).get(
         'ec2_instances', ['i-00000000000000000']))
+    instance_arn = f"arn:aws:ec2:{region}:{account_id}:instance/{instance}"
+    user_identity, events = _fresh_iam_user(config, actor, ip_address, account_id)
+
+    # Enumerate first: a reader that knows which instance to target.
+    disc = _get_base_event(config, user_identity, ip_address, region,
+                           "DescribeInstances", "ec2.amazonaws.com",
+                           api_version="2016-11-15", read_only=True)
+    disc.update({
+        "requestParameters": {"instancesSet": {}, "filterSet": {}},
+        "responseElements": {"reservationSet": {"items": [{
+            "reservationId": f"r-{_rand_hex(17)}", "ownerId": account_id,
+            "instancesSet": {"items": [{
+                "instanceId": instance, "instanceState": {"code": 16,
+                                                          "name": "running"},
+            }]},
+        }]}},
+        "resources": [{"type": "AWS::EC2::Instance", "ARN": instance_arn,
+                       "accountId": account_id}],
+    })
+    events.append(disc)
+
     event = _get_base_event(config, user_identity, ip_address, region,
                             "DescribeInstanceAttribute", "ec2.amazonaws.com",
                             api_version="2016-11-15", read_only=True)
     event.update({
         "requestParameters": {"instanceId": instance, "attribute": "userData"},
         "responseElements": None,
-        "resources": [{"type": "AWS::EC2::Instance",
-                       "ARN": f"arn:aws:ec2:{region}:{account_id}:instance/{instance}",
+        "resources": [{"type": "AWS::EC2::Instance", "ARN": instance_arn,
                        "accountId": account_id}],
     })
-    return [event]
+    events.append(event)
+    return events
 
 
 def _generate_ssh_key_modification(config, context=None):
@@ -10234,62 +10343,89 @@ def _generate_api_throttling(config, context=None):
 
 
 def _generate_console_first_login_nonuser(config, context=None):
-    """(Threat) ConsoleLogin by a non-user identity (Root or an assumed role).
+    """(Threat) First-time console login by a brand-new user and a new role session.
 
     Triggers XSIAM: "A user logged in to the AWS console for the first time"
     (base Informational; Low+ variation "A non-user identity logged in to the
     AWS console for the first time").
+
+    Both names are first-seen analytics: they evaluate an identity the tenant
+    has never logged in before. On 2026-12-13 this generator replayed inventory
+    identities and stayed silent, so it now mints its subjects — CreateUser /
+    CreateAccessKey / CreateLoginProfile then ConsoleLogin as that user, plus a
+    fresh assumed-role console session. Root logins are left to
+    ROOT_USER_ACTIVITY so this key does not cross-fire.
     """
     aws_conf = config.get(CONFIG_KEY, {})
     account_id = aws_conf.get('aws_account_id', '123456789012')
     ip_address = _get_random_ip(config, force_external=True)
-    if random.random() < 0.5:
-        user_identity = {"type": "Root", "name": "Root",
-                         "arn": f"arn:aws:iam::{account_id}:root",
-                         "principalId": account_id, "accountId": account_id}
-    else:
-        roles = [u for u in aws_conf.get('users_and_roles', [])
-                 if u.get('type') in ('Role', 'AssumedRole')]
-        role_name = (random.choice(roles).get('name', 'DevOpsAdminRole') if roles
-                     else 'DevOpsAdminRole').split('/')[0]
-        role_id = f"AROA{''.join(random.choices('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', k=17))}"
-        user_identity = {
-            "type": "AssumedRole",
-            "name": f"{role_name}/console-session",
-            "arn": f"arn:aws:sts::{account_id}:assumed-role/{role_name}/console-session",
-            "principalId": f"{role_id}:console-session",
-            "accountId": account_id,
-            "sessionContext": {
-                "sessionIssuer": {
-                    "type": "Role", "principalId": role_id,
-                    "arn": f"arn:aws:iam::{account_id}:role/{role_name}",
-                    "accountId": account_id, "userName": role_name,
-                },
-                "attributes": {"mfaAuthenticated": "false",
-                               "creationDate": datetime.datetime.now(datetime.UTC).strftime('%Y-%m-%dT%H:%M:%SZ')},
+    actor = _get_random_user(config)
+    now = datetime.datetime.now(datetime.UTC).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+    def _console_login(identity):
+        event = _get_base_event(config, identity, ip_address, 'us-east-1',
+                                "ConsoleLogin", "signin.amazonaws.com",
+                                api_version=None, read_only=False)
+        event["requestParameters"] = None
+        event.update({
+            "responseElements": {"ConsoleLogin": "Success"},
+            "additionalEventData": {
+                "LoginTo": "https://console.aws.amazon.com/console/home?hashArgs=%23&isauthcode=true",
+                "MobileVersion": "No",
+                "MFAUsed": "No",
             },
-        }
-    event = _get_base_event(config, user_identity, ip_address, 'us-east-1',
-                            "ConsoleLogin", "signin.amazonaws.com",
-                            api_version=None, read_only=False)
-    event["requestParameters"] = None
-    event.update({
-        "responseElements": {"ConsoleLogin": "Success"},
-        "additionalEventData": {
-            "LoginTo": "https://console.aws.amazon.com/console/home?hashArgs=%23&isauthcode=true",
-            "MobileVersion": "No",
-            "MFAUsed": "No",
-        },
+            "resources": [{
+                "type": "AWS::IAM::Role" if identity.get("type") == "AssumedRole"
+                        else "AWS::IAM::User",
+                "ARN": ((identity.get("sessionContext") or {})
+                        .get("sessionIssuer", {}).get("arn")
+                        or identity.get("arn", "")),
+                "accountId": account_id,
+            }],
+        })
+        return event
+
+    # (a) a user that did not exist before this payload -> first-time login.
+    new_user, events = _fresh_iam_user(config, actor, ip_address, account_id,
+                                       console=True)
+    events.append(_console_login(new_user))
+
+    # (b) a role nobody has logged in as before -> the non-user variation.
+    roles = [u for u in aws_conf.get('users_and_roles', [])
+             if u.get('type') in ('Role', 'AssumedRole')]
+    role_name = (random.choice(roles).get('name', 'DevOpsAdminRole') if roles
+                 else 'DevOpsAdminRole').split('/')[0]
+    role_id = f"AROA{_rand_hex(17).upper()}"
+    session = f"console-{_rand_hex(5)}"
+    role_arn = f"arn:aws:iam::{account_id}:role/{role_name}"
+    events.append(_get_base_event(
+        config, actor, ip_address, 'us-east-1', "AssumeRole",
+        "sts.amazonaws.com", api_version="2011-06-15", read_only=False))
+    events[-1].update({
+        "requestParameters": {"roleArn": role_arn, "roleSessionName": session},
+        "responseElements": {"credentials": {
+            "accessKeyId": f"ASIA{_rand_hex(16).upper()}",
+            "sessionToken": f"FwoGZXIvYXdzE{_rand_hex(96)}",
+            "expiration": (datetime.datetime.now(datetime.UTC)
+                           + datetime.timedelta(hours=1)).strftime('%Y-%m-%dT%H:%M:%SZ')}},
+        "resources": [{"type": "AWS::IAM::Role", "ARN": role_arn,
+                       "accountId": account_id}],
     })
-    event["resources"] = [{
-        "type": "AWS::IAM::Role" if user_identity.get("type") == "AssumedRole"
-                else "AWS::IAM::User",
-        "ARN": ((user_identity.get("sessionContext") or {})
-                .get("sessionIssuer", {}).get("arn")
-                or user_identity.get("arn", "")),
+    events.append(_console_login({
+        "type": "AssumedRole",
+        "name": f"{role_name}/{session}",
+        "arn": f"arn:aws:sts::{account_id}:assumed-role/{role_name}/{session}",
+        "principalId": f"{role_id}:{session}",
         "accountId": account_id,
-    }]
-    return [event]
+        "sessionContext": {
+            "sessionIssuer": {
+                "type": "Role", "principalId": role_id, "arn": role_arn,
+                "accountId": account_id, "userName": role_name,
+            },
+            "attributes": {"mfaAuthenticated": "false", "creationDate": now},
+        },
+    }))
+    return events
 
 
 def _generate_dormant_region_compute(config, context=None):
@@ -10333,20 +10469,43 @@ def _generate_dormant_region_compute(config, context=None):
 # -- Email (SES) -----------------------------------------------------------
 
 def _generate_ses_sending_enabled(config, context=None):
-    """(Threat) UpdateAccountSendingEnabled(True).
+    """(Threat) Enable account sending, then send mail as a brand-new IAM user.
 
     Triggers XSIAM: "Cloud email sending was enabled" (base Informational; Low+
-    variation "... by an unusual identity"). NOT observed. The 2026-11-04 fire
-    raised "Unusual cloud email service activity" instead (now a secondary), so
-    the sending-enabled target remains unproven.
+    variation "... by an unusual identity"); the tenant's 2026-11-04 hit for
+    this family was the secondary "Unusual cloud email service activity".
+
+    UpdateAccountSendingEnabled alone, by an inventory identity, stayed silent
+    on 2026-12-13. The payload now mints the actor (CreateUser/CreateAccessKey),
+    enables account sending, and follows it with a real SendEmail.
     """
-    user_identity, ip_address, region, account_id = _gap_ctx(config, context)
-    event = _get_base_event(config, user_identity, ip_address, region,
-                            "UpdateAccountSendingEnabled", "ses.amazonaws.com",
-                            api_version="2010-12-01", read_only=False)
-    event.update({"requestParameters": {"enabled": True},
-                  "responseElements": None, "resources": []})
-    return [event]
+    actor, ip_address, region, account_id = _gap_ctx(config, context)
+    user_identity, events = _fresh_iam_user(config, actor, ip_address, account_id)
+
+    ev = _get_base_event(config, user_identity, ip_address, 'us-east-1',
+                         "UpdateAccountSendingEnabled", "ses.amazonaws.com",
+                         api_version="2010-12-01", read_only=False)
+    ev.update({"requestParameters": {"enabled": True},
+               "responseElements": None, "resources": []})
+    events.append(ev)
+
+    domain = f"notify-{_rand_hex(5)}.com"
+    send = _get_base_event(config, user_identity, ip_address, region,
+                           "SendEmail", "ses.amazonaws.com",
+                           api_version="2010-12-01", read_only=False)
+    send.update({
+        "requestParameters": {
+            "source": f"billing@{domain}",
+            "destination": {"toAddresses": [
+                f"customer{random.randint(1, 999)}@example.com"]},
+            "message": {"subject": {"data": "Invoice available"},
+                        "body": {"text": {"data": "Your invoice is attached."}}},
+        },
+        "responseElements": {"messageId": f"{_rand_hex(32)}-{_rand_hex(8)}"},
+        "resources": [],
+    })
+    events.append(send)
+    return events
 
 
 def _generate_ses_activity(config, context=None):
