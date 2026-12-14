@@ -61,8 +61,8 @@ _DESC = {
 }
 
 _THREATS = [
-    {"event": "wip_dhcp_starvation",  "weight": 6},
-    {"event": "wip_dhcp_mac_spoof",   "weight": 6},
+    {"event": "dhcp_starvation",  "weight": 6},
+    {"event": "dhcp_mac_spoof",   "weight": 6},
 ]
 
 
@@ -249,7 +249,7 @@ def _benign(config, ctx):
     return fn(config, ctx)
 
 
-# ── Threats (correlation-only wip_) ──────────────────────────────────────────────
+# ── Threats (correlation-only; validated 2026-12-14, rules 1855/1856) ────────────
 
 def _rogue_mac():
     """A spoofed MAC with a random (non-enterprise) OUI -- what a starvation tool emits."""
@@ -286,8 +286,8 @@ def _t_dhcp_mac_spoof(config, ctx):
 
 
 _THREAT_FUNCS = {
-    "wip_dhcp_starvation": _t_dhcp_starvation,
-    "wip_dhcp_mac_spoof":  _t_dhcp_mac_spoof,
+    "dhcp_starvation": _t_dhcp_starvation,
+    "dhcp_mac_spoof":  _t_dhcp_mac_spoof,
 }
 
 

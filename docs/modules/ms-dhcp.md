@@ -84,12 +84,12 @@ controllers.
 
 ## Threats
 
-Correlation-only, `wip_` prefix until a rule is seen to alert.
+Correlation-only. Both were validated end to end on 2026-12-14 (fire, ingest, correlation alert), so neither carries the `wip_` prefix.
 
 | Threat | What it sends |
 |---|---|
-| `wip_dhcp_starvation` | A rogue client exhausts a scope: 20–40 new leases (10 Assign) to spoofed random-OUI MACs with throwaway names, then the pool-exhausted event (14). Not attributable to a user |
-| `wip_dhcp_mac_spoof` | A known host name requesting a lease from a MAC that is **not** its stable NIC (10 Assign), and the resulting address conflict (13) while the real host is online |
+| `dhcp_starvation` | A rogue client exhausts a scope: 20–40 new leases (10 Assign) to spoofed random-OUI MACs with throwaway names, then the pool-exhausted event (14). Not attributable to a user |
+| `dhcp_mac_spoof` | A known host name requesting a lease from a MAC that is **not** its stable NIC (10 Assign), and the resulting address conflict (13) while the real host is online |
 
 Bad User mode excludes both (network-level, not a single insider's workstation action), in
 `modules/bad_user_policy.py`.
