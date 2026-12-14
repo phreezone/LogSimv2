@@ -3645,10 +3645,23 @@ def _generate_root_user_activity(config, context=None):
     account_id = user_identity.get('accountId', config.get(CONFIG_KEY, {}).get('aws_account_id', '123456789012'))
 
     event = _get_base_event(config, user_identity, ip_address, region, "ListUsers", "iam.amazonaws.com", api_version="2010-05-08", read_only=True)
+
+    # List a real IAM user from the account inventory, like the other ListUsers
+    # generator, instead of a fabricated "Alice".
+    _iam_users = [u for u in config.get(CONFIG_KEY, {}).get('users_and_roles', [])
+                  if u.get("type") == "IAMUser"]
+    _sample = random.choice(_iam_users) if _iam_users else {"name": "Alice"}
+    _listed_user = _sample.get("name", "Alice")
     event.update({
         "requestParameters": {"pathPrefix": "/"},
         "responseElements": {
-            "users": [{"path": "/", "userName": "Alice", "userId": "AIDA...", "arn": f"arn:aws:iam::{account_id}:user/Alice", "createDate": "2020-01-01T00:00:00Z"}],
+            "users": [{
+                "path": "/",
+                "userName": _listed_user,
+                "userId": f"AIDA{''.join(random.choices('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', k=17))}",
+                "arn": f"arn:aws:iam::{account_id}:user/{_listed_user}",
+                "createDate": "2020-01-01T00:00:00Z",
+            }],
             "isTruncated": False
         },
         "resources": []
@@ -6789,17 +6802,17 @@ def _generate_bedrock_unusual_model_access(config, context=None):
 
     action = random.choice(["InvokeModel", "InvokeModelWithResponseStream"])
     event = _get_base_event(config, user_identity, ip_address, region,
-                            action, "bedrock-runtime.amazonaws.com",
+                            action, "bedrock.amazonaws.com",
                             api_version="2023-09-30", read_only=False)
     event.update({
         "requestParameters": {
             "modelId": model_id,
-            "accept": "application/json",
-            "contentType": "application/json",
         },
         "responseElements": None,
         "resources": [{"type": "AWS::Bedrock::FoundationModel", "ARN": model_arn, "accountId": account_id}],
     })
+    event["tlsDetails"]["clientProvidedHostHeader"] = \
+        f"bedrock-runtime.{region}.amazonaws.com"
     return [event]
 
 
@@ -6830,17 +6843,17 @@ def _generate_bedrock_tor_model_usage(config, context=None):
     model_arn = f"arn:aws:bedrock:{region}::foundation-model/{model_id}"
 
     event = _get_base_event(config, user_identity, ip_address, region,
-                            "InvokeModel", "bedrock-runtime.amazonaws.com",
+                            "InvokeModel", "bedrock.amazonaws.com",
                             api_version="2023-09-30", read_only=False)
     event.update({
         "requestParameters": {
             "modelId": model_id,
-            "accept": "application/json",
-            "contentType": "application/json",
         },
         "responseElements": None,
         "resources": [{"type": "AWS::Bedrock::FoundationModel", "ARN": model_arn, "accountId": account_id}],
     })
+    event["tlsDetails"]["clientProvidedHostHeader"] = \
+        f"bedrock-runtime.{region}.amazonaws.com"
     return [event]
 
 
@@ -6872,17 +6885,17 @@ def _generate_bedrock_invoke_model(config, context=None):
 
     action = random.choice(["InvokeModel", "InvokeModelWithResponseStream"])
     event = _get_base_event(config, user_identity, ip_address, region,
-                            action, "bedrock-runtime.amazonaws.com",
+                            action, "bedrock.amazonaws.com",
                             api_version="2023-09-30", read_only=False)
     event.update({
         "requestParameters": {
             "modelId": model_id,
-            "accept": "application/json",
-            "contentType": "application/json",
         },
         "responseElements": None,
         "resources": [{"type": "AWS::Bedrock::FoundationModel", "ARN": model_arn, "accountId": account_id}],
     })
+    event["tlsDetails"]["clientProvidedHostHeader"] = \
+        f"bedrock-runtime.{region}.amazonaws.com"
     return [event]
 
 
