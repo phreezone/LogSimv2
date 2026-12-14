@@ -5,10 +5,10 @@
     "xql_query": "dataset = proofpoint_tap_raw\r\n| filter _log_type = \"click-permitted\"\r\n| fields recipient, clickIP, url, GUID, _time as clickTime\r\n| join type = inner (\r\n    datamodel dataset = okta_sso_raw\r\n    | filter xdm.event.outcome = \"SUCCESS\" and xdm.source.ipv4 != null\r\n    | fields xdm.source.user.upn as loginUser, xdm.source.ipv4 as loginIP,\r\n             xdm.source.location.country as loginCountry, _time as loginTime) as okta\r\n  okta.loginUser = recipient\r\n| filter loginTime > clickTime\r\n     and timestamp_diff(loginTime, clickTime, \"MINUTE\") <= 60\r\n     and loginIP != clickIP\r\n| comp count() as login_count, values(loginIP) as login_ips,\r\n       values(loginCountry) as login_countries, min(loginTime) as first_login\r\n  by GUID, recipient, clickIP, url, clickTime\r\n// fw_url_domain takes the host, not the full URL\r\n| alter url_domain = extract_url_host(url)",
     "is_enabled": true,
     "description": "A user clicked a Proofpoint click-permitted URL, then signed in to Okta from a different IP within 60 minutes. One issue per click.",
-    "alert_name": "Proofpoint click permitted - Okta sign-in from a different IP within 1 hour",
+    "alert_name": "Phishing click then Okta sign-in from a different IP: $recipient ($loginIP)",
     "alert_category": "CREDENTIAL_ACCESS",
     "alert_type": null,
-    "alert_description": null,
+    "alert_description": "What fired: A recipient clicked a Proofpoint-permitted URL and then signed in to Okta from a different IP than the click within an hour.\n\nWhy it matters: A successful sign-in from a new IP shortly after a phishing-link click is a classic credential-harvest-then-use pattern \u2014 the attacker reusing captured credentials from their own infrastructure. Assessed severity: High.\n\nMITRE ATT&CK: T1566.002 - Phishing: Spearphishing Link; T1078 - Valid Accounts (TA0006 - Credential Access).\n\nInvestigate:\n  - Compare clickIP vs loginIP/loginCountry \u2014 a foreign or hosting-provider login IP is higher risk.\n  - Verify the Okta sign-in result and MFA on the loginUser; force re-auth / session revocation if the login is not explained.\n  - Pivot to what the account did after login (app access, rule changes).\n\nProvenance: Corroborated \u2014 Phishing-click-to-anomalous-sign-in is a recognised account-takeover correlation; Proofpoint and Okta both log these natively. Observed \u2014 Modelled on credential capture via a phishing link, reused from a different address.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "xdm_url": "url",
@@ -30,7 +30,14 @@
     "dataset": "alerts",
     "user_defined_severity": null,
     "user_defined_category": null,
-    "mitre_defs": {},
+    "mitre_defs": {
+      "TA0001 - Initial Access": [
+        "T1566.002 - Phishing: Spearphishing Link"
+      ],
+      "TA0006 - Credential Access": [
+        "T1078 - Valid Accounts"
+      ]
+    },
     "investigation_query_link": "",
     "drilldown_query_timeframe": "ALERT",
     "mapping_strategy": "CUSTOM",

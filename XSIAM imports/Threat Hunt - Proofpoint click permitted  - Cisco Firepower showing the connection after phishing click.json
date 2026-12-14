@@ -5,10 +5,10 @@
     "xql_query": "dataset = proofpoint_tap_raw\r\n| filter _log_type = \"click-permitted\"\r\n| fields clickIP, senderIP, recipient, url, GUID, _time as pp_time\r\n| join (\r\n    dataset = cisco_firepower_raw\r\n    | filter act = \"Allow\"\r\n    | filter bytesOut >= 10000000\r\n    | fields src as fp_src, dst as fp_dst, dpt,\r\n             bytesOut, suser as fp_user, shost as fp_host,\r\n             msg as fp_msg, _time as fp_time) as fp\r\n  clickIP = fp.fp_src\r\n| filter fp_time >= pp_time\r\n| fields recipient, clickIP, url, GUID, pp_time,\r\n         fp_dst, dpt, bytesOut, fp_user, fp_host, fp_msg, fp_time\r\n// fw_url_domain takes the host, not the full URL\r\n| alter url_domain = extract_url_host(url)",
     "is_enabled": true,
     "description": null,
-    "alert_name": "Threat Hunt - Proofpoint click permitted  - Cisco Firepower showing the connection after phishing click",
+    "alert_name": "Phishing click then outbound connection (Firepower): $recipient \u2192 $fp_dst",
     "alert_category": "COLLECTION",
     "alert_type": null,
-    "alert_description": null,
+    "alert_description": "What fired: A recipient clicked a Proofpoint-permitted phishing URL and Cisco Firepower then logged an outbound connection from that user/host to the destination shortly after.\n\nWhy it matters: A network connection that follows a phishing click confirms the link resolved and the host reached attacker infrastructure \u2014 the step between delivery and command-and-control or payload retrieval. Assessed severity: High.\n\nMITRE ATT&CK: T1566.002 - Phishing: Spearphishing Link; T1071.001 - Application Layer Protocol: Web Protocols (TA0011 - Command and Control).\n\nInvestigate:\n  - Inspect the Firepower connection (fp_dst, dpt, bytesOut) \u2014 large or sustained transfer suggests payload download or exfil.\n  - Pivot on fp_host/fp_user to the endpoint's process and file activity after the connection.\n  - Check whether the destination is still reachable and block it if malicious.\n\nProvenance: Corroborated \u2014 Click-then-connection is a standard post-phishing hunt; Proofpoint logs the click and Firepower the connection. Observed \u2014 Modelled on a phishing link whose host the victim then connects out to.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "xdm_url": "url",
@@ -26,13 +26,22 @@
     "simple_schedule": "10 minutes",
     "timezone": "America/New_York",
     "crontab": "*/10 * * * *",
-    "suppression_enabled": false,
+    "suppression_enabled": true,
     "suppression_duration": null,
-    "suppression_fields": null,
+    "suppression_fields": [
+      "GUID"
+    ],
     "dataset": "alerts",
     "user_defined_severity": null,
     "user_defined_category": null,
-    "mitre_defs": {},
+    "mitre_defs": {
+      "TA0001 - Initial Access": [
+        "T1566.002 - Phishing: Spearphishing Link"
+      ],
+      "TA0011 - Command and Control": [
+        "T1071.001 - Application Layer Protocol: Web Protocols"
+      ]
+    },
     "investigation_query_link": "",
     "drilldown_query_timeframe": "ALERT",
     "mapping_strategy": "CUSTOM",
