@@ -1,0 +1,42 @@
+[
+  {
+    "name": "Linux \u2014 ptrace Attach to a Credential-Holding Process",
+    "severity": "SEV_030_MEDIUM",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: ptrace against ssh-agent, the keyring or a privileged sshd is credential theft by injection (MITRE T1055.008; Yama exists to log it).\n//   Observed: Developers attach gdb/py-spy/strace to their own app processes, which Yama also refuses; nothing debugs the keyring, ssh-agent or sshd.\n//   Measured: Benign 14 simulated days (878,173 lines, every hour at peak): 0\n//     lines against credential holders; the developer debugger attaches\n//     (gdb/py-spy/strace on the app's own process) do not match. Attack 1 Yama\n//     line. >= 1: 0 benign windows, 100% of 300 fires at random bin phase.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"kernel: ptrace attach of .\\S*(?:gnome-keyring-daemon|ssh-agent|systemd --user|sshd: \\S+ \\[priv\\]|polkitd|sudo)\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        target_process = arrayindex(regextract(_raw_log, \"ptrace attach of .([^\\x22]+).\"), 0),\n        tracer = arrayindex(regextract(_raw_log, \"was attempted by .([^\\x22]+).\"), 0)\n| bin _time span = 10m\n| comp count() as attempts,\n       values(target_process) as targets,\n       values(tracer) as tracers,\n       values(_raw_log) as events_seen\n       by _time, linux_host\n| filter attempts >= 1\n",
+    "is_enabled": true,
+    "description": "A process tried to ptrace-attach to a process that holds credentials (ssh-agent, the keyring, a privileged sshd) on a Linux host.",
+    "alert_name": "Linux \u2014 ptrace Attach to a Credential-Holding Process on $linux_host",
+    "alert_category": "CREDENTIAL_ACCESS",
+    "alert_type": null,
+    "alert_description": "What fired: A process tried to ptrace-attach to a process that holds credentials (ssh-agent, the keyring, a privileged sshd) on a Linux host.\n\nWhy it matters: Attaching to those processes reads keys and passwords from their memory or injects code into them; there is no debugging reason to touch them. Assessed severity: Medium.\n\nMITRE ATT&CK: T1055.008 - Process Injection: Ptrace System Calls (TA0006 - Credential Access).\n\nInvestigate:\n  - Read targets and tracers; a tracer from /tmp or named ./x is an attack tool.\n  - Find the session that ran the tracer and rotate any key the target held.\n  - Tune: exclude a security agent that inspects processes on tracers.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "agent_hostname": "linux_host",
+      "action_process_image_name": "tracers",
+      "action_evtlog_message": "events_seen"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "linux_host"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0006 - Credential Access": [
+        "T1055.008 - Process Injection: Ptrace System Calls"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  }
+]

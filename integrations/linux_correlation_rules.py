@@ -416,9 +416,11 @@ def _w2_agg(alias, kind, field):
 
 
 def _w2(event, threat, *, sig, fields, keys, aggs, when, span, alert_fields, classify=None,
-        require=(), require_any=(), spread=None, stage=None, **meta):
+        require=(), require_any=(), spread=None, stage=None, same=(), **meta):
     """stage = (extra_keys, aggs, when): a first comp by _time, keys and extra_keys whose
-    surviving rows the main comp then aggregates (e.g. accounts that failed and never got in)."""
+    surviving rows the main comp then aggregates (e.g. accounts that failed and never got in).
+    same = [(field_a, field_b)]: keep a line only when both extractions are equal (e.g. the
+    sudo actor is also the account the command targets)."""
     fields = [f if len(f) == 3 else (*f, False) for f in fields]
     common = "| alter linux_host = " + _HOST + "".join(
         f",\n        {n} = {_rx(rx, num)}" for n, rx, num in fields) + "\n"
@@ -433,6 +435,7 @@ def _w2(event, threat, *, sig, fields, keys, aggs, when, span, alert_fields, cla
     conds = [f"{f} != null" for f in require]
     if require_any:
         conds.append("(" + " or ".join(f"{f} != null" for f in require_any) + ")")
+    conds += [f"{a} = {b}" for a, b in same]
     aggs = list(aggs)
     post_comp = None
     when = list(when)
@@ -451,7 +454,7 @@ def _w2(event, threat, *, sig, fields, keys, aggs, when, span, alert_fields, cla
                             for a, kind, _ in s_aggs if kind == "values")
     spec = dict(sig=sig, fields=fields, classify=classify, require=tuple(require),
                 require_any=tuple(require_any), keys=list(keys), aggs=aggs, when=when,
-                span=span, spread=spread, stage=stage)
+                span=span, spread=spread, stage=stage, same=[list(p) for p in same])
     return dict(
         pre_comp=pre_comp,
         event=event, threat=threat, spec=spec, keys=list(keys), span=span,
@@ -473,9 +476,13 @@ _WAVE2 = [
         title="SSH Password Brute Force from One Source",
         category="CREDENTIAL_ACCESS", tactic="TA0006 - Credential Access",
         techniques=["T1110.001 - Brute Force: Password Guessing"],
-        sig=r"Failed (?:password|keyboard-interactive/pam) for (?:invalid user )?\S+ from " + _IP + r" port",
-        fields=[("src_ip", r"Failed \S+ for (?:invalid user )?\S+ from (" + _IP + r") port"),
-                ("target_user", r"Failed \S+ for (?:invalid user )?(\S+) from")],
+        # Failures against accounts that EXIST only: "for <one word> from" cannot match
+        # "for invalid user X from" (RE2 has no lookahead, so the shape does the excluding).
+        # An unknown name is enumeration, the username-spray rule's signal; counting it here
+        # made a spray of 6+ names also raise this rule (offline cross-fire ~50%).
+        sig=r"Failed (?:password|keyboard-interactive/pam) for \S+ from " + _IP + r" port",
+        fields=[("src_ip", r"Failed \S+ for \S+ from (" + _IP + r") port"),
+                ("target_user", r"Failed \S+ for (\S+) from")],
         require=["src_ip"], keys=["src_ip", "linux_host"],
         aggs=[("failed_attempts", "count", None), ("accounts_tried", "distinct", "target_user"),
               ("accounts", "values", "target_user"), ("events_seen", "values", "_raw_log")],
@@ -487,7 +494,7 @@ _WAVE2 = [
                          "brute-force detection (Cortex, fail2ban, every SIEM); SignalBench T1110.",
             observed="Internet-facing sshd is guessed around the clock; MaxAuthTries=6 splits each "
                      "run into connections of six tries until an account falls.",
-            measured='Benign 14 simulated days (878,173 lines, every hour at peak): 842 failure lines, at most 2 per source+host per 10 min (admins mistyping from the shared jump host). Attack 12-25 failures. >= 6 (one full MaxAuthTries connection): 0 benign windows, 100% of 300 fires at random bin phase.'),
+            measured='Benign 14 simulated days (878,173 lines, every hour at peak): 842 failure lines against existing accounts, at most 2 per source+host per 10 min (admins mistyping from the shared jump host). Attack: median 14 failures against real accounts. >= 6 (one full MaxAuthTries connection): 0 benign windows, 95.7% of 300 fires at random bin phase; the misses spent their guesses on the nonexistent admin account. Username sprays (unknown names only) no longer raise this rule: 0 of 40, was about half.'),
         what="One source failed SSH password authentication against one Linux host many times "
              "within 10 minutes.",
         why="A person who mistypes a password fails once or twice and then gets in; a run of "
@@ -1214,7 +1221,7 @@ RULES = [
         common=_CRED_COMMON, comp=_CRED_COMP, alert_fields=_CRED_ALERTS,
         # A sudo command that reads/copies/greps a secret store. The >=2-distinct-categories
         # threshold separates a harvest from a benign admin reading one file (the single
-        # /etc/shadow read in wip_sudo_shell trips one category, not two).
+        # /etc/shadow read in sudo_shell trips one category, not two).
         filter=r'_raw_log contains "COMMAND=" and _raw_log ~= "(' + _CRED_SIG + r')"',
         post_filter="cred_cat != null",
         keys=["linux_host", "actor_user"],
@@ -1470,6 +1477,461 @@ RULES = [
     ),
 ]
 RULES += _WAVE2
+
+
+# ═══ Wave 3: the remaining single-technique wip_ threats ═══════════════════════════════
+# Same method as wave 2. The two multi-stage chains (ransomware precursor, fileless implant)
+# get no rule here: the wave-1 kill-chain and memfd rules are their detectors.
+_PRIV = r"(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|127\.)"
+_DMZ = r"10\.0\.10\.\d{1,3}"           # published web/SFTP servers (config linux_auth_config hosts)
+_SUDO_LINE = r"sudo:\s+\S+ : (?:user NOT in sudoers ; )?TTY=\S+ ; PWD=\S+ ; USER=root ; COMMAND="
+_SETUID_BINS = r"(?:sudo|sudoedit|pkexec|su|chsh|chfn|passwd|newgrp|gpasswd|mount|umount|fusermount3?|polkit-agent-helper-1)"
+
+_WAVE3 = [
+    _w2("root_ssh_external", "root_ssh_external",
+        title="root Signed In over SSH from an Internet Address",
+        category="INFILTRATION", tactic="TA0001 - Initial Access",
+        techniques=["T1078.003 - Valid Accounts: Local Accounts"],
+        severity="SEV_040_HIGH",
+        sig=r"Accepted (?:password|keyboard-interactive/pam|publickey) for root from " + _IP + r" port",
+        fields=[("src_ip", r"Accepted \S+ for root from (" + _IP + r") port"),
+                ("auth_method", r"Accepted (\S+) for root from")],
+        classify=("src_scope", [(r"for root from " + _PRIV, "internal"), (r"for root from ", "external")]),
+        require=["src_ip"], keys=["linux_host", "src_ip"],
+        aggs=[("external_logins", "countif", ("src_scope", "external")),
+              ("methods", "values", "auth_method"), ("events_seen", "values", "_raw_log")],
+        when=[("external_logins", ">=", 1)], span="10m",
+        alert_fields={"action_remote_ip": "src_ip", "agent_hostname": "linux_host",
+                      "action_evtlog_message": "events_seen"},
+        provenance=dict(
+            corroborated="Direct root logins from the internet are a CIS benchmark violation "
+                         "(PermitRootLogin no) and a standard SIEM detection; SignalBench T1078.",
+            observed="Internet-facing hosts left with PermitRootLogin yes are taken over by "
+                     "credential-stuffing bots that then sign in as root with the guessed password.",
+            measured="Benign 14 simulated days (878,173 lines, every hour at peak): 0 root sign-ins from a public address (root keys from the management network do not match). Attack 1 Accepted line. >= 1: 0 benign windows, 100% of 300 fires at random bin phase."),
+        what="root signed in over SSH to a Linux host from a public (non-RFC1918) address.",
+        why="Administrators sign in as themselves from the management network and escalate with "
+            "sudo; root arriving from the internet means a guessed or stolen root password and "
+            "an sshd that permits it.",
+        investigate=_inv(
+            "Read src_ip for the origin and methods for how root authenticated.",
+            "Check what the root session ran and whether PermitRootLogin is still on.",
+            tune="exclude a known vendor support address on src_ip.")),
+
+    _w2("sudo_shell", "sudo_shell",
+        title="Interactive root Shell or Shadow Read Through sudo",
+        category="PRIVILEGE_ESCALATION", tactic="TA0004 - Privilege Escalation",
+        techniques=["T1548.003 - Abuse Elevation Control Mechanism: Sudo and Sudo Caching"],
+        # Admins open root shells from their home directory every day (sudo /bin/bash, sudo su -:
+        # 1,213 benign lines in 14 simulated days), so a shell alone is not the signal. These are:
+        # refused by sudo; a shell started from a scratch directory; or a tool no admin runs
+        # (pty-spawn one-liner, setuid hunt, sudoers edited outside visudo). A plain shadow read
+        # is the wave-1 credential_harvest rule's.
+        sig=(r"sudo:\s+\S+ : user NOT in sudoers ; .*COMMAND=|"
+             r"sudo:\s+\S+ : TTY=\S+ ; PWD=/(?:tmp|var/tmp|dev/shm)\S* ; USER=root ; COMMAND=\S*(?:bash|/sh|su -|cat /etc/shadow)|"
+             r"COMMAND=\S*(?:python3? -c import pty|find / -perm -4000|vi /etc/sudoers$)"),
+        fields=[_SUDO_ACTOR, _SUDO_CMD],
+        classify=("outcome", [(r"user NOT in sudoers", "refused"), (r"COMMAND=", "ran")]),
+        require=["actor_user"], keys=["linux_host", "actor_user"],
+        aggs=[("event_count", "count", None), ("refused", "countif", ("outcome", "refused")),
+              ("commands", "values", "sudo_command"), ("events_seen", "values", "_raw_log")],
+        when=[("event_count", ">=", 1)], span="10m",
+        alert_fields={"agent_hostname": "linux_host", "actor_effective_username": "actor_user",
+                      "action_process_image_command_line": "commands", "action_evtlog_message": "events_seen"},
+        provenance=dict(
+            corroborated="sudo to a bare shell, a pty-spawn one-liner, a SUID hunt or a shadow read is "
+                         "the GTFOBins privilege path every Linux EDR flags; SignalBench T1548.003.",
+            observed="Administration here is single commands through sudo (systemctl, journalctl, "
+                     "package tools); an intruder with a sudo-capable account opens a shell instead, "
+                     "and one without sudo rights is refused and logged.",
+            measured="Benign 14 simulated days (878,173 lines, every hour at peak): 1,213 home-directory root shells (sudo /bin/bash, sudo su -) and 0 lines of this rule's shape. Attack 1 line. >= 1: 0 benign windows, 100% of 300 fires at random bin phase. Was 1,504 benign windows before the shell-alone case was dropped."),
+        what="On a Linux host a person was refused by sudo, started a root shell from a scratch "
+             "directory (/tmp, /var/tmp, /dev/shm), or ran a pty-spawn one-liner, a setuid-binary "
+             "hunt or a by-hand sudoers edit through sudo.",
+        why="These commands give unrestricted root or the password hashes rather than doing a "
+            "piece of administration; a refusal means someone tried where they hold no rights.",
+        investigate=_inv(
+            "Read commands and refused: a refusal on a server outside actor_user's set is "
+            "probing; an accepted shell needs the session's next commands.",
+            "Check where actor_user signed in from and whether that matches their computer.",
+            tune="exclude a break-glass admin on actor_user.")),
+
+    _w2("ssh_lateral_hop", "ssh_lateral_hop",
+        title="SSH Sign-In Sourced from a Published Web Server (Lateral Hop)",
+        category="LATERAL_MOVEMENT", tactic="TA0008 - Lateral Movement",
+        techniques=["T1021.004 - Remote Services: SSH"],
+        severity="SEV_030_MEDIUM",
+        sig=r"Accepted (?:password|keyboard-interactive/pam|publickey) for \S+ from " + _DMZ + r" port",
+        fields=[("src_ip", r"Accepted \S+ for \S+ from (" + _DMZ + r") port"),
+                ("target_user", r"Accepted \S+ for (\S+) from")],
+        require=["src_ip"], keys=["linux_host", "src_ip"],
+        aggs=[("logins", "count", None), ("accounts", "values", "target_user"),
+              ("events_seen", "values", "_raw_log")],
+        when=[("logins", ">=", 1)], span="10m",
+        alert_fields={"action_remote_ip": "src_ip", "agent_hostname": "linux_host",
+                      "actor_effective_username": "accounts", "action_evtlog_message": "events_seen"},
+        provenance=dict(
+            corroborated="SSH from a DMZ host into the internal estate is the textbook pivot after a "
+                         "web-server compromise (MITRE T1021.004; Cortex lateral-movement analytics).",
+            observed="People and Ansible reach servers from workstations, the jump hosts and the "
+                     "automation server; the published web/SFTP servers (10.0.10.0/24) never "
+                     "originate SSH to another server.",
+            measured="Benign 14 simulated days (878,173 lines, every hour at peak): 0 sign-ins sourced from 10.0.10.0/24. Attack 1 Accepted line on the target. >= 1: 0 benign windows, 100% of 300 fires at random bin phase."),
+        what="An SSH sign-in on a Linux host came from the address of a published web or SFTP server.",
+        why="An internet-facing server is the likeliest to be compromised; when it starts signing "
+            "in to internal servers the attacker is moving inward with a key or password found "
+            "there.",
+        investigate=_inv(
+            "Read src_ip for the web server used as the pivot and accounts for whose key it used.",
+            "Review that web server for the foothold and what the hop ran on linux_host.",
+            tune="exclude a known deployment flow on src_ip.")),
+
+    _w2("firewall_disable", "firewall_disable",
+        title="Host Firewall Disabled Through sudo",
+        category="EVASION", tactic="TA0005 - Defense Evasion",
+        techniques=["T1562.004 - Impair Defenses: Disable or Modify System Firewall"],
+        severity="SEV_030_MEDIUM",
+        sig=(_SUDO_LINE + r"\S*(?:ufw disable|systemctl (?:disable --now|stop|disable|mask) firewalld|"
+             r"iptables -F|nft flush ruleset)"),
+        fields=[_SUDO_ACTOR, _SUDO_CMD],
+        require=["actor_user"], keys=["linux_host"],
+        aggs=[("event_count", "count", None), ("actors", "values", "actor_user"),
+              ("commands", "values", "sudo_command"), ("events_seen", "values", "_raw_log")],
+        when=[("event_count", ">=", 1)], span="10m",
+        alert_fields={"agent_hostname": "linux_host", "actor_effective_username": "actors",
+                      "action_process_image_command_line": "commands", "action_evtlog_message": "events_seen"},
+        provenance=dict(
+            corroborated="Turning off ufw/firewalld or flushing the ruleset is a standard "
+                         "defense-impairment detection (Elastic, Falco); SignalBench T1562.004.",
+            observed="Firewall changes here are rule edits pushed by Ansible's ufw/firewalld modules, "
+                     "never the service switched off by a person.",
+            measured="Benign 14 simulated days (878,173 lines, every hour at peak): 0 lines (Ansible's firewall tasks edit rules, never stop the service). Attack 1 sudo line. >= 1: 0 benign windows, 100% of 300 fires at random bin phase."),
+        what="A person turned off the host firewall (ufw disable, firewalld stopped or disabled, or "
+             "the ruleset flushed) through sudo on a Linux host.",
+        why="The host firewall is the last filter between the server and the network; switching it "
+            "off opens every listening port, which is a step ahead of a reverse shell or a "
+            "listener.",
+        investigate=_inv(
+            "Read actors and commands, then check whether the firewall came back on.",
+            "Look for a new listener or outbound session on linux_host right after.",
+            tune="exclude a change window's admin on actors.")),
+
+    _w2("selinux_permissive", "selinux_permissive",
+        title="SELinux Switched to Permissive",
+        category="EVASION", tactic="TA0005 - Defense Evasion",
+        techniques=["T1562.001 - Impair Defenses: Disable or Modify Tools"],
+        severity="SEV_030_MEDIUM",
+        sig=(_SUDO_LINE + r"\S*setenforce (?:0|Permissive)|"
+             r"type=MAC_STATUS .*enforcing=0 old_enforcing=1"),
+        fields=[_SUDO_ACTOR, _SUDO_CMD, ("audit_uid", r"type=MAC_STATUS .*auid=(\d+)")],
+        keys=["linux_host"],
+        aggs=[("event_count", "count", None), ("actors", "values", "actor_user"),
+              ("commands", "values", "sudo_command"), ("events_seen", "values", "_raw_log")],
+        when=[("event_count", ">=", 1)], span="10m",
+        alert_fields={"agent_hostname": "linux_host", "actor_effective_username": "actors",
+                      "action_process_image_command_line": "commands", "action_evtlog_message": "events_seen"},
+        provenance=dict(
+            corroborated="setenforce 0 and the kernel's MAC_STATUS enforcing=0 record are the standard "
+                         "SELinux-tamper detection (Red Hat, Elastic); SignalBench T1562.001.",
+            observed="The RHEL servers run enforcing; nothing in normal operation changes the mode.",
+            measured="Benign 14 simulated days (878,173 lines, every hour at peak): 0 lines. Attack 2 (sudo setenforce 0, MAC_STATUS). >= 1: 0 benign windows, 100% of 300 fires at random bin phase."),
+        what="SELinux was switched from enforcing to permissive on a RHEL host (setenforce 0, or the "
+             "kernel's MAC_STATUS record).",
+        why="Permissive mode stops SELinux from blocking anything, so an exploit or implant that "
+            "the policy would have contained now runs freely.",
+        investigate=_inv(
+            "Read actors for who ran it and check whether enforcing was restored.",
+            "Look for what ran on linux_host while SELinux was permissive.",
+            tune="exclude a documented troubleshooting window's admin on actors.")),
+
+    _w2("clock_change", "clock_change",
+        title="System Clock Set by Hand",
+        category="EVASION", tactic="TA0005 - Defense Evasion",
+        techniques=["T1070.006 - Indicator Removal: Timestomp"],
+        sig=(_SUDO_LINE + r"\S*(?:/date -s|/date --set|timedatectl set-time|hwclock --set)|"
+             r"chronyd\[\d+\]: (?:Backward|Forward) time jump detected"),
+        fields=[_SUDO_ACTOR, _SUDO_CMD],
+        classify=("kind", [(r"COMMAND=", "set"), (r"time jump detected", "jump")]),
+        keys=["linux_host"],
+        aggs=[("sets", "countif", ("kind", "set")), ("actors", "values", "actor_user"),
+              ("commands", "values", "sudo_command"), ("events_seen", "values", "_raw_log")],
+        when=[("sets", ">=", 1)], span="10m",
+        alert_fields={"agent_hostname": "linux_host", "actor_effective_username": "actors",
+                      "action_process_image_command_line": "commands", "action_evtlog_message": "events_seen"},
+        provenance=dict(
+            corroborated="Manual clock changes are flagged by CIS (time-change audit rules) and "
+                         "SIEM timestomp detections; SignalBench T1070.006.",
+            observed="chrony disciplines every host; nobody sets the time by hand, so a set command "
+                     "is the record, and chronyd's jump warning confirms it took effect.",
+            measured="Benign 14 simulated days (878,173 lines, every hour at peak): 0 lines (chrony slews; no step warnings without a manual set). Attack 1 set + 1 jump. sets >= 1: 0 benign windows, 100% of 300 fires at random bin phase."),
+        what="A person set the system clock by hand (date -s, timedatectl set-time, hwclock --set) "
+             "through sudo on a Linux host.",
+        why="Moving the clock back makes new log lines and file times look old, hiding activity "
+            "among older records and breaking correlation and certificate checks.",
+        investigate=_inv(
+            "Read commands for the time it was set to and actors for who did it.",
+            "Treat linux_host's timestamps after the change as unreliable.",
+            tune="exclude a lab host that is reset by hand on linux_host.")),
+
+    _w2("sudo_group_self_grant", "wip_sudo_group_add",
+        title="User Added Themselves to the Local Admin Group (sudo/wheel)",
+        category="PRIVILEGE_ESCALATION", tactic="TA0004 - Privilege Escalation",
+        techniques=["T1098 - Account Manipulation"],
+        severity="SEV_030_MEDIUM",
+        sig=(_SUDO_LINE + r"\S*(?:gpasswd -a \S+ (?:sudo|wheel|admin)$|"
+             r"usermod -a?G (?:sudo|wheel|admin) \S+$|usermod -aG (?:sudo|wheel|admin) \S+$)"),
+        fields=[_SUDO_ACTOR, _SUDO_CMD,
+                ("member", [r"gpasswd -a (\S+) (?:sudo|wheel|admin)$",
+                            r"usermod -a?G (?:sudo|wheel|admin) (\S+)$"]),
+                ("admin_group", [r"gpasswd -a \S+ (sudo|wheel|admin)$", r"usermod -a?G (sudo|wheel|admin) "])],
+        require=["actor_user", "member"], same=[("actor_user", "member")],
+        keys=["linux_host", "actor_user"],
+        aggs=[("event_count", "count", None), ("groups", "values", "admin_group"),
+              ("commands", "values", "sudo_command"), ("events_seen", "values", "_raw_log")],
+        when=[("event_count", ">=", 1)], span="10m",
+        alert_fields={"agent_hostname": "linux_host", "actor_effective_username": "actor_user",
+                      "action_process_image_command_line": "commands", "action_evtlog_message": "events_seen"},
+        provenance=dict(
+            corroborated="A user granting their own account the admin group is a standard "
+                         "privilege-escalation detection (Elastic 'user added to privileged group'); "
+                         "SignalBench T1098.",
+            observed="IT adds colleagues to sudo/wheel by hand now and then (51 benign grants in 14 "
+                     "simulated days), always someone else; nobody legitimately grants themselves "
+                     "root. A grant to a colleague from a department without Linux access is the "
+                     "other half of the threat, and needs directory data the log does not carry.",
+            measured="Benign 14 simulated days (878,173 lines, every hour at peak): 51 admin-group grants by IT, all to a colleague, so 0 self-grants. The threat grants itself 40% of the time (the rest name a colleague without Linux access, which needs directory data). >= 1: 0 benign windows, 40% of 300 fires (every self-grant)."),
+        what="A person used sudo to add their own account to the local admin group (sudo, wheel or "
+             "admin) on a Linux host.",
+        why="Admin group membership is permanent root through sudo; granting it to yourself turns "
+            "a temporary or narrow sudo right into full, lasting control of the host.",
+        investigate=_inv(
+            "Read actor_user and commands, and check for an access request.",
+            "Remove the membership and review what actor_user ran as root afterwards.",
+            tune="exclude a provisioning account's own bootstrap on actor_user.")),
+
+    _w2("faillock_lockout", "faillock_lockout",
+        title="Linux Account Locked Out by pam_faillock",
+        category="CREDENTIAL_ACCESS", tactic="TA0006 - Credential Access",
+        techniques=["T1110.001 - Brute Force: Password Guessing"],
+        sig=r"pam_faillock\(\S+\): Consecutive login failures for user \S+ account temporarily locked",
+        fields=[("target_user", r"Consecutive login failures for user (\S+) account")],
+        require=["target_user"], keys=["linux_host", "target_user"],
+        aggs=[("lockouts", "count", None), ("events_seen", "values", "_raw_log")],
+        when=[("lockouts", ">=", 1)], span="10m",
+        alert_fields={"agent_hostname": "linux_host", "actor_effective_username": "target_user",
+                      "action_evtlog_message": "events_seen"},
+        provenance=dict(
+            corroborated="pam_faillock lockouts are the Linux account-lockout signal (Red Hat, CIS "
+                         "5.4.2); SignalBench T1110.",
+            observed="faillock locks after three failures in 15 minutes; people who mistype get in "
+                     "before the third, so a lockout is someone guessing.",
+            measured="Benign 14 simulated days (878,173 lines, every hour at peak): 0 lockouts (mistypes succeed before the third failure). Attack 1 lockout line. >= 1: 0 benign windows, 100% of 300 fires at random bin phase."),
+        what="pam_faillock locked a Linux account after consecutive failed logins.",
+        why="A lockout means at least three wrong passwords in a row for one account, which is "
+            "what guessing a colleague's password looks like from inside.",
+        investigate=_inv(
+            "Read target_user and find the source of the failures on the same host.",
+            "Ask the account owner whether it was them; if not, check the source computer.",
+            tune="exclude a service account with a known stale password on target_user.")),
+
+    _w2("privileged_container", "privileged_container",
+        title="Privileged Container or Host Filesystem Mounted into a Container",
+        category="PRIVILEGE_ESCALATION", tactic="TA0004 - Privilege Escalation",
+        techniques=["T1611 - Escape to Host"],
+        severity="SEV_040_HIGH",
+        sig=(r"COMMAND=\S*(?:docker|podman|nerdctl) run .*(?:--privileged|-v /:/|--volume /:/|"
+             r"--pid=host|--pid host|--cap-add=SYS_ADMIN|--cap-add SYS_ADMIN)"),
+        fields=[_SUDO_ACTOR, _SUDO_CMD],
+        require=["actor_user"], keys=["linux_host"],
+        aggs=[("event_count", "count", None), ("actors", "values", "actor_user"),
+              ("commands", "values", "sudo_command"), ("events_seen", "values", "_raw_log")],
+        when=[("event_count", ">=", 1)], span="10m",
+        alert_fields={"agent_hostname": "linux_host", "actor_effective_username": "actors",
+                      "action_process_image_command_line": "commands", "action_evtlog_message": "events_seen"},
+        provenance=dict(
+            corroborated="Privileged containers and host-root mounts are the standard container-"
+                         "escape detection (Falco, Sysdig, Cortex CDR); SignalBench T1611.",
+            observed="Developers run throwaway debug containers (docker run --rm -it alpine sh); none "
+                     "needs --privileged or the host's root filesystem.",
+            measured="Benign 14 simulated days (878,173 lines, every hour at peak): 0 lines, against the throwaway debug containers (docker run --rm -it alpine sh) app servers start. Attack 1 sudo line. >= 1: 0 benign windows, 100% of 300 fires at random bin phase."),
+        what="A container was started privileged, with the host's root filesystem mounted, the host "
+             "PID namespace or CAP_SYS_ADMIN, through sudo on a Linux host.",
+        why="Such a container is root on the host: chroot into the mount or nsenter into PID 1 and "
+            "every host control is bypassed.",
+        investigate=_inv(
+            "Read commands for the image and flags, and actors for who ran it.",
+            "Check what the container did on linux_host (the chroot target, files written).",
+            tune="exclude a known node-agent image on commands.")),
+
+    _w2("cryptominer", "cryptominer",
+        title="Coin Miner Writing the CPU Prefetch MSR",
+        category="OTHER", tactic="TA0040 - Impact",
+        techniques=["T1496 - Resource Hijacking"],
+        severity="SEV_040_HIGH",
+        sig=r"kernel: msr: Write to unrecognized MSR 0x1a4 by \S+",
+        fields=[("process_name", r"MSR 0x1a4 by (\S+) \(pid")],
+        keys=["linux_host"],
+        aggs=[("event_count", "count", None), ("processes", "values", "process_name"),
+              ("events_seen", "values", "_raw_log")],
+        when=[("event_count", ">=", 1)], span="10m",
+        alert_fields={"agent_hostname": "linux_host", "action_process_image_name": "processes",
+                      "action_evtlog_message": "events_seen"},
+        provenance=dict(
+            corroborated="XMRig's RandomX tuning writes MSR 0x1a4 and the kernel warns by process "
+                         "name; Elastic and Sysdig key on it because a rename does not hide it.",
+            observed="No workload here tunes the hardware prefetcher; the warning appears only when "
+                     "a miner starts.",
+            measured="Benign 14 simulated days (878,173 lines, every hour at peak): 0 MSR warnings. Attack 1 warning. >= 1: 0 benign windows, 100% of 300 fires at random bin phase."),
+        what="The kernel warned that a process wrote the Intel prefetch-control MSR 0x1a4 on a Linux "
+             "host.",
+        why="Coin miners write this register to speed up mining; a server doing it is running a "
+            "miner, whatever the process calls itself.",
+        investigate=_inv(
+            "Read processes for the miner's (possibly disguised) name.",
+            "Find how it arrived: a cron job or service fetching a loader shortly before.",
+            tune="exclude a sanctioned benchmarking host on linux_host.")),
+
+    _w2("setuid_crash_loop", "setuid_crash_loop",
+        title="setuid Program Crashing Repeatedly (Exploit Tuning)",
+        category="PRIVILEGE_ESCALATION", tactic="TA0004 - Privilege Escalation",
+        techniques=["T1068 - Exploitation for Privilege Escalation"],
+        severity="SEV_030_MEDIUM",
+        sig=r"kernel: " + _SETUID_BINS + r"\[\d+\]: segfault at ",
+        fields=[("process_name", r"kernel: (\S+)\[\d+\]: segfault at ")],
+        require=["process_name"], keys=["linux_host", "process_name"],
+        aggs=[("crashes", "count", None), ("events_seen", "values", "_raw_log")],
+        when=[("crashes", ">=", 3)], span="10m",
+        alert_fields={"agent_hostname": "linux_host", "action_process_image_name": "process_name",
+                      "action_evtlog_message": "events_seen"},
+        provenance=dict(
+            corroborated="Repeated crashes of a setuid binary are the trace of local exploit attempts "
+                         "(CVE-2021-4034 pkexec, Baron Samedit sudoedit); SignalBench T1068.",
+            observed="Applications (Apache, Node) occasionally crash once; setuid tools do not "
+                     "crash at all in normal use.",
+            measured="Benign 14 simulated days (878,173 lines, every hour at peak): 0 setuid-binary segfaults (the Apache/Node one-off crashes do not match). Attack 4-9 crashes, median 6. >= 3: 0 benign windows, 100% of 300 fires at random bin phase."),
+        what="The same setuid program (pkexec, sudoedit, su, chsh...) crashed several times within "
+             "10 minutes on a Linux host.",
+        why="An exploit for a setuid binary is tuned by running it again and again; each failed "
+            "try is a segfault, and the one that works is root.",
+        investigate=_inv(
+            "Read process_name and check its package version against known local-root CVEs.",
+            "Find who was signed in to linux_host at the time and look for a new root shell.",
+            tune="exclude a fuzzing host on linux_host.")),
+
+    _w2("ptrace_attach", "ptrace_attach",
+        title="ptrace Attach to a Credential-Holding Process",
+        category="CREDENTIAL_ACCESS", tactic="TA0006 - Credential Access",
+        techniques=["T1055.008 - Process Injection: Ptrace System Calls"],
+        severity="SEV_030_MEDIUM",
+        sig=r"kernel: ptrace attach of .\S*(?:gnome-keyring-daemon|ssh-agent|systemd --user|sshd: \S+ \[priv\]|polkitd|sudo)",
+        fields=[("target_process", r"ptrace attach of .([^\x22]+)."),
+                ("tracer", r"was attempted by .([^\x22]+).")],
+        keys=["linux_host"],
+        aggs=[("attempts", "count", None), ("targets", "values", "target_process"),
+              ("tracers", "values", "tracer"), ("events_seen", "values", "_raw_log")],
+        when=[("attempts", ">=", 1)], span="10m",
+        alert_fields={"agent_hostname": "linux_host", "action_process_image_name": "tracers",
+                      "action_evtlog_message": "events_seen"},
+        provenance=dict(
+            corroborated="ptrace against ssh-agent, the keyring or a privileged sshd is credential "
+                         "theft by injection (MITRE T1055.008; Yama exists to log it).",
+            observed="Developers attach gdb/py-spy/strace to their own app processes, which Yama "
+                     "also refuses; nothing debugs the keyring, ssh-agent or sshd.",
+            measured="Benign 14 simulated days (878,173 lines, every hour at peak): 0 lines against credential holders; the developer debugger attaches (gdb/py-spy/strace on the app's own process) do not match. Attack 1 Yama line. >= 1: 0 benign windows, 100% of 300 fires at random bin phase."),
+        what="A process tried to ptrace-attach to a process that holds credentials (ssh-agent, the "
+             "keyring, a privileged sshd) on a Linux host.",
+        why="Attaching to those processes reads keys and passwords from their memory or injects "
+            "code into them; there is no debugging reason to touch them.",
+        investigate=_inv(
+            "Read targets and tracers; a tracer from /tmp or named ./x is an attack tool.",
+            "Find the session that ran the tracer and rotate any key the target held.",
+            tune="exclude a security agent that inspects processes on tracers.")),
+
+    _w2("suid_backdoor", "suid_backdoor",
+        title="setuid Bit Set on a File Through sudo",
+        category="PERSISTENCE", tactic="TA0003 - Persistence",
+        techniques=["T1548.001 - Abuse Elevation Control Mechanism: Setuid and Setgid"],
+        severity="SEV_040_HIGH",
+        sig=r"COMMAND=\S*chmod (?:-\S+ )*(?:[4-7][0-7]{3}|[ugoa]*\+[rwx]*s[rwx]*) \S+",
+        fields=[_SUDO_ACTOR, _SUDO_CMD,
+                ("file_path", r"COMMAND=\S*chmod (?:-\S+ )*\S+ (\S+)")],
+        require=["actor_user"], keys=["linux_host"],
+        aggs=[("event_count", "count", None), ("actors", "values", "actor_user"),
+              ("files", "values", "file_path"), ("commands", "values", "sudo_command"),
+              ("events_seen", "values", "_raw_log")],
+        when=[("event_count", ">=", 1)], span="10m",
+        alert_fields={"agent_hostname": "linux_host", "actor_effective_username": "actors",
+                      "action_file_path": "files", "action_evtlog_message": "events_seen"},
+        provenance=dict(
+            corroborated="chmod u+s / 4xxx by hand is the classic setuid backdoor (GTFOBins, Elastic "
+                         "'SUID bit set'); SignalBench T1548.001.",
+            observed="Admins fix permissions (640, 750) and ownership; setuid bits come only from "
+                     "packages, never from a person's chmod.",
+            measured="Benign 14 simulated days (878,173 lines, every hour at peak): 0 lines against the routine chmod 640/750 fixes. Attack 1 sudo chmod 4755. >= 1: 0 benign windows, 100% of 300 fires at random bin phase."),
+        what="A person set the setuid (or setgid) bit on a file with chmod through sudo on a Linux "
+             "host.",
+        why="A setuid-root copy of a shell lets any account become root later without sudo or a "
+            "password, and survives the removal of the person's own access.",
+        investigate=_inv(
+            "Read files: a shell copy in /tmp, /dev/shm or a hidden name is a backdoor.",
+            "Remove the bit and look for who has run that file since.",
+            tune="exclude a vendor installer's known path on files.")),
+
+    _w2("root_password_su", "root_password_su",
+        title="root Password Changed by Hand",
+        category="PERSISTENCE", tactic="TA0003 - Persistence",
+        techniques=["T1098 - Account Manipulation"],
+        severity="SEV_030_MEDIUM",
+        sig=r"passwd\[\d+\]: pam_unix\(passwd:chauthtok\): password changed for root$",
+        fields=[],
+        keys=["linux_host"],
+        aggs=[("event_count", "count", None), ("events_seen", "values", "_raw_log")],
+        when=[("event_count", ">=", 1)], span="10m",
+        alert_fields={"agent_hostname": "linux_host", "action_evtlog_message": "events_seen"},
+        provenance=dict(
+            corroborated="A root password change outside the vault rotation is a standard "
+                         "account-manipulation detection (CIS, Elastic); SignalBench T1098.",
+            observed="root has no interactive password in use here; admins rotate service-account "
+                     "passwords, never root's.",
+            measured="Benign 14 simulated days (878,173 lines, every hour at peak): 0 lines; service-account password resets (svc_backup, deploy) do not match. Attack 1 line. >= 1: 0 benign windows, 100% of 300 fires at random bin phase."),
+        what="root's password was changed on a Linux host.",
+        why="Setting root's password gives a way in that needs no sudo rights and outlives the "
+            "person's own account; it is usually followed by su to root.",
+        investigate=_inv(
+            "Find the sudo line just before (passwd root) for who changed it.",
+            "Check for su to root afterwards and reset the password from the vault.",
+            tune="exclude the password-vault rotation account's host on linux_host.")),
+
+    _w2("reverse_shell", "linux_c2_crossfeed",
+        title="Reverse Shell over /dev/tcp",
+        category="EXECUTION", tactic="TA0002 - Execution",
+        techniques=["T1059.004 - Command and Scripting Interpreter: Unix Shell"],
+        severity="SEV_040_HIGH",
+        sig=r"/dev/(?:tcp|udp)/" + _IP + r"/\d+",
+        fields=[("remote_ip", r"/dev/(?:tcp|udp)/(" + _IP + r")/\d+"),
+                ("run_as", [r"CRON\[\d+\]: \((\S+)\) CMD", r"sudo:\s+(\S+)\s+:\s"])],
+        require=["remote_ip"], keys=["linux_host", "remote_ip"],
+        aggs=[("event_count", "count", None), ("accounts", "values", "run_as"),
+              ("events_seen", "values", "_raw_log")],
+        when=[("event_count", ">=", 1)], span="10m",
+        alert_fields={"agent_hostname": "linux_host", "action_remote_ip": "remote_ip",
+                      "actor_effective_username": "accounts", "action_evtlog_message": "events_seen"},
+        provenance=dict(
+            corroborated="bash's /dev/tcp redirection is the canonical reverse shell (GTFOBins, "
+                         "Elastic, Falco); SignalBench T1059.004.",
+            observed="No script or cron job here opens a socket through /dev/tcp; it appears only "
+                     "in a planted job or command.",
+            measured="Benign 14 simulated days (878,173 lines, every hour at peak): 0 lines. Attack 1 cron line. >= 1: 0 benign windows, 100% of 300 fires at random bin phase."),
+        what="A command on a Linux host redirected a shell to a network address through /dev/tcp "
+             "(a cron job, sudo command or audited exec).",
+        why="That one-liner hands an interactive shell to whoever listens at remote_ip, usually "
+            "an attacker's command-and-control server.",
+        investigate=_inv(
+            "Read remote_ip and check firewall and DNS logs for the session and domain.",
+            "Find how the command was planted (cron, unit, profile) and remove it.",
+            tune="exclude an internal test listener on remote_ip.")),
+]
+RULES += _WAVE3
 
 
 def _provenance(r):

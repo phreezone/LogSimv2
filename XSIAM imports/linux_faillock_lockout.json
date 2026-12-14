@@ -1,0 +1,43 @@
+[
+  {
+    "name": "Linux \u2014 Linux Account Locked Out by pam_faillock",
+    "severity": "SEV_020_LOW",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: pam_faillock lockouts are the Linux account-lockout signal (Red Hat, CIS 5.4.2); SignalBench T1110.\n//   Observed: faillock locks after three failures in 15 minutes; people who mistype get in before the third, so a lockout is someone guessing.\n//   Measured: Benign 14 simulated days (878,173 lines, every hour at peak): 0\n//     lockouts (mistypes succeed before the third failure). Attack 1 lockout\n//     line. >= 1: 0 benign windows, 100% of 300 fires at random bin phase.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"pam_faillock\\(\\S+\\): Consecutive login failures for user \\S+ account temporarily locked\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        target_user = arrayindex(regextract(_raw_log, \"Consecutive login failures for user (\\S+) account\"), 0)\n| filter target_user != null\n| bin _time span = 10m\n| comp count() as lockouts,\n       values(_raw_log) as events_seen\n       by _time, linux_host, target_user\n| filter lockouts >= 1\n",
+    "is_enabled": true,
+    "description": "pam_faillock locked a Linux account after consecutive failed logins.",
+    "alert_name": "Linux \u2014 Linux Account Locked Out by pam_faillock on $linux_host",
+    "alert_category": "CREDENTIAL_ACCESS",
+    "alert_type": null,
+    "alert_description": "What fired: pam_faillock locked a Linux account after consecutive failed logins.\n\nWhy it matters: A lockout means at least three wrong passwords in a row for one account, which is what guessing a colleague's password looks like from inside. Assessed severity: Low.\n\nMITRE ATT&CK: T1110.001 - Brute Force: Password Guessing (TA0006 - Credential Access).\n\nInvestigate:\n  - Read target_user and find the source of the failures on the same host.\n  - Ask the account owner whether it was them; if not, check the source computer.\n  - Tune: exclude a service account with a known stale password on target_user.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "agent_hostname": "linux_host",
+      "actor_effective_username": "target_user",
+      "action_evtlog_message": "events_seen"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "linux_host",
+      "target_user"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0006 - Credential Access": [
+        "T1110.001 - Brute Force: Password Guessing"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  }
+]

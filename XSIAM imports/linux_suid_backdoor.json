@@ -1,0 +1,43 @@
+[
+  {
+    "name": "Linux \u2014 setuid Bit Set on a File Through sudo",
+    "severity": "SEV_040_HIGH",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: chmod u+s / 4xxx by hand is the classic setuid backdoor (GTFOBins, Elastic 'SUID bit set'); SignalBench T1548.001.\n//   Observed: Admins fix permissions (640, 750) and ownership; setuid bits come only from packages, never from a person's chmod.\n//   Measured: Benign 14 simulated days (878,173 lines, every hour at peak): 0\n//     lines against the routine chmod 640/750 fixes. Attack 1 sudo chmod 4755.\n//     >= 1: 0 benign windows, 100% of 300 fires at random bin phase.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"COMMAND=\\S*chmod (?:-\\S+ )*(?:[4-7][0-7]{3}|[ugoa]*\\+[rwx]*s[rwx]*) \\S+\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        actor_user = arrayindex(regextract(_raw_log, \"sudo:\\s+(\\S+)\\s+:\\s\"), 0),\n        sudo_command = arrayindex(regextract(_raw_log, \"COMMAND=(.*)$\"), 0),\n        file_path = arrayindex(regextract(_raw_log, \"COMMAND=\\S*chmod (?:-\\S+ )*\\S+ (\\S+)\"), 0)\n| filter actor_user != null\n| bin _time span = 10m\n| comp count() as event_count,\n       values(actor_user) as actors,\n       values(file_path) as files,\n       values(sudo_command) as commands,\n       values(_raw_log) as events_seen\n       by _time, linux_host\n| filter event_count >= 1\n",
+    "is_enabled": true,
+    "description": "A person set the setuid (or setgid) bit on a file with chmod through sudo on a Linux host.",
+    "alert_name": "Linux \u2014 setuid Bit Set on a File Through sudo on $linux_host",
+    "alert_category": "PERSISTENCE",
+    "alert_type": null,
+    "alert_description": "What fired: A person set the setuid (or setgid) bit on a file with chmod through sudo on a Linux host.\n\nWhy it matters: A setuid-root copy of a shell lets any account become root later without sudo or a password, and survives the removal of the person's own access. Assessed severity: High.\n\nMITRE ATT&CK: T1548.001 - Abuse Elevation Control Mechanism: Setuid and Setgid (TA0003 - Persistence).\n\nInvestigate:\n  - Read files: a shell copy in /tmp, /dev/shm or a hidden name is a backdoor.\n  - Remove the bit and look for who has run that file since.\n  - Tune: exclude a vendor installer's known path on files.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "agent_hostname": "linux_host",
+      "actor_effective_username": "actors",
+      "action_file_path": "files",
+      "action_evtlog_message": "events_seen"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "linux_host"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0003 - Persistence": [
+        "T1548.001 - Abuse Elevation Control Mechanism: Setuid and Setgid"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  }
+]

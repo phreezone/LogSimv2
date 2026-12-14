@@ -1,0 +1,44 @@
+[
+  {
+    "name": "Linux \u2014 SSH Sign-In Sourced from a Published Web Server (Lateral Hop)",
+    "severity": "SEV_030_MEDIUM",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: SSH from a DMZ host into the internal estate is the textbook pivot after a web-server compromise (MITRE T1021.004; Cortex lateral-movement analytics).\n//   Observed: People and Ansible reach servers from workstations, the jump hosts and the automation server; the published web/SFTP servers (10.0.10.0/24) never originate SSH to another server.\n//   Measured: Benign 14 simulated days (878,173 lines, every hour at peak): 0\n//     sign-ins sourced from 10.0.10.0/24. Attack 1 Accepted line on the\n//     target. >= 1: 0 benign windows, 100% of 300 fires at random bin phase.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"Accepted (?:password|keyboard-interactive/pam|publickey) for \\S+ from 10\\.0\\.10\\.\\d{1,3} port\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        src_ip = arrayindex(regextract(_raw_log, \"Accepted \\S+ for \\S+ from (10\\.0\\.10\\.\\d{1,3}) port\"), 0),\n        target_user = arrayindex(regextract(_raw_log, \"Accepted \\S+ for (\\S+) from\"), 0)\n| filter src_ip != null\n| bin _time span = 10m\n| comp count() as logins,\n       values(target_user) as accounts,\n       values(_raw_log) as events_seen\n       by _time, linux_host, src_ip\n| filter logins >= 1\n",
+    "is_enabled": true,
+    "description": "An SSH sign-in on a Linux host came from the address of a published web or SFTP server.",
+    "alert_name": "Linux \u2014 SSH Sign-In Sourced from a Published Web Server (Lateral Hop) on $linux_host",
+    "alert_category": "LATERAL_MOVEMENT",
+    "alert_type": null,
+    "alert_description": "What fired: An SSH sign-in on a Linux host came from the address of a published web or SFTP server.\n\nWhy it matters: An internet-facing server is the likeliest to be compromised; when it starts signing in to internal servers the attacker is moving inward with a key or password found there. Assessed severity: Medium.\n\nMITRE ATT&CK: T1021.004 - Remote Services: SSH (TA0008 - Lateral Movement).\n\nInvestigate:\n  - Read src_ip for the web server used as the pivot and accounts for whose key it used.\n  - Review that web server for the foothold and what the hop ran on linux_host.\n  - Tune: exclude a known deployment flow on src_ip.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "action_remote_ip": "src_ip",
+      "agent_hostname": "linux_host",
+      "actor_effective_username": "accounts",
+      "action_evtlog_message": "events_seen"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "linux_host",
+      "src_ip"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0008 - Lateral Movement": [
+        "T1021.004 - Remote Services: SSH"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  }
+]

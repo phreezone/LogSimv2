@@ -139,9 +139,9 @@ clock.
     login (a `nologin` account in `sftponly`, a password, its upload dir — twin of
     `user_backdoor`, but no shell, no admin group, never used interactively), `chown`/
     `chmod` fixing ownership on app, web, CI and SFTP directories (twins of
-    `wip_suid_backdoor`), a one-off application `segfault` (twin of `wip_setuid_crash_loop`),
+    `suid_backdoor`), a one-off application `segfault` (twin of `setuid_crash_loop`),
     and a developer attaching `gdb`/`py-spy`/`strace` to the app's own process, refused by
-    Yama (twin of `wip_ptrace_attach`).
+    Yama (twin of `ptrace_attach`).
 - **Ansible jobs, deploys and backups.** Ansible tasks include `authorized_key` (deploy's
   keys), and now and then the `user` module creating a system account for an agent
   (`node_exporter`, `promtail`, …): `useradd` with a UID below 1000, `/usr/sbin/nologin`,
@@ -228,29 +228,29 @@ on them has been seen to alert. Pacing follows `threat_generation_levels`, like 
 |---|---|
 | `ssh_brute_force` | 12–24 password guesses on the SFTP server from one of three recurring addresses, in connections of up to six tries (`Too many authentication failures`), then usually a partner account falls. The connections are spaced widely enough that ufw's limit rarely trips |
 | `ssh_user_spray` | 15–30 unknown account names from one address, none lands. Fast enough that ufw's limit drops about half the connections (`[UFW LIMIT BLOCK]`), so those names never reach sshd |
-| `wip_root_ssh_external` | root signs in with a password from the internet |
+| `root_ssh_external` | root signs in with a password from the internet |
 | `sudo_brute` | 2–4 rounds of `3 incorrect password attempts` |
-| `wip_sudo_shell` | a root shell, `/etc/shadow` read or `sudoers` edit; sometimes on a server outside the person's set, refused with `user NOT in sudoers` |
+| `sudo_shell` | a root shell, `/etc/shadow` read or `sudoers` edit; sometimes on a server outside the person's set, refused with `user NOT in sudoers` |
 | `authorized_keys` | a key appended to `/root/.ssh/authorized_keys` through sudo (plus the auditd record where auditd runs), then root signs in with a new key from another employee's computer |
 | `cron_persistence` | root's crontab edited through sudo, then the new job runs: a downloader or reverse shell to a rare address |
 | `user_backdoor` | a local account created through sudo, in `sudo`/`wheel` or with UID 0, given a password, then used to sign in; the name is drawn from 18 per run |
 | `kernel_module_load` | an unsigned module loaded with `sudo insmod /tmp/.…/<name>.ko`: the kernel logs `loading out-of-tree module taints kernel` and `module verification failed` (plus the auditd `init_module` record where auditd runs) |
 | `promiscuous_sniff` | `sudo tcpdump` of Kerberos/LDAP or the DB port to a hidden file: the NIC enters promiscuous mode, and leaves it 1–20 minutes later |
-| `wip_ssh_lateral_hop` | a person signs in to a web server, then a public-key logon from the web server's address to a db, automation or log server, then `sudo -l` there (logged as `COMMAND=list`) |
+| `ssh_lateral_hop` | a person signs in to a web server, then a public-key logon from the web server's address to a db, automation or log server, then `sudo -l` there (logged as `COMMAND=list`) |
 | `audit_tamper` | `auditctl -e 0` (with the `CONFIG_CHANGE … audit_enabled=0 old=1` record), `service auditd stop` (`The audit daemon is exiting.`), or, on servers without auditd, rsyslog stopped and nothing more from the burst |
-| `wip_firewall_disable` | `ufw disable`, or `systemctl disable --now firewalld` on RHEL (reload, Stopping, Stopped `firewalld - dynamic firewall daemon`) |
-| `wip_selinux_permissive` | `setenforce 0` with the `MAC_STATUS enforcing=0 old_enforcing=1` record (RHEL) |
-| `wip_clock_change` | `date -s` or `timedatectl set-time`, then chronyd's `Backward/Forward time jump detected!` |
+| `firewall_disable` | `ufw disable`, or `systemctl disable --now firewalld` on RHEL (reload, Stopping, Stopped `firewalld - dynamic firewall daemon`) |
+| `selinux_permissive` | `setenforce 0` with the `MAC_STATUS enforcing=0 old_enforcing=1` record (RHEL) |
+| `clock_change` | `date -s` or `timedatectl set-time`, then chronyd's `Backward/Forward time jump detected!` |
 | `wip_sudo_group_add` | `gpasswd -a` putting the person or a colleague outside IT/DevOps in `sudo`/`wheel` (the three shadow-utils lines) |
 | `systemd_persistence` | a unit written with `tee /etc/systemd/system/<name>.service`, `daemon-reload`, `enable --now`, then `Started <unit>.` with no description |
-| `wip_faillock_lockout` | repeated sssd password failures on RHEL until `pam_faillock(sshd:auth): Consecutive login failures for user … account temporarily locked`, then refused retries |
-| `wip_privileged_container` | `docker run --rm -it --privileged -v /:/host <image> chroot /host`, the container's veth up, then down |
-| `wip_cryptominer` | a root cron job fetches a loader from a rare address and pipes it to a shell, then the kernel warns `msr: Write to unrecognized MSR 0x1a4 by <comm>` (XMRig and its renamed copies write the Intel prefetch MSR). Not tied to a session; cron-driven |
-| `wip_setuid_crash_loop` | the same setuid binary (`sudoedit`, `pkexec`, `su`, `chsh`) faulting 4–9 times in under a minute (`segfault … error 4 … in libc.so.6`, with the `Code:` dump) — a local exploit being tuned |
-| `wip_ptrace_attach` | Yama refusing a `ptrace attach` to another session's sensitive process (the keyring, `ssh-agent`, a privd `sshd`) from a tool that is not a debugger, inside the person's own session (Ubuntu) |
-| `wip_suid_backdoor` | `sudo cp /bin/bash <scratch path>`, then `sudo chmod 4755` on it (plus the auditd record where auditd runs): a setuid-root shell copy |
+| `faillock_lockout` | repeated sssd password failures on RHEL until `pam_faillock(sshd:auth): Consecutive login failures for user … account temporarily locked`, then refused retries |
+| `privileged_container` | `docker run --rm -it --privileged -v /:/host <image> chroot /host`, the container's veth up, then down |
+| `cryptominer` | a root cron job fetches a loader from a rare address and pipes it to a shell, then the kernel warns `msr: Write to unrecognized MSR 0x1a4 by <comm>` (XMRig and its renamed copies write the Intel prefetch MSR). Not tied to a session; cron-driven |
+| `setuid_crash_loop` | the same setuid binary (`sudoedit`, `pkexec`, `su`, `chsh`) faulting 4–9 times in under a minute (`segfault … error 4 … in libc.so.6`, with the `Code:` dump) — a local exploit being tuned |
+| `ptrace_attach` | Yama refusing a `ptrace attach` to another session's sensitive process (the keyring, `ssh-agent`, a privd `sshd`) from a tool that is not a debugger, inside the person's own session (Ubuntu) |
+| `suid_backdoor` | `sudo cp /bin/bash <scratch path>`, then `sudo chmod 4755` on it (plus the auditd record where auditd runs): a setuid-root shell copy |
 | `ld_preload` | `sudo tee /etc/ld.so.preload` (plus the auditd `CREATE` record): the loader then maps that library into every dynamically linked program, the userland-rootkit step |
-| `wip_root_password_su` | `sudo passwd root` (`password changed for root`), then `su -` into root with the new password — the su opener names the person's own UID, not `uid=0` as `sudo su -` shows |
+| `root_password_su` | `sudo passwd root` (`password changed for root`), then `su -` into root with the new password — the su opener names the person's own UID, not `uid=0` as `sudo su -` shows |
 | `sshd_backdoor_config` | `sudo tee /etc/ssh/sshd_config.d/99-maint.conf` turning root login on and opening port 2222, the daemon restarted (`Server listening on … port 2222`), then a root password login; on RHEL, forgetting `semanage port` makes sshd log `Bind to port 2222 … Permission denied` |
 | `internal_ssh_scan` | one inside workstation sweeping sshd across 6–12 servers within seconds — each logs a bare connection or `banner exchange … invalid format` from the same internal source, no auth attempt |
 | `internal_password_spray` | one inside workstation trying a shared password against 3–6 domain accounts across 3–6 RHEL servers (a few `pam_sss` failures per account), the same source on server after server |
@@ -268,8 +268,8 @@ opens and closes. Benign partners write to `/inbound` and read only from `/outbo
 
 In Bad User mode only the inside threats run, from the target's own computer.
 `modules/bad_user_policy.py` excludes the internet-sourced ones (`ssh_brute_force`,
-`ssh_user_spray`, `wip_root_ssh_external`, `linux_killchain`) and the two with no
-session attribution (`wip_cryptominer`, cron-driven; `wip_setuid_crash_loop`, kernel-only).
+`ssh_user_spray`, `root_ssh_external`, `linux_killchain`) and the two with no
+session attribution (`cryptominer`, cron-driven; `setuid_crash_loop`, kernel-only).
 The internal scan and spray run from the target's own workstation address under focus.
 
 ## Things to check in testing

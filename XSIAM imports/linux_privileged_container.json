@@ -1,0 +1,43 @@
+[
+  {
+    "name": "Linux \u2014 Privileged Container or Host Filesystem Mounted into a Container",
+    "severity": "SEV_040_HIGH",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: Privileged containers and host-root mounts are the standard container-escape detection (Falco, Sysdig, Cortex CDR); SignalBench T1611.\n//   Observed: Developers run throwaway debug containers (docker run --rm -it alpine sh); none needs --privileged or the host's root filesystem.\n//   Measured: Benign 14 simulated days (878,173 lines, every hour at peak): 0\n//     lines, against the throwaway debug containers (docker run --rm -it\n//     alpine sh) app servers start. Attack 1 sudo line. >= 1: 0 benign\n//     windows, 100% of 300 fires at random bin phase.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"COMMAND=\\S*(?:docker|podman|nerdctl) run .*(?:--privileged|-v /:/|--volume /:/|--pid=host|--pid host|--cap-add=SYS_ADMIN|--cap-add SYS_ADMIN)\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        actor_user = arrayindex(regextract(_raw_log, \"sudo:\\s+(\\S+)\\s+:\\s\"), 0),\n        sudo_command = arrayindex(regextract(_raw_log, \"COMMAND=(.*)$\"), 0)\n| filter actor_user != null\n| bin _time span = 10m\n| comp count() as event_count,\n       values(actor_user) as actors,\n       values(sudo_command) as commands,\n       values(_raw_log) as events_seen\n       by _time, linux_host\n| filter event_count >= 1\n",
+    "is_enabled": true,
+    "description": "A container was started privileged, with the host's root filesystem mounted, the host PID namespace or CAP_SYS_ADMIN, through sudo on a Linux host.",
+    "alert_name": "Linux \u2014 Privileged Container or Host Filesystem Mounted into a Container on $linux_host",
+    "alert_category": "PRIVILEGE_ESCALATION",
+    "alert_type": null,
+    "alert_description": "What fired: A container was started privileged, with the host's root filesystem mounted, the host PID namespace or CAP_SYS_ADMIN, through sudo on a Linux host.\n\nWhy it matters: Such a container is root on the host: chroot into the mount or nsenter into PID 1 and every host control is bypassed. Assessed severity: High.\n\nMITRE ATT&CK: T1611 - Escape to Host (TA0004 - Privilege Escalation).\n\nInvestigate:\n  - Read commands for the image and flags, and actors for who ran it.\n  - Check what the container did on linux_host (the chroot target, files written).\n  - Tune: exclude a known node-agent image on commands.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "agent_hostname": "linux_host",
+      "actor_effective_username": "actors",
+      "action_process_image_command_line": "commands",
+      "action_evtlog_message": "events_seen"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "linux_host"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0004 - Privilege Escalation": [
+        "T1611 - Escape to Host"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  }
+]

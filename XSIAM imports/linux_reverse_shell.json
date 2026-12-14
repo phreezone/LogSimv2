@@ -1,0 +1,44 @@
+[
+  {
+    "name": "Linux \u2014 Reverse Shell over /dev/tcp",
+    "severity": "SEV_040_HIGH",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: bash's /dev/tcp redirection is the canonical reverse shell (GTFOBins, Elastic, Falco); SignalBench T1059.004.\n//   Observed: No script or cron job here opens a socket through /dev/tcp; it appears only in a planted job or command.\n//   Measured: Benign 14 simulated days (878,173 lines, every hour at peak): 0\n//     lines. Attack 1 cron line. >= 1: 0 benign windows, 100% of 300 fires at\n//     random bin phase.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"/dev/(?:tcp|udp)/\\d{1,3}(?:\\.\\d{1,3}){3}/\\d+\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        remote_ip = arrayindex(regextract(_raw_log, \"/dev/(?:tcp|udp)/(\\d{1,3}(?:\\.\\d{1,3}){3})/\\d+\"), 0),\n        run_as = coalesce(arrayindex(regextract(_raw_log, \"CRON\\[\\d+\\]: \\((\\S+)\\) CMD\"), 0), arrayindex(regextract(_raw_log, \"sudo:\\s+(\\S+)\\s+:\\s\"), 0))\n| filter remote_ip != null\n| bin _time span = 10m\n| comp count() as event_count,\n       values(run_as) as accounts,\n       values(_raw_log) as events_seen\n       by _time, linux_host, remote_ip\n| filter event_count >= 1\n",
+    "is_enabled": true,
+    "description": "A command on a Linux host redirected a shell to a network address through /dev/tcp (a cron job, sudo command or audited exec).",
+    "alert_name": "Linux \u2014 Reverse Shell over /dev/tcp on $linux_host",
+    "alert_category": "EXECUTION",
+    "alert_type": null,
+    "alert_description": "What fired: A command on a Linux host redirected a shell to a network address through /dev/tcp (a cron job, sudo command or audited exec).\n\nWhy it matters: That one-liner hands an interactive shell to whoever listens at remote_ip, usually an attacker's command-and-control server. Assessed severity: High.\n\nMITRE ATT&CK: T1059.004 - Command and Scripting Interpreter: Unix Shell (TA0002 - Execution).\n\nInvestigate:\n  - Read remote_ip and check firewall and DNS logs for the session and domain.\n  - Find how the command was planted (cron, unit, profile) and remove it.\n  - Tune: exclude an internal test listener on remote_ip.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "agent_hostname": "linux_host",
+      "action_remote_ip": "remote_ip",
+      "actor_effective_username": "accounts",
+      "action_evtlog_message": "events_seen"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "linux_host",
+      "remote_ip"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0002 - Execution": [
+        "T1059.004 - Command and Scripting Interpreter: Unix Shell"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  }
+]

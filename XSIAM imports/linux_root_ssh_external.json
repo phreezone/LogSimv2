@@ -1,0 +1,43 @@
+[
+  {
+    "name": "Linux \u2014 root Signed In over SSH from an Internet Address",
+    "severity": "SEV_040_HIGH",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: Direct root logins from the internet are a CIS benchmark violation (PermitRootLogin no) and a standard SIEM detection; SignalBench T1078.\n//   Observed: Internet-facing hosts left with PermitRootLogin yes are taken over by credential-stuffing bots that then sign in as root with the guessed password.\n//   Measured: Benign 14 simulated days (878,173 lines, every hour at peak): 0\n//     root sign-ins from a public address (root keys from the management\n//     network do not match). Attack 1 Accepted line. >= 1: 0 benign windows,\n//     100% of 300 fires at random bin phase.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"Accepted (?:password|keyboard-interactive/pam|publickey) for root from \\d{1,3}(?:\\.\\d{1,3}){3} port\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        src_ip = arrayindex(regextract(_raw_log, \"Accepted \\S+ for root from (\\d{1,3}(?:\\.\\d{1,3}){3}) port\"), 0),\n        auth_method = arrayindex(regextract(_raw_log, \"Accepted (\\S+) for root from\"), 0)\n| alter src_scope = if(_raw_log ~= \"for root from (?:10\\.|192\\.168\\.|172\\.(?:1[6-9]|2\\d|3[01])\\.|127\\.)\", \"internal\",\n           if(_raw_log ~= \"for root from \", \"external\",\n           null))\n| filter src_ip != null\n| bin _time span = 10m\n| comp sum(if(src_scope = \"external\", 1, 0)) as external_logins,\n       values(auth_method) as methods,\n       values(_raw_log) as events_seen\n       by _time, linux_host, src_ip\n| filter external_logins >= 1\n",
+    "is_enabled": true,
+    "description": "root signed in over SSH to a Linux host from a public (non-RFC1918) address.",
+    "alert_name": "Linux \u2014 root Signed In over SSH from an Internet Address on $linux_host",
+    "alert_category": "INFILTRATION",
+    "alert_type": null,
+    "alert_description": "What fired: root signed in over SSH to a Linux host from a public (non-RFC1918) address.\n\nWhy it matters: Administrators sign in as themselves from the management network and escalate with sudo; root arriving from the internet means a guessed or stolen root password and an sshd that permits it. Assessed severity: High.\n\nMITRE ATT&CK: T1078.003 - Valid Accounts: Local Accounts (TA0001 - Initial Access).\n\nInvestigate:\n  - Read src_ip for the origin and methods for how root authenticated.\n  - Check what the root session ran and whether PermitRootLogin is still on.\n  - Tune: exclude a known vendor support address on src_ip.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "action_remote_ip": "src_ip",
+      "agent_hostname": "linux_host",
+      "action_evtlog_message": "events_seen"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "linux_host",
+      "src_ip"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0001 - Initial Access": [
+        "T1078.003 - Valid Accounts: Local Accounts"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  }
+]

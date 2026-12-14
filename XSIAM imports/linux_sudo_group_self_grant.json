@@ -1,0 +1,44 @@
+[
+  {
+    "name": "Linux \u2014 User Added Themselves to the Local Admin Group (sudo/wheel)",
+    "severity": "SEV_030_MEDIUM",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: A user granting their own account the admin group is a standard privilege-escalation detection (Elastic 'user added to privileged group'); SignalBench T1098.\n//   Observed: IT adds colleagues to sudo/wheel by hand now and then (51 benign grants in 14 simulated days), always someone else; nobody legitimately grants themselves root. A grant to a colleague from a department without Linux access is the other half of the threat, and needs directory data the log does not carry.\n//   Measured: Benign 14 simulated days (878,173 lines, every hour at peak): 51\n//     admin-group grants by IT, all to a colleague, so 0 self-grants. The\n//     threat grants itself 40% of the time (the rest name a colleague without\n//     Linux access, which needs directory data). >= 1: 0 benign windows, 40%\n//     of 300 fires (every self-grant).\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"sudo:\\s+\\S+ : (?:user NOT in sudoers ; )?TTY=\\S+ ; PWD=\\S+ ; USER=root ; COMMAND=\\S*(?:gpasswd -a \\S+ (?:sudo|wheel|admin)$|usermod -a?G (?:sudo|wheel|admin) \\S+$|usermod -aG (?:sudo|wheel|admin) \\S+$)\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        actor_user = arrayindex(regextract(_raw_log, \"sudo:\\s+(\\S+)\\s+:\\s\"), 0),\n        sudo_command = arrayindex(regextract(_raw_log, \"COMMAND=(.*)$\"), 0),\n        member = coalesce(arrayindex(regextract(_raw_log, \"gpasswd -a (\\S+) (?:sudo|wheel|admin)$\"), 0), arrayindex(regextract(_raw_log, \"usermod -a?G (?:sudo|wheel|admin) (\\S+)$\"), 0)),\n        admin_group = coalesce(arrayindex(regextract(_raw_log, \"gpasswd -a \\S+ (sudo|wheel|admin)$\"), 0), arrayindex(regextract(_raw_log, \"usermod -a?G (sudo|wheel|admin) \"), 0))\n| filter actor_user != null and member != null and actor_user = member\n| bin _time span = 10m\n| comp count() as event_count,\n       values(admin_group) as groups,\n       values(sudo_command) as commands,\n       values(_raw_log) as events_seen\n       by _time, linux_host, actor_user\n| filter event_count >= 1\n",
+    "is_enabled": true,
+    "description": "A person used sudo to add their own account to the local admin group (sudo, wheel or admin) on a Linux host.",
+    "alert_name": "Linux \u2014 User Added Themselves to the Local Admin Group (sudo/wheel) on $linux_host",
+    "alert_category": "PRIVILEGE_ESCALATION",
+    "alert_type": null,
+    "alert_description": "What fired: A person used sudo to add their own account to the local admin group (sudo, wheel or admin) on a Linux host.\n\nWhy it matters: Admin group membership is permanent root through sudo; granting it to yourself turns a temporary or narrow sudo right into full, lasting control of the host. Assessed severity: Medium.\n\nMITRE ATT&CK: T1098 - Account Manipulation (TA0004 - Privilege Escalation).\n\nInvestigate:\n  - Read actor_user and commands, and check for an access request.\n  - Remove the membership and review what actor_user ran as root afterwards.\n  - Tune: exclude a provisioning account's own bootstrap on actor_user.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "agent_hostname": "linux_host",
+      "actor_effective_username": "actor_user",
+      "action_process_image_command_line": "commands",
+      "action_evtlog_message": "events_seen"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "linux_host",
+      "actor_user"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0004 - Privilege Escalation": [
+        "T1098 - Account Manipulation"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  }
+]

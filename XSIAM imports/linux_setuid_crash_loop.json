@@ -1,0 +1,43 @@
+[
+  {
+    "name": "Linux \u2014 setuid Program Crashing Repeatedly (Exploit Tuning)",
+    "severity": "SEV_030_MEDIUM",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: Repeated crashes of a setuid binary are the trace of local exploit attempts (CVE-2021-4034 pkexec, Baron Samedit sudoedit); SignalBench T1068.\n//   Observed: Applications (Apache, Node) occasionally crash once; setuid tools do not crash at all in normal use.\n//   Measured: Benign 14 simulated days (878,173 lines, every hour at peak): 0\n//     setuid-binary segfaults (the Apache/Node one-off crashes do not match).\n//     Attack 4-9 crashes, median 6. >= 3: 0 benign windows, 100% of 300 fires\n//     at random bin phase.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"kernel: (?:sudo|sudoedit|pkexec|su|chsh|chfn|passwd|newgrp|gpasswd|mount|umount|fusermount3?|polkit-agent-helper-1)\\[\\d+\\]: segfault at \"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        process_name = arrayindex(regextract(_raw_log, \"kernel: (\\S+)\\[\\d+\\]: segfault at \"), 0)\n| filter process_name != null\n| bin _time span = 10m\n| comp count() as crashes,\n       values(_raw_log) as events_seen\n       by _time, linux_host, process_name\n| filter crashes >= 3\n",
+    "is_enabled": true,
+    "description": "The same setuid program (pkexec, sudoedit, su, chsh...) crashed several times within 10 minutes on a Linux host.",
+    "alert_name": "Linux \u2014 setuid Program Crashing Repeatedly (Exploit Tuning) on $linux_host",
+    "alert_category": "PRIVILEGE_ESCALATION",
+    "alert_type": null,
+    "alert_description": "What fired: The same setuid program (pkexec, sudoedit, su, chsh...) crashed several times within 10 minutes on a Linux host.\n\nWhy it matters: An exploit for a setuid binary is tuned by running it again and again; each failed try is a segfault, and the one that works is root. Assessed severity: Medium.\n\nMITRE ATT&CK: T1068 - Exploitation for Privilege Escalation (TA0004 - Privilege Escalation).\n\nInvestigate:\n  - Read process_name and check its package version against known local-root CVEs.\n  - Find who was signed in to linux_host at the time and look for a new root shell.\n  - Tune: exclude a fuzzing host on linux_host.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "agent_hostname": "linux_host",
+      "action_process_image_name": "process_name",
+      "action_evtlog_message": "events_seen"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "linux_host",
+      "process_name"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0004 - Privilege Escalation": [
+        "T1068 - Exploitation for Privilege Escalation"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  }
+]

@@ -1,0 +1,44 @@
+[
+  {
+    "name": "Linux \u2014 Interactive root Shell or Shadow Read Through sudo",
+    "severity": "SEV_020_LOW",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: sudo to a bare shell, a pty-spawn one-liner, a SUID hunt or a shadow read is the GTFOBins privilege path every Linux EDR flags; SignalBench T1548.003.\n//   Observed: Administration here is single commands through sudo (systemctl, journalctl, package tools); an intruder with a sudo-capable account opens a shell instead, and one without sudo rights is refused and logged.\n//   Measured: Benign 14 simulated days (878,173 lines, every hour at peak):\n//     1,213 home-directory root shells (sudo /bin/bash, sudo su -) and 0 lines\n//     of this rule's shape. Attack 1 line. >= 1: 0 benign windows, 100% of 300\n//     fires at random bin phase. Was 1,504 benign windows before the shell-\n//     alone case was dropped.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"sudo:\\s+\\S+ : user NOT in sudoers ; .*COMMAND=|sudo:\\s+\\S+ : TTY=\\S+ ; PWD=/(?:tmp|var/tmp|dev/shm)\\S* ; USER=root ; COMMAND=\\S*(?:bash|/sh|su -|cat /etc/shadow)|COMMAND=\\S*(?:python3? -c import pty|find / -perm -4000|vi /etc/sudoers$)\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        actor_user = arrayindex(regextract(_raw_log, \"sudo:\\s+(\\S+)\\s+:\\s\"), 0),\n        sudo_command = arrayindex(regextract(_raw_log, \"COMMAND=(.*)$\"), 0)\n| alter outcome = if(_raw_log ~= \"user NOT in sudoers\", \"refused\",\n           if(_raw_log ~= \"COMMAND=\", \"ran\",\n           null))\n| filter actor_user != null\n| bin _time span = 10m\n| comp count() as event_count,\n       sum(if(outcome = \"refused\", 1, 0)) as refused,\n       values(sudo_command) as commands,\n       values(_raw_log) as events_seen\n       by _time, linux_host, actor_user\n| filter event_count >= 1\n",
+    "is_enabled": true,
+    "description": "On a Linux host a person was refused by sudo, started a root shell from a scratch directory (/tmp, /var/tmp, /dev/shm), or ran a pty-spawn one-liner, a setuid-binary hunt or a by-hand sudoers edit through sudo.",
+    "alert_name": "Linux \u2014 Interactive root Shell or Shadow Read Through sudo on $linux_host",
+    "alert_category": "PRIVILEGE_ESCALATION",
+    "alert_type": null,
+    "alert_description": "What fired: On a Linux host a person was refused by sudo, started a root shell from a scratch directory (/tmp, /var/tmp, /dev/shm), or ran a pty-spawn one-liner, a setuid-binary hunt or a by-hand sudoers edit through sudo.\n\nWhy it matters: These commands give unrestricted root or the password hashes rather than doing a piece of administration; a refusal means someone tried where they hold no rights. Assessed severity: Low.\n\nMITRE ATT&CK: T1548.003 - Abuse Elevation Control Mechanism: Sudo and Sudo Caching (TA0004 - Privilege Escalation).\n\nInvestigate:\n  - Read commands and refused: a refusal on a server outside actor_user's set is probing; an accepted shell needs the session's next commands.\n  - Check where actor_user signed in from and whether that matches their computer.\n  - Tune: exclude a break-glass admin on actor_user.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "agent_hostname": "linux_host",
+      "actor_effective_username": "actor_user",
+      "action_process_image_command_line": "commands",
+      "action_evtlog_message": "events_seen"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "linux_host",
+      "actor_user"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0004 - Privilege Escalation": [
+        "T1548.003 - Abuse Elevation Control Mechanism: Sudo and Sudo Caching"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  }
+]

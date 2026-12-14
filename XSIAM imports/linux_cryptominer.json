@@ -1,0 +1,42 @@
+[
+  {
+    "name": "Linux \u2014 Coin Miner Writing the CPU Prefetch MSR",
+    "severity": "SEV_040_HIGH",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: XMRig's RandomX tuning writes MSR 0x1a4 and the kernel warns by process name; Elastic and Sysdig key on it because a rename does not hide it.\n//   Observed: No workload here tunes the hardware prefetcher; the warning appears only when a miner starts.\n//   Measured: Benign 14 simulated days (878,173 lines, every hour at peak): 0\n//     MSR warnings. Attack 1 warning. >= 1: 0 benign windows, 100% of 300\n//     fires at random bin phase.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"kernel: msr: Write to unrecognized MSR 0x1a4 by \\S+\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        process_name = arrayindex(regextract(_raw_log, \"MSR 0x1a4 by (\\S+) \\(pid\"), 0)\n| bin _time span = 10m\n| comp count() as event_count,\n       values(process_name) as processes,\n       values(_raw_log) as events_seen\n       by _time, linux_host\n| filter event_count >= 1\n",
+    "is_enabled": true,
+    "description": "The kernel warned that a process wrote the Intel prefetch-control MSR 0x1a4 on a Linux host.",
+    "alert_name": "Linux \u2014 Coin Miner Writing the CPU Prefetch MSR on $linux_host",
+    "alert_category": "OTHER",
+    "alert_type": null,
+    "alert_description": "What fired: The kernel warned that a process wrote the Intel prefetch-control MSR 0x1a4 on a Linux host.\n\nWhy it matters: Coin miners write this register to speed up mining; a server doing it is running a miner, whatever the process calls itself. Assessed severity: High.\n\nMITRE ATT&CK: T1496 - Resource Hijacking (TA0040 - Impact).\n\nInvestigate:\n  - Read processes for the miner's (possibly disguised) name.\n  - Find how it arrived: a cron job or service fetching a loader shortly before.\n  - Tune: exclude a sanctioned benchmarking host on linux_host.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "agent_hostname": "linux_host",
+      "action_process_image_name": "processes",
+      "action_evtlog_message": "events_seen"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "linux_host"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0040 - Impact": [
+        "T1496 - Resource Hijacking"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  }
+]

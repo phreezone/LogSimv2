@@ -1,0 +1,43 @@
+[
+  {
+    "name": "Linux \u2014 SELinux Switched to Permissive",
+    "severity": "SEV_030_MEDIUM",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: setenforce 0 and the kernel's MAC_STATUS enforcing=0 record are the standard SELinux-tamper detection (Red Hat, Elastic); SignalBench T1562.001.\n//   Observed: The RHEL servers run enforcing; nothing in normal operation changes the mode.\n//   Measured: Benign 14 simulated days (878,173 lines, every hour at peak): 0\n//     lines. Attack 2 (sudo setenforce 0, MAC_STATUS). >= 1: 0 benign windows,\n//     100% of 300 fires at random bin phase.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"sudo:\\s+\\S+ : (?:user NOT in sudoers ; )?TTY=\\S+ ; PWD=\\S+ ; USER=root ; COMMAND=\\S*setenforce (?:0|Permissive)|type=MAC_STATUS .*enforcing=0 old_enforcing=1\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        actor_user = arrayindex(regextract(_raw_log, \"sudo:\\s+(\\S+)\\s+:\\s\"), 0),\n        sudo_command = arrayindex(regextract(_raw_log, \"COMMAND=(.*)$\"), 0),\n        audit_uid = arrayindex(regextract(_raw_log, \"type=MAC_STATUS .*auid=(\\d+)\"), 0)\n| bin _time span = 10m\n| comp count() as event_count,\n       values(actor_user) as actors,\n       values(sudo_command) as commands,\n       values(_raw_log) as events_seen\n       by _time, linux_host\n| filter event_count >= 1\n",
+    "is_enabled": true,
+    "description": "SELinux was switched from enforcing to permissive on a RHEL host (setenforce 0, or the kernel's MAC_STATUS record).",
+    "alert_name": "Linux \u2014 SELinux Switched to Permissive on $linux_host",
+    "alert_category": "EVASION",
+    "alert_type": null,
+    "alert_description": "What fired: SELinux was switched from enforcing to permissive on a RHEL host (setenforce 0, or the kernel's MAC_STATUS record).\n\nWhy it matters: Permissive mode stops SELinux from blocking anything, so an exploit or implant that the policy would have contained now runs freely. Assessed severity: Medium.\n\nMITRE ATT&CK: T1562.001 - Impair Defenses: Disable or Modify Tools (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Read actors for who ran it and check whether enforcing was restored.\n  - Look for what ran on linux_host while SELinux was permissive.\n  - Tune: exclude a documented troubleshooting window's admin on actors.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "agent_hostname": "linux_host",
+      "actor_effective_username": "actors",
+      "action_process_image_command_line": "commands",
+      "action_evtlog_message": "events_seen"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "linux_host"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0005 - Defense Evasion": [
+        "T1562.001 - Impair Defenses: Disable or Modify Tools"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  }
+]
