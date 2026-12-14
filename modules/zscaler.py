@@ -104,6 +104,15 @@ def _random_external_ip():
     return random_external_ip()
 
 
+def _live_tor_nodes(config):
+    """Config's Tor list when the simulator populated it, else the live list."""
+    try:
+        from modules.tor_enrichment import live_tor_nodes
+    except ImportError:  # pragma: no cover - script-style import
+        from tor_enrichment import live_tor_nodes
+    return live_tor_nodes(config)
+
+
 # Realistic file names for upload / data-transfer events, grouped by the kind of
 # content being moved. Used to populate fileName/fileType/filesize (cn2) so web
 # upload events carry the file metadata a real Zscaler NSS web feed reports.
@@ -184,7 +193,7 @@ def _user_public_ip(user):
 def _get_threat_destination(config):
     """Returns a TOR exit node (50%) or suspicious IP from config (50%)."""
     if random.random() < 0.5:
-        tor_nodes = config.get('tor_exit_nodes', [])
+        tor_nodes = _live_tor_nodes(config)
         if tor_nodes:
             return random.choice(tor_nodes)
     dests = config.get('zscaler_config', {}).get('firewall_threat_destinations', [])
@@ -1306,8 +1315,11 @@ def _generate_tor_connection(config, user, dept, internal_host_ip, device_info):
     Port distribution: 443 (60%), 9001 (30%), 9030 (10%).
     """
     print("    - Zscaler Module simulating: TOR Exit Node connection")
-    tor_nodes = config.get('tor_exit_nodes', [])
-    tor_dest  = random.choice(tor_nodes) if tor_nodes else {"ip": _random_external_ip(), "country": "Unknown"}
+    tor_nodes = _live_tor_nodes(config)
+    if tor_nodes:
+        tor_dest = random.choice(tor_nodes)
+    else:
+        tor_dest = {"ip": _random_external_ip(), "country": "Unknown"}
     dest_ip   = tor_dest.get("ip") or _random_external_ip()
     dest_port = random.choices([443, 9001, 9030], weights=[60, 30, 10])[0]
     # Tor's ORPort/DirPort carry TLS, so the network SERVICE is SSL. "TOR" is not a

@@ -365,6 +365,15 @@ def _random_external_ip():
     return random_external_ip()
 
 
+def _live_tor_nodes(config):
+    """Config's Tor list when the simulator populated it, else the live list."""
+    try:
+        from modules.tor_enrichment import live_tor_nodes
+    except ImportError:  # pragma: no cover - script-style import
+        from tor_enrichment import live_tor_nodes
+    return live_tor_nodes(config)
+
+
 def _get_user_and_ip(config, session_context=None):
     """Returns (username, ip, hostname) for a random internal user.
 
@@ -2413,8 +2422,12 @@ def _generate_tor_event(config, src_ip, user, shost=None):
     Triggers XSIAM: Tor Network / Anonymization analytics detection.
     Returns list of CEF log strings (multi-event).
     """
-    _tor_nodes = config.get('tor_exit_nodes', [])
-    dest_ip    = (random.choice(_tor_nodes).get('ip') or _random_external_ip()) if _tor_nodes else _random_external_ip()
+    _tor_nodes = _live_tor_nodes(config)
+    if _tor_nodes:
+        _node      = random.choice(_tor_nodes)
+        dest_ip    = _node.get('ip') if isinstance(_node, dict) else str(_node)
+    else:
+        dest_ip    = _random_external_ip()
     dpt            = random.choices([443, 9001, 9030], weights=[60, 30, 10])[0]
     tor_hostname   = f"tor-exit-{random.randint(1, 9999)}.unknown"
     start_ms, end_ms = _conn_timing(random.randint(1_000, 30_000))

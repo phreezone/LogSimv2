@@ -45,11 +45,31 @@ def _burst_offsets(n, spacing=3, end=-3):
 
 
 def _tor_ip(config):
-    nodes = (config or {}).get("tor_exit_nodes") if isinstance(config, dict) else None
+    try:
+        from modules.tor_enrichment import live_tor_nodes
+    except ImportError:  # pragma: no cover - script-style import
+        from tor_enrichment import live_tor_nodes
+    nodes = live_tor_nodes(config) or RISKY_IPS
+    n = ac.attacker_ip(nodes)
+    return n.get("ip") if isinstance(n, dict) else n
+
+
+def _tor_loc(config):
+    """A live Tor exit with its real Onionoo country (never a stale static IP)."""
+    try:
+        from modules.tor_enrichment import live_tor_nodes
+    except ImportError:  # pragma: no cover - script-style import
+        from tor_enrichment import live_tor_nodes
+    nodes = live_tor_nodes(config)
     if nodes:
-        n = ac.attacker_ip(nodes)
-        return n.get("ip") if isinstance(n, dict) else n
-    return ac.attacker_ip(RISKY_IPS)
+        n = random.choice(nodes)
+        if isinstance(n, dict):
+            return {"ip": n.get("ip"), "city": "", "state": "",
+                    "countryOrRegion": n.get("country") or "", "geoCoordinates": {}}
+        return {"ip": str(n), "city": "", "state": "", "countryOrRegion": "",
+                "geoCoordinates": {}}
+    return {"ip": RISKY_IPS[0], "city": "Frankfurt", "state": "Hesse",
+            "countryOrRegion": "DE", "geoCoordinates": {"latitude": 50.11, "longitude": 8.68}}
 
 
 def _ext_src(config=None, src_ip=None):
@@ -375,8 +395,7 @@ def scenario_impossible_travel(config=None, user=None):
 
 def scenario_high_risk_signin(config=None, user=None):
     u = ac.pick_user(config)
-    bad = {"ip": ac.attacker_ip(RISKY_IPS), "city": "Frankfurt", "state": "Hesse",
-           "countryOrRegion": "DE", "geoCoordinates": {"latitude": 50.11, "longitude": 8.68}}
+    bad = _tor_loc(config)
     rec = _signin(u, bad, interactive=True, risk_level="high", risk_state="atRisk")
     rec["riskDetail"] = "aiConfirmedSigninSafe"
     rec["riskEventTypes_v2"] = ["unfamiliarFeatures", "anonymizedIPAddress"]
@@ -394,8 +413,7 @@ def scenario_tor_signin(config=None, user=None):
 
 def scenario_powershell_signin(config=None, user=None):
     u = ac.pick_user(config)
-    de = {"ip": "185.220.101.34", "city": "Frankfurt", "state": "Hesse", "countryOrRegion": "DE",
-          "geoCoordinates": {"latitude": 50.11, "longitude": 8.68}}
+    de = _tor_loc(config)
     rec = _signin(u, ac.focus_loc() or de, interactive=True, app="Microsoft Azure PowerShell",
                   client_app="Mobile Apps and Desktop clients")
     rec["appId"] = "1950a258-227b-4e31-a9cf-717495945fc2"  # well-known Azure PowerShell app id

@@ -693,6 +693,15 @@ def _random_external_ip():
     return random_external_ip()
 
 
+def _live_tor_nodes(config):
+    """Config's Tor list when the simulator populated it, else the live list."""
+    try:
+        from modules.tor_enrichment import live_tor_nodes
+    except ImportError:  # pragma: no cover - script-style import
+        from tor_enrichment import live_tor_nodes
+    return live_tor_nodes(config)
+
+
 def _dns_precursor(config, src_ip, user, shost, domain, answer_ip=None):
     """Generate a DNS lookup precursor event for conversation-complete sequences.
 
@@ -2828,7 +2837,7 @@ def _simulate_new_admin_behavior(config, src_ip, user, shost, session_context=No
 def _simulate_tor_connection(config, src_ip, user, shost):
     """DNS precursor + Tor connection — returns list."""
     print(f"    - Fortinet Module simulating: Tor connection from {src_ip}")
-    tor_nodes  = config.get("tor_exit_nodes", [])
+    tor_nodes  = _live_tor_nodes(config)
     _tor_entry = None
     if tor_nodes:
         _tor_entry = random.choice(tor_nodes)

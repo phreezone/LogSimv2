@@ -494,11 +494,22 @@ def scenario_mail_accessed_multi_ip_subnet(config=None):
     return out
 
 
+def _anon_source_ip(config, fallback_pool):
+    """A live anonymizer/Tor exit, falling back to the given static pool only
+    when the Tor Project list cannot be fetched."""
+    try:
+        from modules.tor_enrichment import live_tor_nodes
+    except ImportError:  # pragma: no cover - script-style import
+        from tor_enrichment import live_tor_nodes
+    n = ac.attacker_ip(live_tor_nodes(config or {}) or fallback_pool)
+    return n.get("ip") if isinstance(n, dict) else n
+
+
 def scenario_sent_to_deleted_scripted(config=None):
     """A burst of Sent Items -> Deleted Items moves via a REST/scripting client from an unusual
     source -> 'User moved Exchange Sent items to Deleted Items (possible scripting)' (anti-forensics)."""
     u = ac.pick_user(config)
-    bad = ac.attacker_ip(["45.148.10.92", "193.218.118.158", "171.25.193.78"])
+    bad = _anon_source_ip(config, ["45.148.10.92", "193.218.118.158", "171.25.193.78"])
     out = []
     for i in range(12):
         r = mailbox_action("Move", u, client="REST",
@@ -580,7 +591,7 @@ def scenario_email_hiding_transport_rule(config=None):
 def scenario_single_ip_multi_mailbox(config=None):
     """One caller IP reads mail items from MANY different mailboxes -> 'Single IP accessed mail
     items of multiple users'."""
-    ip = ac.attacker_ip(["45.148.10.92", "193.218.118.158", "185.220.101.34"])
+    ip = _anon_source_ip(config, ["45.148.10.92", "193.218.118.158", "185.220.101.34"])
     out = []
     for i in range(8):
         owner = ac.pick_user(config)

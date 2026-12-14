@@ -1136,7 +1136,11 @@ def get_random_anon_ip_ctx(config):
     The wide provider pool ensures XSIAM UEBA sees a different subnet on
     each event rather than normalising repeated connections from a /13 block.
     """
-    tor_nodes = config.get("tor_exit_nodes", [])
+    try:
+        from modules.tor_enrichment import live_tor_nodes
+    except ImportError:  # pragma: no cover - script-style import
+        from tor_enrichment import live_tor_nodes
+    tor_nodes = live_tor_nodes(config)
     if tor_nodes and random.random() < 0.30:
         node = random.choice(tor_nodes)
         if isinstance(node, dict):
@@ -1346,7 +1350,11 @@ def tor_vpn_ips(config):
     Falls back to the unfiltered list if the allowlist matches nothing — breaking
     the Tor analytic is worse than briefly widening the country set.
     """
-    nodes = config.get("tor_exit_nodes", []) or []
+    try:
+        from modules.tor_enrichment import live_tor_nodes
+    except ImportError:  # pragma: no cover - script-style import
+        from tor_enrichment import live_tor_nodes
+    nodes = live_tor_nodes(config) or []
     ips = [n.get("ip") if isinstance(n, dict) else str(n) for n in nodes]
     ips = [i for i in ips if i]
     allow = set(config.get("tor_vpn_prefix_allowlist", []) or [])

@@ -2896,7 +2896,16 @@ def _sim_ldap_recon(config, session_context):
 # Same behaviours the ASA / FortiGate / Check Point / Firepower modules fire (Tor, SMB lateral
 # movement, server egress, DNS C2, DoS, SNMP walk ...), expressed as PAN-OS traffic logs.
 def _tor_exit(config):
-    nodes = config.get("tor_exit_nodes") or []
+    """A currently-live Tor exit node, from config or the shared live list.
+
+    Falls back to a rare external IP only when the list cannot be fetched; a
+    static snapshot would go stale and stop matching the Tor analytic.
+    """
+    try:
+        from modules.tor_enrichment import live_tor_nodes
+    except ImportError:  # pragma: no cover - script-style import
+        from tor_enrichment import live_tor_nodes
+    nodes = live_tor_nodes(config)
     if nodes:
         n = random.choice(nodes)
         return n.get("ip") if isinstance(n, dict) else n

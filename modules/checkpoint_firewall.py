@@ -353,6 +353,15 @@ def _random_external_ip():
     return random_external_ip()
 
 
+def _live_tor_nodes(config):
+    """Config's Tor list when the simulator populated it, else the live list."""
+    try:
+        from modules.tor_enrichment import live_tor_nodes
+    except ImportError:  # pragma: no cover - script-style import
+        from tor_enrichment import live_tor_nodes
+    return live_tor_nodes(config)
+
+
 def _grid(config, src_ip):
     """(fqdn, ip) of the client's Infoblox grid member -- the same member the
     Infoblox module logs this client's queries on (resolver.dns_server_for)."""
@@ -1024,8 +1033,12 @@ def _simulate_tor_connection(config, src_ip, user, shost):
     """
     print(f"    - Check Point Module simulating: Tor Connection from {src_ip}")
 
-    tor_nodes = config.get('tor_exit_nodes', [])
-    dest_ip   = random.choice(tor_nodes).get('ip', _random_external_ip()) if tor_nodes else _random_external_ip()
+    tor_nodes = _live_tor_nodes(config)
+    if tor_nodes:
+        node    = random.choice(tor_nodes)
+        dest_ip = node.get('ip') if isinstance(node, dict) else str(node)
+    else:
+        dest_ip = _random_external_ip()
 
     tor_port   = random.choices([443, 9001, 9030], weights=[60, 30, 10], k=1)[0]
     service_id = "https" if tor_port == 443 else "tor"

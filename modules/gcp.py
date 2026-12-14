@@ -56,12 +56,6 @@ _USER_AGENTS = [
 
 _EXTERNAL_IP_FIRST_OCTETS = [45, 52, 54, 62, 80, 91, 104, 142, 176, 185, 193, 194, 212, 213]
 
-_TOR_EXIT_FALLBACK = [
-    "185.220.101.34", "185.220.101.35", "185.220.101.36", "185.220.101.37",
-    "45.66.33.45", "176.10.104.240", "199.249.230.87", "162.247.74.74",
-    "23.129.64.100", "104.244.74.1", "141.255.160.110", "192.42.116.16",
-]
-
 # GCP gRPC/RPC status codes (google.rpc.Code)
 _STATUS_CODE_OK = 0
 _STATUS_CODE_PERMISSION_DENIED = 7
@@ -415,11 +409,25 @@ def _get_serverless_sa(config):
 
 
 def _get_tor_ip(config):
-    """Return a Tor exit node IP from config or fallback list."""
-    tor_nodes = config.get('tor_exit_nodes', [])
+    """Return a currently-live Tor exit node IP.
+
+    Prefers config['tor_exit_nodes'] (the simulator overwrites it with the daily
+    fetch at startup). Standalone generators that never ran that fetch pull the
+    live list from the Tor Project through the shared helper; a shipped static
+    list would go stale within weeks and silently stop looking like Tor.
+    """
+    try:
+        from modules.tor_enrichment import live_tor_nodes
+    except ImportError:  # pragma: no cover - script-style import
+        from tor_enrichment import live_tor_nodes
+    tor_nodes = live_tor_nodes(config)
     if tor_nodes:
-        return random.choice(tor_nodes)['ip'] if isinstance(tor_nodes[0], dict) else random.choice(tor_nodes)
-    return random.choice(_TOR_EXIT_FALLBACK)
+        node = random.choice(tor_nodes)
+        return node.get('ip') if isinstance(node, dict) else str(node)
+    # Live list unavailable. Do not mislabel an ordinary address as Tor; warn so
+    # the failure is visible instead of silently voiding the scenario.
+    print("Warning: live Tor exit list unavailable; using a non-Tor external IP.")
+    return _random_external_ip()
 
 
 def _get_random_gcs_bucket(config):

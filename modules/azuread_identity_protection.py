@@ -183,7 +183,18 @@ def _risk_threat(config, etype, level, *, loc=None, activity="signin", detail="n
     return [_envelope("UserRiskEvents", "UserRiskDetection", props, caller_ip=loc.get("ip", ""))]
 
 
-def _anon_loc():
+def _anon_loc(config=None):
+    try:
+        from modules.tor_enrichment import live_tor_nodes
+    except ImportError:  # pragma: no cover - script-style import
+        from tor_enrichment import live_tor_nodes
+    nodes = live_tor_nodes(config)
+    if nodes:
+        n = random.choice(nodes)
+        if isinstance(n, dict):
+            return {"ip": n.get("ip"), "city": n.get("city") or "", "state": "",
+                    "countryOrRegion": n.get("country") or "", "geoCoordinates": {}}
+        return {"ip": str(n), "city": "", "state": "", "countryOrRegion": "", "geoCoordinates": {}}
     return {"ip": random.choice(_ANON_IPS), "city": "", "state": "",
             "countryOrRegion": "US", "geoCoordinates": {}}
 
@@ -201,7 +212,7 @@ def scenario_malicious_ip_signin(config=None):
 
 def scenario_anonymous_ip_signin(config=None):
     """Sign-in from an anonymizer / TOR exit -> anonymizedIPAddress risk detection."""
-    return _risk_threat(config, "anonymizedIPAddress", "medium", loc=_anon_loc())
+    return _risk_threat(config, "anonymizedIPAddress", "medium", loc=_anon_loc(config))
 
 
 def scenario_impossible_travel_risk(config=None):
