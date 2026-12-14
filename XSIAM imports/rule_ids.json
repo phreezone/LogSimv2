@@ -80,6 +80,8 @@
   "Infoblox \u2014 RPZ Threat-Intel DNS Blocks": 1706,
   "Infoblox \u2014 Third C2 Domain Resolves Successfully (New Infrastructure)": 1769,
   "Infoblox \u2014 Threat Protect DROP": 1707,
+  "Microsoft DHCP \u2014 DHCP Lease to Spoofed MAC with Address Conflict": 1855,
+  "Microsoft DHCP \u2014 DHCP Scope Starvation": 1856,
   "New Active Directory User Created": 1686,
   "Okta - Alert on User Account Lockouts": 1689,
   "Okta \u2014 Adversary-in-the-Middle Authentication Indicator": 1751,
