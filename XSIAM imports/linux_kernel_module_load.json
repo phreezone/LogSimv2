@@ -1,0 +1,43 @@
+[
+  {
+    "name": "Linux \u2014 Kernel Module Loaded from a Writable Path (LKM Rootkit)",
+    "severity": "SEV_040_HIGH",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: Unsigned/out-of-tree module loads and insmod from writable paths are standard LKM-rootkit detections (Falco, Elastic, auditd); SignalBench T1547.006.\n//   Observed: Diamorphine/Reptile-class rootkits are insmod'ed from /tmp; the kernel taints itself and logs the missing signature.\n//   Measured: Benign 14 simulated days (878,173 lines, every hour at peak): 0\n//     lines match, including 191 modprobe loads by name (br_netfilter,\n//     nf_conntrack). Attack 3-4 lines (insmod, taint, signature). >= 1: 100%\n//     of 300 fires at random bin phase.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"COMMAND=\\S*\\b(?:insmod|modprobe)\\b\\s+(?:-\\S+\\s+)*\\S*(?:/tmp/|/var/tmp/|/dev/shm/|/home/)|kernel: \\S+: (?:loading out-of-tree module taints kernel|module verification failed: signature)|type=PATH .*name=.(?:/tmp|/var/tmp|/dev/shm)/[^\\x22]*\\.ko.\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        actor_user = arrayindex(regextract(_raw_log, \"sudo:\\s+(\\S+)\\s+:\\s\"), 0),\n        sudo_command = arrayindex(regextract(_raw_log, \"COMMAND=(.*)$\"), 0),\n        module_name = coalesce(arrayindex(regextract(_raw_log, \"kernel: (\\S+): (?:loading out-of-tree|module verification failed)\"), 0), arrayindex(regextract(_raw_log, \"/([^/\\s\\x22]+)\\.ko\\b\"), 0))\n| bin _time span = 10m\n| comp count() as event_count,\n       values(module_name) as modules,\n       values(actor_user) as actors,\n       values(sudo_command) as commands,\n       values(_raw_log) as events_seen\n       by _time, linux_host\n| filter event_count >= 1\n",
+    "is_enabled": true,
+    "description": "A kernel module was loaded from a writable path (/tmp, /var/tmp, /dev/shm, /home) or the kernel reported an unsigned out-of-tree module tainting it, on a Linux host.",
+    "alert_name": "Linux \u2014 Kernel Module Loaded from a Writable Path (LKM Rootkit) on $linux_host",
+    "alert_category": "PERSISTENCE",
+    "alert_type": null,
+    "alert_description": "What fired: A kernel module was loaded from a writable path (/tmp, /var/tmp, /dev/shm, /home) or the kernel reported an unsigned out-of-tree module tainting it, on a Linux host.\n\nWhy it matters: In-tree modules are loaded by name with modprobe and are signed; a .ko loaded from a scratch directory, or one that fails signature checks, is how a kernel rootkit hides processes, files and connections from every tool on the host. Assessed severity: High.\n\nMITRE ATT&CK: T1547.006 - Boot or Logon Autostart Execution: Kernel Modules and Extensions (TA0003 - Persistence).\n\nInvestigate:\n  - Read modules for the module name; a vendor DKMS driver (e.g. a GPU or storage driver) taints the kernel legitimately, a random name from /tmp does not.\n  - Treat linux_host as untrusted: a loaded rootkit can hide from on-host tools.\n  - Tune: exclude a known DKMS module by name on modules.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "agent_hostname": "linux_host",
+      "actor_effective_username": "actors",
+      "action_file_name": "modules",
+      "action_evtlog_message": "events_seen"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "linux_host"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0003 - Persistence": [
+        "T1547.006 - Boot or Logon Autostart Execution: Kernel Modules and Extensions"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  }
+]

@@ -5361,5 +5361,820 @@
     "mapping_strategy": "CUSTOM",
     "action": "ALERTS",
     "lookup_mapping": []
+  },
+  {
+    "name": "Linux \u2014 SSH Password Brute Force from One Source",
+    "severity": "SEV_020_LOW",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: Repeated sshd password failures from one source is the canonical brute-force detection (Cortex, fail2ban, every SIEM); SignalBench T1110.\n//   Observed: Internet-facing sshd is guessed around the clock; MaxAuthTries=6 splits each run into connections of six tries until an account falls.\n//   Measured: Benign 14 simulated days (878,173 lines, every hour at peak):\n//     842 failure lines, at most 2 per source+host per 10 min (admins\n//     mistyping from the shared jump host). Attack 12-25 failures. >= 6 (one\n//     full MaxAuthTries connection): 0 benign windows, 100% of 300 fires at\n//     random bin phase.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"Failed (?:password|keyboard-interactive/pam) for (?:invalid user )?\\S+ from \\d{1,3}(?:\\.\\d{1,3}){3} port\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        src_ip = arrayindex(regextract(_raw_log, \"Failed \\S+ for (?:invalid user )?\\S+ from (\\d{1,3}(?:\\.\\d{1,3}){3}) port\"), 0),\n        target_user = arrayindex(regextract(_raw_log, \"Failed \\S+ for (?:invalid user )?(\\S+) from\"), 0)\n| filter src_ip != null\n| bin _time span = 10m\n| comp count() as failed_attempts,\n       count_distinct(target_user) as accounts_tried,\n       values(target_user) as accounts,\n       values(_raw_log) as events_seen\n       by _time, src_ip, linux_host\n| filter failed_attempts >= 6\n",
+    "is_enabled": true,
+    "description": "One source failed SSH password authentication against one Linux host many times within 10 minutes.",
+    "alert_name": "Linux \u2014 SSH Password Brute Force from One Source on $src_ip",
+    "alert_category": "CREDENTIAL_ACCESS",
+    "alert_type": null,
+    "alert_description": "What fired: One source failed SSH password authentication against one Linux host many times within 10 minutes.\n\nWhy it matters: A person who mistypes a password fails once or twice and then gets in; a run of failures from one address is guessing, and an account that then succeeds is compromised. Assessed severity: Low.\n\nMITRE ATT&CK: T1110.001 - Brute Force: Password Guessing (TA0006 - Credential Access).\n\nInvestigate:\n  - Read accounts for the names tried and events_seen for the failure lines.\n  - Check whether any Accepted line followed from src_ip on linux_host (a guessed account) and what that session did.\n  - Tune: exclude a known scanner or monitoring address on src_ip.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "action_remote_ip": "src_ip",
+      "agent_hostname": "linux_host",
+      "actor_effective_username": "accounts",
+      "action_evtlog_message": "events_seen"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "src_ip",
+      "linux_host"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0006 - Credential Access": [
+        "T1110.001 - Brute Force: Password Guessing"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  },
+  {
+    "name": "Linux \u2014 SSH Username Spray (Many Unknown Accounts) from One Source",
+    "severity": "SEV_020_LOW",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: Many distinct unknown usernames from one source is the standard account-enumeration / spray detection (Cortex, CrowdSec); SignalBench T1110.\n//   Observed: Spray bots walk a wordlist of default and service account names (admin, oracle, git, postgres, ec2-user...) against every exposed sshd.\n//   Measured: Benign 14 simulated days (878,173 lines, every hour at peak):\n//     938 invalid-user lines from internet scanners, at most 1 distinct name\n//     per source per 10 min. Attack 5-15 names reach sshd (ufw limit drops the\n//     rest). >= 3: 0 benign windows, 100% of 300 fires at random bin phase.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"Invalid user \\S+ from \\d{1,3}(?:\\.\\d{1,3}){3} port\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        src_ip = arrayindex(regextract(_raw_log, \"Invalid user \\S+ from (\\d{1,3}(?:\\.\\d{1,3}){3}) port\"), 0),\n        tried_user = arrayindex(regextract(_raw_log, \"Invalid user (\\S+) from\"), 0)\n| filter src_ip != null and tried_user != null\n| bin _time span = 10m\n| comp count_distinct(tried_user) as distinct_accounts,\n       count() as attempts,\n       values(tried_user) as accounts,\n       values(linux_host) as target_hosts,\n       values(_raw_log) as events_seen\n       by _time, src_ip\n| filter distinct_accounts >= 3\n",
+    "is_enabled": true,
+    "description": "One source tried many distinct account names that do not exist on a Linux host within 10 minutes.",
+    "alert_name": "Linux \u2014 SSH Username Spray (Many Unknown Accounts) from One Source on $src_ip",
+    "alert_category": "CREDENTIAL_ACCESS",
+    "alert_type": null,
+    "alert_description": "What fired: One source tried many distinct account names that do not exist on a Linux host within 10 minutes.\n\nWhy it matters: Background scanners try one or two names and leave; walking a list of account names is enumeration ahead of a password spray. Assessed severity: Low.\n\nMITRE ATT&CK: T1110.003 - Brute Force: Password Spraying (TA0006 - Credential Access).\n\nInvestigate:\n  - Read accounts for the wordlist and target_hosts for which servers were walked.\n  - Check whether src_ip went on to fail or succeed against a REAL account (the brute-force rule) on the same hosts.\n  - Tune: exclude an authorised external scanner on src_ip.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "action_remote_ip": "src_ip",
+      "agent_hostname": "target_hosts",
+      "actor_effective_username": "accounts",
+      "action_evtlog_message": "events_seen"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "src_ip"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0006 - Credential Access": [
+        "T1110.003 - Brute Force: Password Spraying"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  },
+  {
+    "name": "Linux \u2014 Repeated Failed su to Another Account (su Brute Force)",
+    "severity": "SEV_020_LOW",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: Repeated FAILED SU from one session is a recognised local password-guessing detection (auditd/PAM monitoring); SignalBench T1110.\n//   Observed: Root is locked on Ubuntu and nobody carries the RHEL root password, so a habitual `su -` fails once before sudo -i; guessing fails again and again.\n//   Measured: Benign 14 simulated days (878,173 lines, every hour at peak):\n//     455 single failed `su -` (the habit before sudo -i), at most 1 per\n//     user+host per 10 min. Attack 3-6. >= 3: 0 benign windows, 99.0% of 300\n//     fires at random bin phase (a minimal 3-try run split across a bin is the\n//     miss).\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"FAILED SU \\(to \\S+\\) \\S+ on \"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        actor_user = arrayindex(regextract(_raw_log, \"FAILED SU \\(to \\S+\\) (\\S+) on \"), 0),\n        target_account = arrayindex(regextract(_raw_log, \"FAILED SU \\(to (\\S+)\\)\"), 0)\n| filter actor_user != null\n| bin _time span = 10m\n| comp count() as failed_su,\n       values(target_account) as targets,\n       values(_raw_log) as events_seen\n       by _time, linux_host, actor_user\n| filter failed_su >= 3\n",
+    "is_enabled": true,
+    "description": "One user failed `su` to another account (usually root) repeatedly on one Linux host within 10 minutes.",
+    "alert_name": "Linux \u2014 Repeated Failed su to Another Account (su Brute Force) on $linux_host",
+    "alert_category": "CREDENTIAL_ACCESS",
+    "alert_type": null,
+    "alert_description": "What fired: One user failed `su` to another account (usually root) repeatedly on one Linux host within 10 minutes.\n\nWhy it matters: One failed `su -` is habit; several in a row is someone guessing the target account's password from an existing foothold. Assessed severity: Low.\n\nMITRE ATT&CK: T1110.001 - Brute Force: Password Guessing (TA0006 - Credential Access).\n\nInvestigate:\n  - Read targets for the account being guessed and events_seen for the tries.\n  - Look for a successful `(to root)` su from actor_user afterwards and what ran in it.\n  - Tune: exclude a known break-glass account on actor_user.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "agent_hostname": "linux_host",
+      "actor_effective_username": "actor_user",
+      "action_evtlog_message": "events_seen"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "linux_host",
+      "actor_user"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0006 - Credential Access": [
+        "T1110.001 - Brute Force: Password Guessing"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  },
+  {
+    "name": "Linux \u2014 Repeated sudo Password Failures (sudo Brute Force)",
+    "severity": "SEV_020_LOW",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: sudo's own 'N incorrect password attempts' record is the standard signal for sudo password guessing (auditd/PAM, Cortex); SignalBench T1110.\n//   Observed: An intruder holding a session but not the user's password guesses at the sudo prompt three tries at a time; a person who mistypes gets in next try.\n//   Measured: Benign 14 simulated days (878,173 lines, every hour at peak): 27\n//     sudo give-ups after one miss, at most 1 wrong password per user+host per\n//     hour. Attack 6-12 in 2-4 three-strike rounds. >= 4 per hour (more than\n//     one round): 0 benign windows, 100% of 300 fires at random bin phase; a\n//     10-minute span missed two-round attacks split across a bin.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"sudo:\\s+\\S+\\s+:\\s+\\d+ incorrect password attempts?\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        actor_user = arrayindex(regextract(_raw_log, \"sudo:\\s+(\\S+)\\s+:\\s+\\d+ incorrect\"), 0),\n        wrong_passwords_n = to_integer(arrayindex(regextract(_raw_log, \":\\s+(\\d+) incorrect password attempt\"), 0)),\n        sudo_command = arrayindex(regextract(_raw_log, \"COMMAND=(.*)$\"), 0)\n| filter actor_user != null\n| bin _time span = 1h\n| comp sum(wrong_passwords_n) as wrong_passwords,\n       count() as failed_rounds,\n       values(sudo_command) as commands,\n       values(_raw_log) as events_seen\n       by _time, linux_host, actor_user\n| filter wrong_passwords >= 4\n",
+    "is_enabled": true,
+    "description": "One user gave sudo many wrong passwords on one Linux host within 10 minutes, across repeated three-strike rounds.",
+    "alert_name": "Linux \u2014 Repeated sudo Password Failures (sudo Brute Force) on $linux_host",
+    "alert_category": "CREDENTIAL_ACCESS",
+    "alert_type": null,
+    "alert_description": "What fired: One user gave sudo many wrong passwords on one Linux host within 10 minutes, across repeated three-strike rounds.\n\nWhy it matters: A mistyped sudo password succeeds on the next try and sudo only records a give-up; round after round of wrong passwords is someone without the password guessing it. Assessed severity: Low.\n\nMITRE ATT&CK: T1110.001 - Brute Force: Password Guessing (TA0006 - Credential Access).\n\nInvestigate:\n  - Read commands for what sudo was asked to run and events_seen for the rounds.\n  - Check where actor_user's session came from (the sshd Accepted line) \u2014 a session whose owner cannot type their own password is a stolen session or key.\n  - Tune: exclude a known automation account on actor_user.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "agent_hostname": "linux_host",
+      "actor_effective_username": "actor_user",
+      "action_evtlog_message": "events_seen"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "linux_host",
+      "actor_user"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0006 - Credential Access": [
+        "T1110.001 - Brute Force: Password Guessing"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  },
+  {
+    "name": "Linux \u2014 Password Spray Across Linux Servers from One Source",
+    "severity": "SEV_020_LOW",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: Few tries against many accounts, fanned across hosts from one source, is the textbook spray shape (Cortex Identity Analytics); SignalBench T1110.003.\n//   Observed: An inside actor tries one shared password against a handful of domain accounts on server after server, staying under the per-account lockout. Counting only accounts that failed and never signed in keeps a jump host's mistypes out.\n//   Measured: Benign 14 simulated days (878,173 lines, every hour at peak):\n//     admins on the shared jump hosts mistype and sign in moments later; a\n//     busier hour reaches 3-5 failed accounts per source, but at most 1 that\n//     never got in. Attack 3-6 accounts on 3-6 servers, none signing in. >= 3\n//     accounts with no success and >= 2 servers (the second excludes single-\n//     host brute force): 0 benign windows, 99.3% of 300 fires at random bin\n//     phase.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"(?:Failed|Accepted) (?:password|keyboard-interactive/pam|publickey) for (?:invalid user )?\\S+ from \\d{1,3}(?:\\.\\d{1,3}){3} port\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        src_ip = arrayindex(regextract(_raw_log, \"(?:Failed|Accepted) \\S+ for (?:invalid user )?\\S+ from (\\d{1,3}(?:\\.\\d{1,3}){3}) port\"), 0),\n        target_user = arrayindex(regextract(_raw_log, \"(?:Failed|Accepted) \\S+ for (?:invalid user )?(\\S+) from\"), 0)\n| alter outcome = if(_raw_log ~= \"\\]: Failed \", \"failed\",\n           if(_raw_log ~= \"\\]: Accepted \", \"ok\",\n           null))\n| filter src_ip != null and target_user != null\n| bin _time span = 10m\n| comp sum(if(outcome = \"failed\", 1, 0)) as fails,\n       sum(if(outcome = \"ok\", 1, 0)) as oks,\n       values(_raw_log) as ev\n       by _time, src_ip, target_user, linux_host\n| filter fails >= 1 and oks = 0\n| alter ev = arraystring(ev, \"\\n\")\n| comp count_distinct(target_user) as accounts_tried,\n       count_distinct(linux_host) as servers_targeted,\n       sum(fails) as failures,\n       values(target_user) as accounts,\n       values(linux_host) as servers,\n       values(ev) as events_seen\n       by _time, src_ip\n| filter accounts_tried >= 3 and servers_targeted >= 2\n",
+    "is_enabled": true,
+    "description": "One source failed SSH password authentication for several different accounts on several different Linux servers within 10 minutes.",
+    "alert_name": "Linux \u2014 Password Spray Across Linux Servers from One Source on $src_ip",
+    "alert_category": "CREDENTIAL_ACCESS",
+    "alert_type": null,
+    "alert_description": "What fired: One source failed SSH password authentication for several different accounts on several different Linux servers within 10 minutes.\n\nWhy it matters: A brute force hammers one account on one host and a lockout is many tries on one account; the same source failing as several people across several servers is a spray that stays under lockout thresholds. Assessed severity: Low.\n\nMITRE ATT&CK: T1110.003 - Brute Force: Password Spraying (TA0006 - Credential Access).\n\nInvestigate:\n  - Read accounts and servers for the spray's spread, and identify the asset at src_ip.\n  - Check every account in accounts for a later successful sign-in from src_ip.\n  - Tune: exclude a jump host only after confirming its fan-out is people, on src_ip.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "action_remote_ip": "src_ip",
+      "agent_hostname": "servers",
+      "actor_effective_username": "accounts",
+      "action_evtlog_message": "events_seen"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "src_ip"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0006 - Credential Access": [
+        "T1110.003 - Brute Force: Password Spraying"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  },
+  {
+    "name": "Linux \u2014 SSH Sweep: One Source Touches Many Linux Servers Without Signing In",
+    "severity": "SEV_020_LOW",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: Many hosts' sshd seeing a bare, unauthenticated connection from one source in seconds is a horizontal port sweep (Cortex Port Scan, NIDS).\n//   Observed: An inside workstation banner-grabs sshd across the server estate in seconds; the monitoring check and the weekly credentialed scan touch one server at a time.\n//   Measured: Benign 14 simulated days (878,173 lines, every hour at peak):\n//     9,758 bare-connection lines (monitoring probe, weekly credentialed scan,\n//     internet noise) reach up to 6 servers per source per 10 min but spread\n//     over 8-9 minutes; a busier monitoring cadence reaches 11 servers, still\n//     spread over 6+ minutes. Attack 6-12 servers in 2-11 s. >= 5 servers\n//     within <= 60 s (each event's own time, kept before binning): 0 benign\n//     windows, 100% of 300 fires at random bin phase.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"(?:Connection closed by|banner exchange: Connection from) \\d{1,3}(?:\\.\\d{1,3}){3} port \\d+\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        src_ip = arrayindex(regextract(_raw_log, \"(?:Connection closed by|banner exchange: Connection from) (\\d{1,3}(?:\\.\\d{1,3}){3}) port\"), 0)\n| alter event_time = _time\n| filter src_ip != null\n| bin _time span = 10m\n| comp count_distinct(linux_host) as servers_touched,\n       count() as probes,\n       values(linux_host) as servers,\n       values(_raw_log) as events_seen,\n       min(event_time) as first_seen,\n       max(event_time) as last_seen\n       by _time, src_ip\n| alter sweep_seconds = timestamp_diff(last_seen, first_seen, \"SECOND\")\n| filter servers_touched >= 5 and sweep_seconds <= 60\n",
+    "is_enabled": true,
+    "description": "One source opened bare SSH connections (no authentication attempt) to many Linux servers within seconds.",
+    "alert_name": "Linux \u2014 SSH Sweep: One Source Touches Many Linux Servers Without Signing In on $src_ip",
+    "alert_category": "DISCOVERY",
+    "alert_type": null,
+    "alert_description": "What fired: One source opened bare SSH connections (no authentication attempt) to many Linux servers within seconds.\n\nWhy it matters: Monitoring probes and the vulnerability scanner reach servers one at a time, minutes apart; a sweep across the estate inside a minute is discovery ahead of lateral movement. Assessed severity: Low.\n\nMITRE ATT&CK: T1046 - Network Service Discovery (TA0007 - Discovery).\n\nInvestigate:\n  - Identify the asset at src_ip and whether it has any reason to reach these servers.\n  - Read servers for the sweep's spread and sweep_seconds for its speed.\n  - Check src_ip for follow-on sign-in attempts (password spray, brute force).\n  - Tune: exclude a scanner or monitoring host on src_ip.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "action_remote_ip": "src_ip",
+      "agent_hostname": "servers",
+      "action_evtlog_message": "events_seen"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "src_ip"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0007 - Discovery": [
+        "T1046 - Network Service Discovery"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  },
+  {
+    "name": "Linux \u2014 SSH authorized_keys Written Through sudo",
+    "severity": "SEV_030_MEDIUM",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: A write to an authorized_keys file is a top Linux persistence detection (Elastic, auditd -w ~/.ssh, Cortex); SignalBench T1098.004.\n//   Observed: Intruders append their own key to root's authorized_keys and come back with it later from somewhere else; keys are normally pushed by config management.\n//   Measured: Benign 14 simulated days (878,173 lines, every hour at peak): 0\n//     lines match, including 111 `sudo cat /root/.ssh/authorized_keys` reads\n//     and 2,195 Ansible authorized_key tasks. Attack 1-2 lines. >= 1: 100% of\n//     300 fires at random bin phase.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"COMMAND=.*(?:\\b(?:tee|cp|mv|install|sed|dd|ln)\\b.*|>>?\\s*)\\S*\\.ssh/authorized_keys2?\\b|type=PATH .*name=.[^\\x22]*/\\.ssh/authorized_keys\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        actor_user = arrayindex(regextract(_raw_log, \"sudo:\\s+(\\S+)\\s+:\\s\"), 0),\n        sudo_command = arrayindex(regextract(_raw_log, \"COMMAND=(.*)$\"), 0),\n        key_owner = coalesce(arrayindex(regextract(_raw_log, \"/home/([^/\\s\\x22]+)/\\.ssh/authorized_keys\"), 0), arrayindex(regextract(_raw_log, \"/(root)/\\.ssh/authorized_keys\"), 0))\n| bin _time span = 10m\n| comp count() as event_count,\n       values(actor_user) as actors,\n       values(key_owner) as key_owners,\n       values(sudo_command) as commands,\n       values(_raw_log) as events_seen\n       by _time, linux_host\n| filter event_count >= 1\n",
+    "is_enabled": true,
+    "description": "An authorized_keys file (root's or a user's) was written through sudo, or a write to one was recorded by auditd, on a Linux host.",
+    "alert_name": "Linux \u2014 SSH authorized_keys Written Through sudo on $linux_host",
+    "alert_category": "PERSISTENCE",
+    "alert_type": null,
+    "alert_description": "What fired: An authorized_keys file (root's or a user's) was written through sudo, or a write to one was recorded by auditd, on a Linux host.\n\nWhy it matters: Config management installs keys through its own module, not a sudo tee; a key written by hand is a back door that survives password resets. Assessed severity: Medium.\n\nMITRE ATT&CK: T1098.004 - Account Manipulation: SSH Authorized Keys (TA0003 - Persistence).\n\nInvestigate:\n  - Read key_owners for whose keys changed and actors/commands for who wrote them.\n  - Look for a later 'Accepted publickey for <key_owner>' from a new source on linux_host.\n  - Tune: exclude a known key-rotation account on actors.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "agent_hostname": "linux_host",
+      "actor_effective_username": "actors",
+      "action_file_name": "key_owners",
+      "action_evtlog_message": "events_seen"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "linux_host"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0003 - Persistence": [
+        "T1098.004 - Account Manipulation: SSH Authorized Keys"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  },
+  {
+    "name": "Linux \u2014 Cron Job Downloads and Executes a Payload",
+    "severity": "SEV_030_MEDIUM",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: A cron job that pipes a download into a shell or opens /dev/tcp is a standard Linux persistence/C2 detection (Elastic, Falco); SignalBench T1053.003.\n//   Observed: Intruders and coin-miner droppers install a root cron job that re-fetches their payload every minute (curl|bash, wget && chmod +x, bash -i >& /dev/tcp).\n//   Measured: Benign 14 simulated days (878,173 lines, every hour at peak): 0\n//     lines match among 39,624 cron lines (run-parts, certbot, backups,\n//     workspace cleanup). Attack 1 payload run. >= 1: 100% of 300 fires at\n//     random bin phase. Also fires on the miner and on the kill-chain,\n//     ransomware and C2 chains, which carry the same dropper.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"crontab\\[\\d+\\]: \\(\\S+\\) (?:REPLACE|BEGIN EDIT)|COMMAND=\\S*crontab\\s+(?:-u\\s+\\S+\\s+)?-e\\b|CROND?\\[\\d+\\]: \\(\\S+\\) CMD \\(.*(?:(?:curl|wget)\\b.*\\|\\s*(?:ba|da)?sh\\b|/dev/tcp/|\\bchmod\\s+\\+x\\b|base64\\s+-d.*\\|\\s*(?:ba)?sh)\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        actor_user = arrayindex(regextract(_raw_log, \"sudo:\\s+(\\S+)\\s+:\\s\"), 0),\n        cron_command = arrayindex(regextract(_raw_log, \"CMD \\((.*)\\)\\s*$\"), 0)\n| alter cron_stage = if(_raw_log ~= \"CROND?\\[\\d+\\]: \\(\\S+\\) CMD \\(\", \"payload_run\",\n           if(_raw_log ~= \"crontab\", \"crontab_edit\",\n           null))\n| bin _time span = 1h\n| comp sum(if(cron_stage = \"payload_run\", 1, 0)) as payload_runs,\n       sum(if(cron_stage = \"crontab_edit\", 1, 0)) as crontab_edits,\n       values(cron_command) as cron_commands,\n       values(actor_user) as actors,\n       values(_raw_log) as events_seen\n       by _time, linux_host\n| filter payload_runs >= 1\n",
+    "is_enabled": true,
+    "description": "A cron job on a Linux host downloaded and executed a payload (curl/wget piped to a shell, a fetched file made executable and run, or a /dev/tcp reverse shell).",
+    "alert_name": "Linux \u2014 Cron Job Downloads and Executes a Payload on $linux_host",
+    "alert_category": "PERSISTENCE",
+    "alert_type": null,
+    "alert_description": "What fired: A cron job on a Linux host downloaded and executed a payload (curl/wget piped to a shell, a fetched file made executable and run, or a /dev/tcp reverse shell).\n\nWhy it matters: Scheduled maintenance runs local scripts; a cron job that fetches code from the network and runs it is persistence for a dropper or a reverse shell. crontab_edits shows whether root's crontab was edited by hand in the same hour. Assessed severity: Medium.\n\nMITRE ATT&CK: T1053.003 - Scheduled Task/Job: Cron (TA0003 - Persistence).\n\nInvestigate:\n  - Read cron_commands for the payload URL or C2 address and pivot on it in the firewall/proxy feeds.\n  - Check crontab_edits and actors for who installed the job, and remove it.\n  - Tune: exclude a vetted bootstrap job by its command on cron_commands.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "agent_hostname": "linux_host",
+      "actor_effective_username": "actors",
+      "action_evtlog_message": "cron_commands"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "linux_host"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0003 - Persistence": [
+        "T1053.003 - Scheduled Task/Job: Cron"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  },
+  {
+    "name": "Linux \u2014 systemd Unit File Written by Hand Through sudo",
+    "severity": "SEV_030_MEDIUM",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: A new unit file under /etc/systemd/system is a standard Linux persistence detection (Elastic, auditd -w /etc/systemd); SignalBench T1543.002.\n//   Observed: Intruders write a service named like a system daemon, daemon-reload and enable --now it; config management templates its units through its own module.\n//   Measured: Benign 14 simulated days (878,173 lines, every hour at peak): 0\n//     lines match, including 2,603 Ansible systemd-module tasks (agent units\n//     templated, daemon-reload, started). Attack 1-2 lines. >= 1: 100% of 300\n//     fires at random bin phase.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"COMMAND=.*(?:\\b(?:tee|cp|mv|install|sed|dd|ln)\\b.*|>>?\\s*)/etc/systemd/system/[^/\\s]+\\.(?:service|timer|socket|path)\\b|type=PATH .*name=./etc/systemd/system/[^\\x22/]+\\.(?:service|timer|socket|path).|COMMAND=\\S*systemctl\\s+enable\\s+--now\\s+\\S+\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        actor_user = arrayindex(regextract(_raw_log, \"sudo:\\s+(\\S+)\\s+:\\s\"), 0),\n        sudo_command = arrayindex(regextract(_raw_log, \"COMMAND=(.*)$\"), 0),\n        unit_name = coalesce(arrayindex(regextract(_raw_log, \"/etc/systemd/system/([^/\\s\\x22]+)\"), 0), arrayindex(regextract(_raw_log, \"systemctl\\s+enable\\s+--now\\s+(\\S+)\"), 0))\n| alter unit_action = if(_raw_log ~= \"systemctl\\s+enable\\s+--now\", \"unit_enable\",\n           if(_raw_log ~= \"/etc/systemd/system/\", \"unit_write\",\n           null))\n| bin _time span = 1h\n| comp sum(if(unit_action = \"unit_write\", 1, 0)) as unit_writes,\n       sum(if(unit_action = \"unit_enable\", 1, 0)) as unit_enables,\n       values(unit_name) as units,\n       values(actor_user) as actors,\n       values(sudo_command) as commands,\n       values(_raw_log) as events_seen\n       by _time, linux_host\n| filter unit_writes >= 1\n",
+    "is_enabled": true,
+    "description": "A systemd unit file under /etc/systemd/system was written through sudo (or a write recorded by auditd) on a Linux host; unit_enables shows whether it was then enabled.",
+    "alert_name": "Linux \u2014 systemd Unit File Written by Hand Through sudo on $linux_host",
+    "alert_category": "PERSISTENCE",
+    "alert_type": null,
+    "alert_description": "What fired: A systemd unit file under /etc/systemd/system was written through sudo (or a write recorded by auditd) on a Linux host; unit_enables shows whether it was then enabled.\n\nWhy it matters: Services are installed by packages and config management, not by a person typing tee into /etc/systemd/system; a hand-written unit is a persistent foothold that survives reboots. Assessed severity: Medium.\n\nMITRE ATT&CK: T1543.002 - Create or Modify System Process: Systemd Service (TA0003 - Persistence).\n\nInvestigate:\n  - Read units for the unit name and commands for how it was written and enabled.\n  - Inspect the unit's ExecStart on linux_host and its network activity.\n  - Tune: exclude a known deployment account on actors.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "agent_hostname": "linux_host",
+      "actor_effective_username": "actors",
+      "action_file_name": "units",
+      "action_evtlog_message": "commands"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "linux_host"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0003 - Persistence": [
+        "T1543.002 - Create or Modify System Process: Systemd Service"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  },
+  {
+    "name": "Linux \u2014 Local Account Created with Root UID or Admin Group",
+    "severity": "SEV_030_MEDIUM",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: A new local account with UID 0 or in sudo/wheel is a standard Linux persistence detection (auditd, Cortex, Elastic); SignalBench T1136.001.\n//   Observed: Intruders add a plausibly named local admin (sysadm, supp0rt) or a second UID 0 account, set its password and sign in with it later.\n//   Measured: Benign 14 simulated days (878,173 lines, every hour at peak): 0\n//     lines match, including SFTP partner onboarding (useradd -G sftponly,\n//     nologin) and Ansible system accounts (useradd -r). Attack 2 lines. >= 1:\n//     100% of 300 fires at random bin phase.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"useradd\\[\\d+\\]: new user: name=[^,]+, UID=0,|useradd\\[\\d+\\]: add '[^']+' to group '(?:sudo|wheel|root|adm)'|COMMAND=\\S*useradd\\s+.*(?:-o\\s+-u\\s*0\\b|-u\\s*0\\s+-o\\b|-G\\s+\\S*\\b(?:sudo|wheel|root)\\b)\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        actor_user = arrayindex(regextract(_raw_log, \"sudo:\\s+(\\S+)\\s+:\\s\"), 0),\n        sudo_command = arrayindex(regextract(_raw_log, \"COMMAND=(.*)$\"), 0),\n        new_account = coalesce(arrayindex(regextract(_raw_log, \"new user: name=([^,]+),\"), 0), arrayindex(regextract(_raw_log, \"add '([^']+)' to group\"), 0), arrayindex(regextract(_raw_log, \"COMMAND=\\S*useradd\\s.*\\s(\\S+)$\"), 0))\n| bin _time span = 10m\n| comp count() as event_count,\n       values(new_account) as new_accounts,\n       values(actor_user) as actors,\n       values(sudo_command) as commands,\n       values(_raw_log) as events_seen\n       by _time, linux_host\n| filter event_count >= 1\n",
+    "is_enabled": true,
+    "description": "A local account was created with UID 0 or straight into the sudo/wheel/root admin group on a Linux host.",
+    "alert_name": "Linux \u2014 Local Account Created with Root UID or Admin Group on $linux_host",
+    "alert_category": "PERSISTENCE",
+    "alert_type": null,
+    "alert_description": "What fired: A local account was created with UID 0 or straight into the sudo/wheel/root admin group on a Linux host.\n\nWhy it matters: Domain users get admin rights through SSSD/AD groups and service accounts are created without a shell; a new local account with root's UID or admin rights is a back door that survives a domain password reset. Assessed severity: Medium.\n\nMITRE ATT&CK: T1136.001 - Create Account: Local Account (TA0003 - Persistence).\n\nInvestigate:\n  - Read new_accounts and commands; a second UID 0 account is never legitimate.\n  - Look for sign-ins by the new account and lock or remove it.\n  - Tune: exclude a provisioning account on actors.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "agent_hostname": "linux_host",
+      "actor_effective_username": "new_accounts",
+      "action_evtlog_message": "events_seen"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "linux_host"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0003 - Persistence": [
+        "T1136.001 - Create Account: Local Account"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  },
+  {
+    "name": "Linux \u2014 Kernel Module Loaded from a Writable Path (LKM Rootkit)",
+    "severity": "SEV_040_HIGH",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: Unsigned/out-of-tree module loads and insmod from writable paths are standard LKM-rootkit detections (Falco, Elastic, auditd); SignalBench T1547.006.\n//   Observed: Diamorphine/Reptile-class rootkits are insmod'ed from /tmp; the kernel taints itself and logs the missing signature.\n//   Measured: Benign 14 simulated days (878,173 lines, every hour at peak): 0\n//     lines match, including 191 modprobe loads by name (br_netfilter,\n//     nf_conntrack). Attack 3-4 lines (insmod, taint, signature). >= 1: 100%\n//     of 300 fires at random bin phase.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"COMMAND=\\S*\\b(?:insmod|modprobe)\\b\\s+(?:-\\S+\\s+)*\\S*(?:/tmp/|/var/tmp/|/dev/shm/|/home/)|kernel: \\S+: (?:loading out-of-tree module taints kernel|module verification failed: signature)|type=PATH .*name=.(?:/tmp|/var/tmp|/dev/shm)/[^\\x22]*\\.ko.\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        actor_user = arrayindex(regextract(_raw_log, \"sudo:\\s+(\\S+)\\s+:\\s\"), 0),\n        sudo_command = arrayindex(regextract(_raw_log, \"COMMAND=(.*)$\"), 0),\n        module_name = coalesce(arrayindex(regextract(_raw_log, \"kernel: (\\S+): (?:loading out-of-tree|module verification failed)\"), 0), arrayindex(regextract(_raw_log, \"/([^/\\s\\x22]+)\\.ko\\b\"), 0))\n| bin _time span = 10m\n| comp count() as event_count,\n       values(module_name) as modules,\n       values(actor_user) as actors,\n       values(sudo_command) as commands,\n       values(_raw_log) as events_seen\n       by _time, linux_host\n| filter event_count >= 1\n",
+    "is_enabled": true,
+    "description": "A kernel module was loaded from a writable path (/tmp, /var/tmp, /dev/shm, /home) or the kernel reported an unsigned out-of-tree module tainting it, on a Linux host.",
+    "alert_name": "Linux \u2014 Kernel Module Loaded from a Writable Path (LKM Rootkit) on $linux_host",
+    "alert_category": "PERSISTENCE",
+    "alert_type": null,
+    "alert_description": "What fired: A kernel module was loaded from a writable path (/tmp, /var/tmp, /dev/shm, /home) or the kernel reported an unsigned out-of-tree module tainting it, on a Linux host.\n\nWhy it matters: In-tree modules are loaded by name with modprobe and are signed; a .ko loaded from a scratch directory, or one that fails signature checks, is how a kernel rootkit hides processes, files and connections from every tool on the host. Assessed severity: High.\n\nMITRE ATT&CK: T1547.006 - Boot or Logon Autostart Execution: Kernel Modules and Extensions (TA0003 - Persistence).\n\nInvestigate:\n  - Read modules for the module name; a vendor DKMS driver (e.g. a GPU or storage driver) taints the kernel legitimately, a random name from /tmp does not.\n  - Treat linux_host as untrusted: a loaded rootkit can hide from on-host tools.\n  - Tune: exclude a known DKMS module by name on modules.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "agent_hostname": "linux_host",
+      "actor_effective_username": "actors",
+      "action_file_name": "modules",
+      "action_evtlog_message": "events_seen"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "linux_host"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0003 - Persistence": [
+        "T1547.006 - Boot or Logon Autostart Execution: Kernel Modules and Extensions"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  },
+  {
+    "name": "Linux \u2014 PAM Stack or PAM Module Modified by Hand",
+    "severity": "SEV_040_HIGH",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: Writes to /etc/pam.d or a pam_*.so are standard PAM-backdoor detections (auditd -w /etc/pam.d, Elastic); SignalBench T1556.003.\n//   Observed: Intruders append a `sufficient` line (or swap pam_unix.so) so any password is accepted and every typed password can be logged.\n//   Measured: Benign 14 simulated days (878,173 lines, every hour at peak): 0\n//     lines match, including 117 `grep pam_duo /etc/pam.d/sshd` reads. Attack\n//     1-2 lines. >= 1: 100% of 300 fires at random bin phase.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"COMMAND=.*(?:\\b(?:tee|cp|mv|install|sed|dd|ln)\\b.*|>>?\\s*)(?:/etc/pam\\.d/|\\S*/security/pam_[\\w-]+\\.so)|type=PATH .*name=./etc/pam\\.d/\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        actor_user = arrayindex(regextract(_raw_log, \"sudo:\\s+(\\S+)\\s+:\\s\"), 0),\n        sudo_command = arrayindex(regextract(_raw_log, \"COMMAND=(.*)$\"), 0),\n        pam_file = arrayindex(regextract(_raw_log, \"(/etc/pam\\.d/[^\\s\\x22]+|/\\S*security/pam_[\\w-]+\\.so)\"), 0)\n| bin _time span = 10m\n| comp count() as event_count,\n       values(pam_file) as pam_files,\n       values(actor_user) as actors,\n       values(sudo_command) as commands,\n       values(_raw_log) as events_seen\n       by _time, linux_host\n| filter event_count >= 1\n",
+    "is_enabled": true,
+    "description": "A PAM configuration file under /etc/pam.d or a PAM module (.so) was written by hand through sudo, or a write was recorded by auditd, on a Linux host.",
+    "alert_name": "Linux \u2014 PAM Stack or PAM Module Modified by Hand on $linux_host",
+    "alert_category": "CREDENTIAL_ACCESS",
+    "alert_type": null,
+    "alert_description": "What fired: A PAM configuration file under /etc/pam.d or a PAM module (.so) was written by hand through sudo, or a write was recorded by auditd, on a Linux host.\n\nWhy it matters: PAM stacks are owned by packages and config-management templates; a hand edit can accept any password for any account and harvest the real ones. Assessed severity: High.\n\nMITRE ATT&CK: T1556.003 - Modify Authentication Process: Pluggable Authentication Modules (TA0006 - Credential Access).\n\nInvestigate:\n  - Read pam_files and commands, then diff the file on linux_host against the package's.\n  - Assume passwords used on linux_host since the edit are compromised.\n  - Tune: exclude a hardening account on actors only with a change ticket.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "agent_hostname": "linux_host",
+      "actor_effective_username": "actors",
+      "action_file_name": "pam_files",
+      "action_evtlog_message": "events_seen"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "linux_host"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0006 - Credential Access": [
+        "T1556.003 - Modify Authentication Process: Pluggable Authentication Modules"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  },
+  {
+    "name": "Linux \u2014 Global Library Preload File Written (/etc/ld.so.preload)",
+    "severity": "SEV_040_HIGH",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: Any write to /etc/ld.so.preload is a high-fidelity userland-rootkit detection (Falco, Elastic, auditd); SignalBench T1574.006.\n//   Observed: Userland rootkits (Azazel, Jynx, libprocesshider) register their library in ld.so.preload so it is mapped into every dynamically linked program.\n//   Measured: Benign 14 simulated days (878,173 lines, every hour at peak): 0\n//     lines match, including 139 `sudo cat /etc/ld.so.preload` reads. Attack\n//     1-2 lines. >= 1: 100% of 300 fires at random bin phase.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"COMMAND=.*(?:\\b(?:tee|cp|mv|install|sed|dd|ln)\\b.*|>>?\\s*)/etc/ld\\.so\\.preload|type=PATH .*name=./etc/ld\\.so\\.preload.\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        actor_user = arrayindex(regextract(_raw_log, \"sudo:\\s+(\\S+)\\s+:\\s\"), 0),\n        sudo_command = arrayindex(regextract(_raw_log, \"COMMAND=(.*)$\"), 0)\n| bin _time span = 10m\n| comp count() as event_count,\n       values(actor_user) as actors,\n       values(sudo_command) as commands,\n       values(_raw_log) as events_seen\n       by _time, linux_host\n| filter event_count >= 1\n",
+    "is_enabled": true,
+    "description": "/etc/ld.so.preload was written through sudo, or a write to it was recorded by auditd, on a Linux host.",
+    "alert_name": "Linux \u2014 Global Library Preload File Written (/etc/ld.so.preload) on $linux_host",
+    "alert_category": "EVASION",
+    "alert_type": null,
+    "alert_description": "What fired: /etc/ld.so.preload was written through sudo, or a write to it was recorded by auditd, on a Linux host.\n\nWhy it matters: The file does not exist on a normal host; whatever library it names is loaded into every program, which is how a userland rootkit hides itself and hooks credentials. Assessed severity: High.\n\nMITRE ATT&CK: T1574.006 - Hijack Execution Flow: Dynamic Linker Hijacking (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Read commands, then inspect /etc/ld.so.preload and the library it names on linux_host.\n  - Treat on-host tooling as untrusted (ps/ls/netstat are hooked).\n  - Tune: nothing benign writes this file; exclude only a known EDR agent on actors.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "agent_hostname": "linux_host",
+      "actor_effective_username": "actors",
+      "action_evtlog_message": "events_seen"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "linux_host"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0005 - Defense Evasion": [
+        "T1574.006 - Hijack Execution Flow: Dynamic Linker Hijacking"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  },
+  {
+    "name": "Linux \u2014 sshd Configuration Changed by Hand (Root Login or Extra Port)",
+    "severity": "SEV_030_MEDIUM",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: Hand edits to sshd_config / sshd_config.d are a recognised SSH-backdoor detection (auditd -w /etc/ssh, Elastic); SignalBench T1556.\n//   Observed: Intruders drop a config that re-enables PermitRootLogin and opens a second port, restart sshd and come back as root; on RHEL the unlabelled port fails to bind.\n//   Measured: Benign 14 simulated days (878,173 lines, every hour at peak): 0\n//     lines match, including 2,142 scanner `cat /etc/ssh/sshd_config` reads\n//     and Ansible template tasks with their sshd reloads. Attack 1-2 config\n//     writes. >= 1: 100% of 300 fires at random bin phase.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"COMMAND=.*(?:\\b(?:tee|cp|mv|install|sed|dd|ln)\\b.*|>>?\\s*)/etc/ssh/sshd_config|type=PATH .*name=./etc/ssh/sshd_config|sshd\\[\\d+\\]: Server listening on \\S+ port (?:[013-9]\\d*|2|2[013-9]\\d*|22\\d+)\\b|sshd\\[\\d+\\]: error: Bind to port \\d+ on \\S+ failed\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        actor_user = arrayindex(regextract(_raw_log, \"sudo:\\s+(\\S+)\\s+:\\s\"), 0),\n        sudo_command = arrayindex(regextract(_raw_log, \"COMMAND=(.*)$\"), 0),\n        alt_port = coalesce(arrayindex(regextract(_raw_log, \"Server listening on \\S+ port (\\d+)\"), 0), arrayindex(regextract(_raw_log, \"Bind to port (\\d+) on\"), 0))\n| alter sshd_stage = if(_raw_log ~= \"Server listening on|Bind to port\", \"alt_listener\",\n           if(_raw_log ~= \"sshd_config\", \"config_write\",\n           null))\n| bin _time span = 1h\n| comp sum(if(sshd_stage = \"config_write\", 1, 0)) as config_writes,\n       sum(if(sshd_stage = \"alt_listener\", 1, 0)) as alt_listeners,\n       values(alt_port) as alt_ports,\n       values(actor_user) as actors,\n       values(sudo_command) as commands,\n       values(_raw_log) as events_seen\n       by _time, linux_host\n| filter config_writes >= 1\n",
+    "is_enabled": true,
+    "description": "sshd's configuration (sshd_config or a drop-in under sshd_config.d) was written by hand through sudo, or a write was recorded by auditd, on a Linux host; alt_ports shows any non-22 port sshd then listened on or failed to bind.",
+    "alert_name": "Linux \u2014 sshd Configuration Changed by Hand (Root Login or Extra Port) on $linux_host",
+    "alert_category": "PERSISTENCE",
+    "alert_type": null,
+    "alert_description": "What fired: sshd's configuration (sshd_config or a drop-in under sshd_config.d) was written by hand through sudo, or a write was recorded by auditd, on a Linux host; alt_ports shows any non-22 port sshd then listened on or failed to bind.\n\nWhy it matters: sshd's configuration is owned by config management and only read by scanners; a hand-written drop-in that opens root login or a second port is a back door. Assessed severity: Medium.\n\nMITRE ATT&CK: T1556 - Modify Authentication Process (TA0003 - Persistence).\n\nInvestigate:\n  - Read commands and alt_ports, then inspect /etc/ssh/sshd_config.d on linux_host.\n  - Look for a root sign-in after the restart and from where.\n  - Tune: exclude a hardening account on actors only with a change ticket.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "agent_hostname": "linux_host",
+      "actor_effective_username": "actors",
+      "action_evtlog_message": "events_seen"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "linux_host"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0003 - Persistence": [
+        "T1556 - Modify Authentication Process"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  },
+  {
+    "name": "Linux \u2014 sudoers File Written Outside visudo (Privilege Grant)",
+    "severity": "SEV_030_MEDIUM",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: Writes to /etc/sudoers or sudoers.d are a standard privilege-escalation persistence detection (auditd -w /etc/sudoers, Elastic); SignalBench T1548.003.\n//   Observed: Intruders drop a NOPASSWD:ALL rule into sudoers.d with tee, then check it with visudo -cf so the file parses.\n//   Measured: Benign 14 simulated days (878,173 lines, every hour at peak): 0\n//     lines match, including 2,112 scanner `cat /etc/sudoers` reads and 98 `ls\n//     -l /etc/sudoers.d`. Attack 1-2 lines. >= 1: 100% of 300 fires at random\n//     bin phase.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"COMMAND=.*(?:\\b(?:tee|cp|mv|install|sed|dd|ln)\\b.*|>>?\\s*)/etc/sudoers|type=PATH .*name=./etc/sudoers\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        actor_user = arrayindex(regextract(_raw_log, \"sudo:\\s+(\\S+)\\s+:\\s\"), 0),\n        sudo_command = arrayindex(regextract(_raw_log, \"COMMAND=(.*)$\"), 0),\n        sudoers_file = arrayindex(regextract(_raw_log, \"(/etc/sudoers(?:\\.d/[^\\s\\x22]+)?)\"), 0)\n| bin _time span = 10m\n| comp count() as event_count,\n       values(sudoers_file) as sudoers_files,\n       values(actor_user) as actors,\n       values(sudo_command) as commands,\n       values(_raw_log) as events_seen\n       by _time, linux_host\n| filter event_count >= 1\n",
+    "is_enabled": true,
+    "description": "/etc/sudoers or a file under /etc/sudoers.d was written by hand through sudo, or a write was recorded by auditd, on a Linux host.",
+    "alert_name": "Linux \u2014 sudoers File Written Outside visudo (Privilege Grant) on $linux_host",
+    "alert_category": "PRIVILEGE_ESCALATION",
+    "alert_type": null,
+    "alert_description": "What fired: /etc/sudoers or a file under /etc/sudoers.d was written by hand through sudo, or a write was recorded by auditd, on a Linux host.\n\nWhy it matters: sudoers is managed by config management and edited interactively only through visudo; a tee into sudoers.d is a quiet, persistent grant of root. Assessed severity: Medium.\n\nMITRE ATT&CK: T1548.003 - Abuse Elevation Control Mechanism: Sudo and Sudo Caching (TA0004 - Privilege Escalation).\n\nInvestigate:\n  - Read sudoers_files and commands, then read the file on linux_host for NOPASSWD rules.\n  - Check which account the rule grants and what it has run since.\n  - Tune: exclude a provisioning account on actors.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "agent_hostname": "linux_host",
+      "actor_effective_username": "actors",
+      "action_file_name": "sudoers_files",
+      "action_evtlog_message": "events_seen"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "linux_host"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0004 - Privilege Escalation": [
+        "T1548.003 - Abuse Elevation Control Mechanism: Sudo and Sudo Caching"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  },
+  {
+    "name": "Linux \u2014 Service Account Armed for Interactive Use",
+    "severity": "SEV_030_MEDIUM",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: Giving a no-login account a shell and clearing its lock/expiry is a recognised account-manipulation detection (auditd, Elastic); SignalBench T1098.\n//   Observed: Intruders revive a dormant or service account (svc_backup, deploy, postgres): nologin -> /bin/bash, chage -E -1, passwd -u, then sign in as it.\n//   Measured: Benign 14 simulated days (878,173 lines, every hour at peak): 0\n//     lines match (usermod -aG docker for the deploy account, service-account\n//     password rotations). Attack 2-3 distinct steps. >= 2 steps: 100% of 300\n//     fires at random bin phase.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"usermod\\[\\d+\\]: change user '[^']+' shell from \\S*(?:nologin|/false) to |COMMAND=\\S*usermod\\s+(?:-\\S+\\s+)*-s\\s+\\S*/(?:ba|z|da|k|c|tc)?sh\\s+\\S+|COMMAND=\\S*chage\\s+.*-E\\s*-1\\b|COMMAND=\\S*passwd\\s+-u\\s+\\S+|COMMAND=\\S*usermod\\s+.*--unlock\\b\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        actor_user = arrayindex(regextract(_raw_log, \"sudo:\\s+(\\S+)\\s+:\\s\"), 0),\n        sudo_command = arrayindex(regextract(_raw_log, \"COMMAND=(.*)$\"), 0),\n        target_account = coalesce(arrayindex(regextract(_raw_log, \"change user '([^']+)'\"), 0), arrayindex(regextract(_raw_log, \"COMMAND=\\S.*\\s(\\S+)$\"), 0))\n| alter manip_step = if(_raw_log ~= \"chage\\s\", \"expiry_cleared\",\n           if(_raw_log ~= \"passwd\\s+-u\\s|usermod\\s+.*--unlock\\b\", \"unlocked\",\n           if(_raw_log ~= \"shell from|usermod\\s\", \"shell_enabled\",\n           null)))\n| filter target_account != null\n| bin _time span = 1h\n| comp count_distinct(manip_step) as steps,\n       count() as event_count,\n       values(manip_step) as changes,\n       values(actor_user) as actors,\n       values(sudo_command) as commands,\n       values(_raw_log) as events_seen\n       by _time, linux_host, target_account\n| filter steps >= 2\n",
+    "is_enabled": true,
+    "description": "One account on a Linux host had two or more of: a no-login shell replaced by an interactive shell, its expiry cleared, its password unlocked \u2014 within an hour.",
+    "alert_name": "Linux \u2014 Service Account Armed for Interactive Use on $linux_host",
+    "alert_category": "PERSISTENCE",
+    "alert_type": null,
+    "alert_description": "What fired: One account on a Linux host had two or more of: a no-login shell replaced by an interactive shell, its expiry cleared, its password unlocked \u2014 within an hour.\n\nWhy it matters: Service accounts are created without a shell and are not unlocked by hand; arming one for interactive login gives an intruder an inconspicuous account to return as. Assessed severity: Medium.\n\nMITRE ATT&CK: T1098 - Account Manipulation (TA0003 - Persistence).\n\nInvestigate:\n  - Read changes and commands for what was done to target_account.\n  - Look for sign-ins as target_account after the change; reset and re-lock it.\n  - Tune: exclude a provisioning account on actors.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "agent_hostname": "linux_host",
+      "actor_effective_username": "target_account",
+      "action_evtlog_message": "events_seen"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "linux_host",
+      "target_account"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0003 - Persistence": [
+        "T1098 - Account Manipulation"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  },
+  {
+    "name": "Linux \u2014 Linux Audit or Syslog Forwarding Disabled",
+    "severity": "SEV_030_MEDIUM",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: auditctl -e 0, stopping auditd and stopping the syslog forwarder are standard log-tampering detections (Cortex, Elastic); SignalBench T1562.012.\n//   Observed: Intruders blind the host before acting: auditing switched off in the kernel, auditd stopped, or rsyslog stopped so nothing more reaches the collector.\n//   Measured: Benign 14 simulated days (878,173 lines, every hour at peak): 0\n//     lines match, including 210 `systemctl restart rsyslog` and Ansible\n//     rsyslog restarts. Attack 1-2 lines. >= 1: 100% of 300 fires at random\n//     bin phase.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"COMMAND=\\S*(?:auditctl\\s+(?:-e\\s*0|-D)\\b|service\\s+auditd\\s+stop|systemctl\\s+(?:stop|disable|mask|kill)\\s+(?:--now\\s+)?(?:auditd|rsyslog|syslog-ng|systemd-journald)\\b)|type=CONFIG_CHANGE .*audit_enabled=0\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        actor_user = arrayindex(regextract(_raw_log, \"sudo:\\s+(\\S+)\\s+:\\s\"), 0),\n        sudo_command = arrayindex(regextract(_raw_log, \"COMMAND=(.*)$\"), 0)\n| alter mechanism = if(_raw_log ~= \"audit_enabled=0|auditctl\", \"auditing_disabled\",\n           if(_raw_log ~= \"auditd\", \"auditd_stopped\",\n           if(_raw_log ~= \"rsyslog|syslog-ng|journald\", \"log_forwarding_stopped\",\n           null)))\n| bin _time span = 10m\n| comp count() as event_count,\n       values(mechanism) as mechanisms,\n       values(actor_user) as actors,\n       values(sudo_command) as commands,\n       values(_raw_log) as events_seen\n       by _time, linux_host\n| filter event_count >= 1\n",
+    "is_enabled": true,
+    "description": "Kernel auditing was disabled (auditctl -e 0 / CONFIG_CHANGE audit_enabled=0), auditd was stopped, or the syslog forwarder was stopped by hand on a Linux host.",
+    "alert_name": "Linux \u2014 Linux Audit or Syslog Forwarding Disabled on $linux_host",
+    "alert_category": "EVASION",
+    "alert_type": null,
+    "alert_description": "What fired: Kernel auditing was disabled (auditctl -e 0 / CONFIG_CHANGE audit_enabled=0), auditd was stopped, or the syslog forwarder was stopped by hand on a Linux host.\n\nWhy it matters: Restarts of rsyslog are routine; switching auditing off or stopping the forwarder is how an intruder makes the host go quiet before the real work. A host that stops sending logs right after this alert is the tell. Assessed severity: Medium.\n\nMITRE ATT&CK: T1562.012 - Impair Defenses: Disable or Modify Linux Audit System (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Read mechanisms and commands; confirm linux_host is still sending logs.\n  - Treat the window after the alert as unobserved: pivot to firewall/EDR for linux_host.\n  - Tune: exclude a maintenance account on actors only with a change ticket.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "agent_hostname": "linux_host",
+      "actor_effective_username": "actors",
+      "action_evtlog_message": "events_seen"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "linux_host"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0005 - Defense Evasion": [
+        "T1562.012 - Impair Defenses: Disable or Modify Linux Audit System"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  },
+  {
+    "name": "Linux \u2014 Linux Authentication Logs or Journal Cleared",
+    "severity": "SEV_030_MEDIUM",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: Truncating auth logs, vacuuming the journal to nothing and editing the forwarding rule are standard log-clearing detections (Elastic, Cortex); SignalBench T1070.002.\n//   Observed: Intruders cover their tracks with journalctl --vacuum-time=1s, truncate -s 0 /var/log/auth.log, or sed out the @@collector line and restart rsyslog.\n//   Measured: Benign 14 simulated days (878,173 lines, every hour at peak): 0\n//     lines match, including 177 `journalctl --vacuum-size=2G` and 2,474\n//     logrotate lines. Attack 1-2 lines. >= 1: 100% of 300 fires at random bin\n//     phase.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"COMMAND=\\S*journalctl\\s+.*--vacuum-(?:time=\\d+s|size=\\d+[KM]?)\\b|COMMAND=.*(?:\\b(?:truncate|shred|rm|cp|dd|tee)\\b.*|>\\s*)/var/log/(?:auth\\.log|secure|messages|syslog|audit/audit\\.log)\\b|COMMAND=.*\\bsed\\s+-i\\S*\\s+.*/etc/r?syslog(?:-ng)?(?:\\.conf|\\.d/)|type=PATH .*name=./var/log/(?:auth\\.log|secure|messages|syslog|audit/audit\\.log).\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        actor_user = arrayindex(regextract(_raw_log, \"sudo:\\s+(\\S+)\\s+:\\s\"), 0),\n        sudo_command = arrayindex(regextract(_raw_log, \"COMMAND=(.*)$\"), 0)\n| alter method = if(_raw_log ~= \"vacuum\", \"journal_vacuumed\",\n           if(_raw_log ~= \"syslog(?:-ng)?(?:\\.conf|\\.d/)\", \"forwarding_rule_removed\",\n           if(_raw_log ~= \"/var/log/\", \"log_file_erased\",\n           null)))\n| bin _time span = 10m\n| comp count() as event_count,\n       values(method) as methods,\n       values(actor_user) as actors,\n       values(sudo_command) as commands,\n       values(_raw_log) as events_seen\n       by _time, linux_host\n| filter event_count >= 1\n",
+    "is_enabled": true,
+    "description": "Authentication/system logs were emptied, the journal was vacuumed to almost nothing, or the syslog forwarding rule was edited out, by hand on a Linux host.",
+    "alert_name": "Linux \u2014 Linux Authentication Logs or Journal Cleared on $linux_host",
+    "alert_category": "EVASION",
+    "alert_type": null,
+    "alert_description": "What fired: Authentication/system logs were emptied, the journal was vacuumed to almost nothing, or the syslog forwarding rule was edited out, by hand on a Linux host.\n\nWhy it matters: Log housekeeping is size-based vacuums and logrotate; emptying the auth log or the journal by hand removes the record of what was just done. Assessed severity: Medium.\n\nMITRE ATT&CK: T1070.002 - Indicator Removal: Clear Linux or Mac System Logs (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Read methods and commands; recover the lost window from the collector's copy.\n  - Pivot to what actors did on linux_host just before the clearing.\n  - Tune: exclude a housekeeping account on actors.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "agent_hostname": "linux_host",
+      "actor_effective_username": "actors",
+      "action_evtlog_message": "events_seen"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "linux_host"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0005 - Defense Evasion": [
+        "T1070.002 - Indicator Removal: Clear Linux or Mac System Logs"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  },
+  {
+    "name": "Linux \u2014 Binary Login Records (wtmp/btmp/lastlog) Cleared",
+    "severity": "SEV_030_MEDIUM",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: Emptying wtmp/btmp/lastlog is a recognised anti-forensics detection (auditd -w /var/log/wtmp, Elastic); SignalBench T1070.\n//   Observed: Intruders truncate the binary login records so `last`/`lastb` no longer show their sessions or the failed attempts that preceded them.\n//   Measured: Benign 14 simulated days (878,173 lines, every hour at peak): 0\n//     lines match, including 370 reads of the login records (last -f btmp,\n//     utmpdump wtmp, lastb). Attack 1-2 lines. >= 1: 100% of 300 fires at\n//     random bin phase.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"COMMAND=.*(?:\\b(?:truncate|shred|rm|cp|dd|tee)\\b.*|>\\s*)/var/(?:log|run)/(?:wtmp|btmp|lastlog|utmp)\\b|type=PATH .*name=./var/(?:log|run)/(?:wtmp|btmp|lastlog|utmp).\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        actor_user = arrayindex(regextract(_raw_log, \"sudo:\\s+(\\S+)\\s+:\\s\"), 0),\n        sudo_command = arrayindex(regextract(_raw_log, \"COMMAND=(.*)$\"), 0),\n        login_record = arrayindex(regextract(_raw_log, \"/var/(?:log|run)/(wtmp|btmp|lastlog|utmp)\"), 0)\n| bin _time span = 10m\n| comp count() as event_count,\n       values(login_record) as login_records,\n       values(actor_user) as actors,\n       values(sudo_command) as commands,\n       values(_raw_log) as events_seen\n       by _time, linux_host\n| filter event_count >= 1\n",
+    "is_enabled": true,
+    "description": "A binary login record (wtmp, btmp, lastlog or utmp) was emptied or removed by hand on a Linux host.",
+    "alert_name": "Linux \u2014 Binary Login Records (wtmp/btmp/lastlog) Cleared on $linux_host",
+    "alert_category": "EVASION",
+    "alert_type": null,
+    "alert_description": "What fired: A binary login record (wtmp, btmp, lastlog or utmp) was emptied or removed by hand on a Linux host.\n\nWhy it matters: These files are rotated by logrotate, never emptied by a person; clearing them erases who signed in and from where. Assessed severity: Medium.\n\nMITRE ATT&CK: T1070.002 - Indicator Removal: Clear Linux or Mac System Logs (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Read login_records and commands; rebuild the session history from sshd lines in the collector.\n  - Pivot to actors' sessions on linux_host in the hour before.\n  - Tune: exclude a housekeeping account on actors.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "agent_hostname": "linux_host",
+      "actor_effective_username": "actors",
+      "action_file_name": "login_records",
+      "action_evtlog_message": "events_seen"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "linux_host"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0005 - Defense Evasion": [
+        "T1070.002 - Indicator Removal: Clear Linux or Mac System Logs"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  },
+  {
+    "name": "Linux \u2014 Packet Capture of Credential Traffic Written to a Hidden or Temp File",
+    "severity": "SEV_030_MEDIUM",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: Packet captures of authentication protocols to a file are a standard sniffing detection (Elastic, auditd execve); SignalBench T1040.\n//   Observed: Intruders capture Kerberos/LDAP/database/cleartext-protocol traffic to a hidden file in /tmp or /dev/shm for offline credential extraction.\n//   Measured: Benign 14 simulated days (878,173 lines, every hour at peak): 0\n//     lines match, including 64 short on-screen `tcpdump -c 500 port 443`\n//     captures. Attack 1 line. >= 1: 100% of 300 fires at random bin phase.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"COMMAND=\\S*\\b(?:tcpdump|tshark|dumpcap)\\b.*\\s-w\\s+\\S+\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        actor_user = arrayindex(regextract(_raw_log, \"sudo:\\s+(\\S+)\\s+:\\s\"), 0),\n        sudo_command = arrayindex(regextract(_raw_log, \"COMMAND=(.*)$\"), 0),\n        capture_file = arrayindex(regextract(_raw_log, \"\\s-w\\s+(\\S+)\"), 0),\n        cred_port = arrayindex(regextract(_raw_log, \"\\bport\\s+(88|389|636|21|23|110|143|445|1433|1521|3306|5432)\\b\"), 0),\n        stash = arrayindex(regextract(_raw_log, \"\\s-w\\s+((?:/tmp|/var/tmp|/dev/shm)/\\S*|\\S*/\\.[^/\\s]+)\"), 0)\n| filter actor_user != null and (cred_port != null or stash != null)\n| bin _time span = 10m\n| comp count() as event_count,\n       values(capture_file) as capture_files,\n       values(cred_port) as cred_ports,\n       values(sudo_command) as commands,\n       values(_raw_log) as events_seen\n       by _time, linux_host, actor_user\n| filter event_count >= 1\n",
+    "is_enabled": true,
+    "description": "A packet capture was written to a file through sudo, filtered on a credential-bearing protocol port (Kerberos, LDAP, FTP, Telnet, POP/IMAP, SMB, databases) or saved to a hidden or temporary file, on a Linux host.",
+    "alert_name": "Linux \u2014 Packet Capture of Credential Traffic Written to a Hidden or Temp File on $linux_host",
+    "alert_category": "CREDENTIAL_ACCESS",
+    "alert_type": null,
+    "alert_description": "What fired: A packet capture was written to a file through sudo, filtered on a credential-bearing protocol port (Kerberos, LDAP, FTP, Telnet, POP/IMAP, SMB, databases) or saved to a hidden or temporary file, on a Linux host.\n\nWhy it matters: Troubleshooting captures are short, on the service's own port and read on screen; a capture of authentication traffic saved to a hidden scratch file is credential collection. Assessed severity: Medium.\n\nMITRE ATT&CK: T1040 - Network Sniffing (TA0006 - Credential Access).\n\nInvestigate:\n  - Read commands for the capture filter and capture_files for where it was saved.\n  - Assume credentials for the protocols in cred_ports that crossed linux_host are exposed.\n  - Tune: exclude a network-engineering account on actor_user.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "agent_hostname": "linux_host",
+      "actor_effective_username": "actor_user",
+      "action_file_name": "capture_files",
+      "action_evtlog_message": "commands"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "linux_host",
+      "actor_user"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0006 - Credential Access": [
+        "T1040 - Network Sniffing"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
   }
 ]

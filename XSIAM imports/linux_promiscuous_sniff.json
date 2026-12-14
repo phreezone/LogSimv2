@@ -1,0 +1,44 @@
+[
+  {
+    "name": "Linux \u2014 Packet Capture of Credential Traffic Written to a Hidden or Temp File",
+    "severity": "SEV_030_MEDIUM",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: Packet captures of authentication protocols to a file are a standard sniffing detection (Elastic, auditd execve); SignalBench T1040.\n//   Observed: Intruders capture Kerberos/LDAP/database/cleartext-protocol traffic to a hidden file in /tmp or /dev/shm for offline credential extraction.\n//   Measured: Benign 14 simulated days (878,173 lines, every hour at peak): 0\n//     lines match, including 64 short on-screen `tcpdump -c 500 port 443`\n//     captures. Attack 1 line. >= 1: 100% of 300 fires at random bin phase.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"COMMAND=\\S*\\b(?:tcpdump|tshark|dumpcap)\\b.*\\s-w\\s+\\S+\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        actor_user = arrayindex(regextract(_raw_log, \"sudo:\\s+(\\S+)\\s+:\\s\"), 0),\n        sudo_command = arrayindex(regextract(_raw_log, \"COMMAND=(.*)$\"), 0),\n        capture_file = arrayindex(regextract(_raw_log, \"\\s-w\\s+(\\S+)\"), 0),\n        cred_port = arrayindex(regextract(_raw_log, \"\\bport\\s+(88|389|636|21|23|110|143|445|1433|1521|3306|5432)\\b\"), 0),\n        stash = arrayindex(regextract(_raw_log, \"\\s-w\\s+((?:/tmp|/var/tmp|/dev/shm)/\\S*|\\S*/\\.[^/\\s]+)\"), 0)\n| filter actor_user != null and (cred_port != null or stash != null)\n| bin _time span = 10m\n| comp count() as event_count,\n       values(capture_file) as capture_files,\n       values(cred_port) as cred_ports,\n       values(sudo_command) as commands,\n       values(_raw_log) as events_seen\n       by _time, linux_host, actor_user\n| filter event_count >= 1\n",
+    "is_enabled": true,
+    "description": "A packet capture was written to a file through sudo, filtered on a credential-bearing protocol port (Kerberos, LDAP, FTP, Telnet, POP/IMAP, SMB, databases) or saved to a hidden or temporary file, on a Linux host.",
+    "alert_name": "Linux \u2014 Packet Capture of Credential Traffic Written to a Hidden or Temp File on $linux_host",
+    "alert_category": "CREDENTIAL_ACCESS",
+    "alert_type": null,
+    "alert_description": "What fired: A packet capture was written to a file through sudo, filtered on a credential-bearing protocol port (Kerberos, LDAP, FTP, Telnet, POP/IMAP, SMB, databases) or saved to a hidden or temporary file, on a Linux host.\n\nWhy it matters: Troubleshooting captures are short, on the service's own port and read on screen; a capture of authentication traffic saved to a hidden scratch file is credential collection. Assessed severity: Medium.\n\nMITRE ATT&CK: T1040 - Network Sniffing (TA0006 - Credential Access).\n\nInvestigate:\n  - Read commands for the capture filter and capture_files for where it was saved.\n  - Assume credentials for the protocols in cred_ports that crossed linux_host are exposed.\n  - Tune: exclude a network-engineering account on actor_user.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "agent_hostname": "linux_host",
+      "actor_effective_username": "actor_user",
+      "action_file_name": "capture_files",
+      "action_evtlog_message": "commands"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "linux_host",
+      "actor_user"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0006 - Credential Access": [
+        "T1040 - Network Sniffing"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  }
+]

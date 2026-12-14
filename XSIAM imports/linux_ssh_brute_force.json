@@ -1,0 +1,44 @@
+[
+  {
+    "name": "Linux \u2014 SSH Password Brute Force from One Source",
+    "severity": "SEV_020_LOW",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: Repeated sshd password failures from one source is the canonical brute-force detection (Cortex, fail2ban, every SIEM); SignalBench T1110.\n//   Observed: Internet-facing sshd is guessed around the clock; MaxAuthTries=6 splits each run into connections of six tries until an account falls.\n//   Measured: Benign 14 simulated days (878,173 lines, every hour at peak):\n//     842 failure lines, at most 2 per source+host per 10 min (admins\n//     mistyping from the shared jump host). Attack 12-25 failures. >= 6 (one\n//     full MaxAuthTries connection): 0 benign windows, 100% of 300 fires at\n//     random bin phase.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"Failed (?:password|keyboard-interactive/pam) for (?:invalid user )?\\S+ from \\d{1,3}(?:\\.\\d{1,3}){3} port\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        src_ip = arrayindex(regextract(_raw_log, \"Failed \\S+ for (?:invalid user )?\\S+ from (\\d{1,3}(?:\\.\\d{1,3}){3}) port\"), 0),\n        target_user = arrayindex(regextract(_raw_log, \"Failed \\S+ for (?:invalid user )?(\\S+) from\"), 0)\n| filter src_ip != null\n| bin _time span = 10m\n| comp count() as failed_attempts,\n       count_distinct(target_user) as accounts_tried,\n       values(target_user) as accounts,\n       values(_raw_log) as events_seen\n       by _time, src_ip, linux_host\n| filter failed_attempts >= 6\n",
+    "is_enabled": true,
+    "description": "One source failed SSH password authentication against one Linux host many times within 10 minutes.",
+    "alert_name": "Linux \u2014 SSH Password Brute Force from One Source on $src_ip",
+    "alert_category": "CREDENTIAL_ACCESS",
+    "alert_type": null,
+    "alert_description": "What fired: One source failed SSH password authentication against one Linux host many times within 10 minutes.\n\nWhy it matters: A person who mistypes a password fails once or twice and then gets in; a run of failures from one address is guessing, and an account that then succeeds is compromised. Assessed severity: Low.\n\nMITRE ATT&CK: T1110.001 - Brute Force: Password Guessing (TA0006 - Credential Access).\n\nInvestigate:\n  - Read accounts for the names tried and events_seen for the failure lines.\n  - Check whether any Accepted line followed from src_ip on linux_host (a guessed account) and what that session did.\n  - Tune: exclude a known scanner or monitoring address on src_ip.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "action_remote_ip": "src_ip",
+      "agent_hostname": "linux_host",
+      "actor_effective_username": "accounts",
+      "action_evtlog_message": "events_seen"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "src_ip",
+      "linux_host"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0006 - Credential Access": [
+        "T1110.001 - Brute Force: Password Guessing"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  }
+]

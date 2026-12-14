@@ -1,0 +1,43 @@
+[
+  {
+    "name": "Linux \u2014 systemd Unit File Written by Hand Through sudo",
+    "severity": "SEV_030_MEDIUM",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: A new unit file under /etc/systemd/system is a standard Linux persistence detection (Elastic, auditd -w /etc/systemd); SignalBench T1543.002.\n//   Observed: Intruders write a service named like a system daemon, daemon-reload and enable --now it; config management templates its units through its own module.\n//   Measured: Benign 14 simulated days (878,173 lines, every hour at peak): 0\n//     lines match, including 2,603 Ansible systemd-module tasks (agent units\n//     templated, daemon-reload, started). Attack 1-2 lines. >= 1: 100% of 300\n//     fires at random bin phase.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"COMMAND=.*(?:\\b(?:tee|cp|mv|install|sed|dd|ln)\\b.*|>>?\\s*)/etc/systemd/system/[^/\\s]+\\.(?:service|timer|socket|path)\\b|type=PATH .*name=./etc/systemd/system/[^\\x22/]+\\.(?:service|timer|socket|path).|COMMAND=\\S*systemctl\\s+enable\\s+--now\\s+\\S+\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        actor_user = arrayindex(regextract(_raw_log, \"sudo:\\s+(\\S+)\\s+:\\s\"), 0),\n        sudo_command = arrayindex(regextract(_raw_log, \"COMMAND=(.*)$\"), 0),\n        unit_name = coalesce(arrayindex(regextract(_raw_log, \"/etc/systemd/system/([^/\\s\\x22]+)\"), 0), arrayindex(regextract(_raw_log, \"systemctl\\s+enable\\s+--now\\s+(\\S+)\"), 0))\n| alter unit_action = if(_raw_log ~= \"systemctl\\s+enable\\s+--now\", \"unit_enable\",\n           if(_raw_log ~= \"/etc/systemd/system/\", \"unit_write\",\n           null))\n| bin _time span = 1h\n| comp sum(if(unit_action = \"unit_write\", 1, 0)) as unit_writes,\n       sum(if(unit_action = \"unit_enable\", 1, 0)) as unit_enables,\n       values(unit_name) as units,\n       values(actor_user) as actors,\n       values(sudo_command) as commands,\n       values(_raw_log) as events_seen\n       by _time, linux_host\n| filter unit_writes >= 1\n",
+    "is_enabled": true,
+    "description": "A systemd unit file under /etc/systemd/system was written through sudo (or a write recorded by auditd) on a Linux host; unit_enables shows whether it was then enabled.",
+    "alert_name": "Linux \u2014 systemd Unit File Written by Hand Through sudo on $linux_host",
+    "alert_category": "PERSISTENCE",
+    "alert_type": null,
+    "alert_description": "What fired: A systemd unit file under /etc/systemd/system was written through sudo (or a write recorded by auditd) on a Linux host; unit_enables shows whether it was then enabled.\n\nWhy it matters: Services are installed by packages and config management, not by a person typing tee into /etc/systemd/system; a hand-written unit is a persistent foothold that survives reboots. Assessed severity: Medium.\n\nMITRE ATT&CK: T1543.002 - Create or Modify System Process: Systemd Service (TA0003 - Persistence).\n\nInvestigate:\n  - Read units for the unit name and commands for how it was written and enabled.\n  - Inspect the unit's ExecStart on linux_host and its network activity.\n  - Tune: exclude a known deployment account on actors.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "agent_hostname": "linux_host",
+      "actor_effective_username": "actors",
+      "action_file_name": "units",
+      "action_evtlog_message": "commands"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "linux_host"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0003 - Persistence": [
+        "T1543.002 - Create or Modify System Process: Systemd Service"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  }
+]

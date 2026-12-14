@@ -82,18 +82,18 @@ def _pri(facility, severity):
 
 # ── Threat catalog ─────────────────────────────────────────────────────────────
 _THREATS = [
-    {"event": "wip_ssh_brute_force",   "weight": 16},
-    {"event": "wip_ssh_user_spray",    "weight": 12},
+    {"event": "ssh_brute_force",   "weight": 16},
+    {"event": "ssh_user_spray",    "weight": 12},
     {"event": "wip_root_ssh_external", "weight": 6},
-    {"event": "wip_sudo_brute",        "weight": 10},
+    {"event": "sudo_brute",        "weight": 10},
     {"event": "wip_sudo_shell",        "weight": 10},
-    {"event": "wip_authorized_keys",   "weight": 7},
-    {"event": "wip_cron_persistence",  "weight": 7},
-    {"event": "wip_user_backdoor",     "weight": 6},
-    {"event": "wip_kernel_module_load", "weight": 5},
-    {"event": "wip_promiscuous_sniff", "weight": 5},
+    {"event": "authorized_keys",   "weight": 7},
+    {"event": "cron_persistence",  "weight": 7},
+    {"event": "user_backdoor",     "weight": 6},
+    {"event": "kernel_module_load", "weight": 5},
+    {"event": "promiscuous_sniff", "weight": 5},
     {"event": "wip_ssh_lateral_hop",   "weight": 7},
-    {"event": "wip_audit_tamper",      "weight": 5},
+    {"event": "audit_tamper",      "weight": 5},
     {"event": "wip_firewall_disable",  "weight": 5},
     {"event": "disable_security_tools", "weight": 6},
     {"event": "lolbin_exec",       "weight": 5},
@@ -105,24 +105,24 @@ _THREATS = [
     {"event": "wip_selinux_permissive", "weight": 4},
     {"event": "wip_clock_change",      "weight": 3},
     {"event": "wip_sudo_group_add",    "weight": 6},
-    {"event": "wip_systemd_persistence", "weight": 6},
+    {"event": "systemd_persistence", "weight": 6},
     {"event": "wip_faillock_lockout",  "weight": 6},
     {"event": "wip_privileged_container", "weight": 4},
     {"event": "wip_cryptominer",       "weight": 5},
     {"event": "wip_setuid_crash_loop", "weight": 3},
     {"event": "wip_ptrace_attach",     "weight": 3},
     {"event": "wip_suid_backdoor",     "weight": 5},
-    {"event": "wip_ld_preload",        "weight": 4},
+    {"event": "ld_preload",        "weight": 4},
     {"event": "wip_root_password_su",  "weight": 5},
-    {"event": "wip_sshd_backdoor_config", "weight": 4},
-    {"event": "wip_internal_ssh_scan", "weight": 5},
-    {"event": "wip_internal_password_spray", "weight": 5},
-    {"event": "wip_log_clearing",      "weight": 5},
-    {"event": "wip_su_brute",          "weight": 6},
-    {"event": "wip_sudoers_nopasswd",  "weight": 5},
-    {"event": "wip_pam_backdoor",      "weight": 4},
-    {"event": "wip_wtmp_tamper",       "weight": 4},
-    {"event": "wip_account_manipulation", "weight": 4},
+    {"event": "sshd_backdoor_config", "weight": 4},
+    {"event": "internal_ssh_scan", "weight": 5},
+    {"event": "internal_password_spray", "weight": 5},
+    {"event": "log_clearing",      "weight": 5},
+    {"event": "su_brute",          "weight": 6},
+    {"event": "sudoers_nopasswd",  "weight": 5},
+    {"event": "pam_backdoor",      "weight": 4},
+    {"event": "wtmp_tamper",       "weight": 4},
+    {"event": "account_manipulation", "weight": 4},
     {"event": "linux_killchain",   "weight": 2},
     {"event": "wip_linux_ransomware_chain", "weight": 2},
     {"event": "wip_linux_fileless_implant", "weight": 2},
@@ -894,7 +894,7 @@ def _admin_extra(seq, config, ctx, user, tty):
         _sudo_end(seq)
     elif roll < 0.165:
         # Habit: try `su -`, which fails (root is locked on Ubuntu, and nobody carries the
-        # RHEL root password), then fall back to sudo -i. Twin of wip_su_brute.
+        # RHEL root password), then fall back to sudo -i. Twin of su_brute.
         tag = f"su[{_pid()}]"
         seq.gap(8, 90)
         _su_fail(seq, user, tty, tag=tag)
@@ -937,6 +937,38 @@ def _admin_extra(seq, config, ctx, user, tty):
         seq.gap(20, 300)
         _container_down(seq, cid, veth, port_no)
         _sudo_end(seq)
+    elif roll < 0.24 and _domain_user(user) and user not in seq.sudo_cached:
+        # A mistyped sudo password (twin of sudo_brute). pam_sss logs the miss; sudo's
+        # own "N incorrect password attempt(s)" line is written only when it gives up or the
+        # person aborts at the prompt, which a few do here after one miss.
+        cmd = random.choice(_ROLE_COMMANDS.get(host.get("role"), []) + _COMMON_COMMANDS[_distro(host)])
+        seq.gap(8, 90)
+        _pam_auth(seq, "sudo", "sudo", f"/dev/pts/{tty}", user, False, logname=user, uid=_uid(user),
+                  ruser=user)
+        seq.gap(2, 6)
+        if random.random() < 0.2:
+            seq.add(_AUTHPRIV, _ALERT, "sudo",
+                    f"   {user} : 1 incorrect password attempt ; TTY=pts/{tty} ; PWD={_home(user)} ; "
+                    f"USER=root ; COMMAND={cmd}")
+        else:
+            _sudo(seq, user, cmd, tty=tty)
+            seq.gap(0.2, 4)
+            _sudo_end(seq)
+    elif roll < 0.27:
+        # Reading the files an intruder would write (read-only twin of ld_preload,
+        # pam_backdoor, authorized_keys, sudoers_nopasswd, wtmp_tamper): the
+        # path is on the sudo line, but no write verb or redirect precedes it.
+        seq.gap(8, 90)
+        _sudo(seq, user, random.choice(_CONFIG_READS), tty=tty)
+        seq.gap(0.2, 3)
+        _sudo_end(seq)
+
+
+# Read-only looks at the files the persistence/evasion threats write.
+_CONFIG_READS = ("/usr/bin/cat /etc/ld.so.preload", "/usr/bin/grep -n pam_duo /etc/pam.d/sshd",
+                 "/usr/bin/cat /root/.ssh/authorized_keys", "/usr/bin/ls -l /etc/sudoers.d",
+                 "/usr/bin/last -f /var/log/btmp -n 50", "/usr/bin/utmpdump /var/log/wtmp",
+                 "/usr/bin/lastb -n 50")
 
 
 _USERMOD_DONE = {}
@@ -1055,7 +1087,7 @@ _UNITS_DEPLOYED = {}
 
 def _ansible_service_deploy(seq, sid):
     """The systemd module with daemon_reload and state=started after a role templated a
-    new unit file: the twin of wip_systemd_persistence. Each agent once per host."""
+    new unit file: the twin of systemd_persistence. Each agent once per host."""
     h = seq.host
     done = _UNITS_DEPLOYED.setdefault(h["hostname"], set())
     free = [u for u in _AGENT_UNITS if u[0] not in done]
@@ -1093,7 +1125,7 @@ def _node_exporter_start(seq):
 
 def _ansible_rsyslog_restart(seq):
     """A handler restarting rsyslog after its config changed: the twin of rsyslog being
-    stopped (wip_audit_tamper), except it comes straight back."""
+    stopped (audit_tamper), except it comes straight back."""
     h = seq.host
     ident = _systemd_ident(h, "rsyslog.service", "System Logging Service")
     _systemd(seq, f"Stopping {ident}...")
@@ -1754,7 +1786,7 @@ _PARTNERS_MADE = set()
 def _b_sftp_onboard(config, ctx):
     """IT setting up a new partner's chrooted SFTP login: a local no-shell account in the
     sftponly group, a password, and its upload directory. The benign twin of a local
-    account created through sudo (wip_user_backdoor) -- but no shell, no admin group, and
+    account created through sudo (user_backdoor) -- but no shell, no admin group, and
     it is never used to open an interactive session. Each name once."""
     hosts = _hosts_by_role(config, "sftp")
     free = [n for n in _NEW_PARTNERS if n not in _PARTNERS_MADE]
@@ -1798,7 +1830,7 @@ def _ptrace_notice(seq, target_cmd, agent_cmd):
 def _b_cm_sweep(config, ctx):
     """Config management (Ansible) touching the whole estate from the automation host:
     short publickey sessions on many servers within a few seconds. The false-positive
-    neighbour of wip_internal_ssh_scan -- same shape, but authenticated and from the known
+    neighbour of internal_ssh_scan -- same shape, but authenticated and from the known
     control node, not bare connections from a workstation."""
     src = _automation_host(config)
     hosts = [h for h in _hosts(config) if h["ip"] != src]
@@ -2978,7 +3010,7 @@ def _t_pam_backdoor(config, ctx):
 
 def _t_wtmp_tamper(config, ctx):
     """The binary login records cleared through sudo (`truncate -s 0` on wtmp/btmp/lastlog),
-    so `last`/`lastb` no longer show the intruder's sessions. Distinct from wip_log_clearing,
+    so `last`/`lastb` no longer show the intruder's sessions. Distinct from log_clearing,
     which clears the text/journal auth logs."""
     seq, user, src, pid, port, sid, tty = _human_session(config, ctx)
     target = random.choice(("/var/log/wtmp", "/var/log/btmp", "/var/log/lastlog"))
@@ -3331,18 +3363,18 @@ def _t_linux_killchain(config, ctx):
 
 
 _THREAT_FUNCS = {
-    "wip_ssh_brute_force":   _t_ssh_brute_force,
-    "wip_ssh_user_spray":    _t_ssh_user_spray,
+    "ssh_brute_force":   _t_ssh_brute_force,
+    "ssh_user_spray":    _t_ssh_user_spray,
     "wip_root_ssh_external": _t_root_ssh_external,
-    "wip_sudo_brute":        _t_sudo_brute,
+    "sudo_brute":        _t_sudo_brute,
     "wip_sudo_shell":        _t_sudo_shell,
-    "wip_authorized_keys":   _t_authorized_keys,
-    "wip_cron_persistence":  _t_cron_persistence,
-    "wip_user_backdoor":     _t_user_backdoor,
-    "wip_kernel_module_load": _t_kernel_module_load,
-    "wip_promiscuous_sniff": _t_promiscuous_sniff,
+    "authorized_keys":   _t_authorized_keys,
+    "cron_persistence":  _t_cron_persistence,
+    "user_backdoor":     _t_user_backdoor,
+    "kernel_module_load": _t_kernel_module_load,
+    "promiscuous_sniff": _t_promiscuous_sniff,
     "wip_ssh_lateral_hop":   _t_ssh_lateral_hop,
-    "wip_audit_tamper":      _t_audit_tamper,
+    "audit_tamper":      _t_audit_tamper,
     "wip_firewall_disable":  _t_firewall_disable,
     "disable_security_tools": _t_disable_security_tools,
     "lolbin_exec":       _t_lolbin_exec,
@@ -3354,24 +3386,24 @@ _THREAT_FUNCS = {
     "wip_selinux_permissive": _t_selinux_permissive,
     "wip_clock_change":      _t_clock_change,
     "wip_sudo_group_add":    _t_sudo_group_add,
-    "wip_systemd_persistence": _t_systemd_persistence,
+    "systemd_persistence": _t_systemd_persistence,
     "wip_faillock_lockout":  _t_faillock_lockout,
     "wip_privileged_container": _t_privileged_container,
     "wip_cryptominer":       _t_cryptominer,
     "wip_setuid_crash_loop": _t_setuid_crash_loop,
     "wip_ptrace_attach":     _t_ptrace_attach,
     "wip_suid_backdoor":     _t_suid_backdoor,
-    "wip_ld_preload":        _t_ld_preload,
+    "ld_preload":        _t_ld_preload,
     "wip_root_password_su":  _t_root_password_su,
-    "wip_sshd_backdoor_config": _t_sshd_backdoor_config,
-    "wip_internal_ssh_scan": _t_internal_ssh_scan,
-    "wip_internal_password_spray": _t_internal_password_spray,
-    "wip_log_clearing":      _t_log_clearing,
-    "wip_su_brute":          _t_su_brute,
-    "wip_sudoers_nopasswd":  _t_sudoers_nopasswd,
-    "wip_pam_backdoor":      _t_pam_backdoor,
-    "wip_wtmp_tamper":       _t_wtmp_tamper,
-    "wip_account_manipulation": _t_account_manipulation,
+    "sshd_backdoor_config": _t_sshd_backdoor_config,
+    "internal_ssh_scan": _t_internal_ssh_scan,
+    "internal_password_spray": _t_internal_password_spray,
+    "log_clearing":      _t_log_clearing,
+    "su_brute":          _t_su_brute,
+    "sudoers_nopasswd":  _t_sudoers_nopasswd,
+    "pam_backdoor":      _t_pam_backdoor,
+    "wtmp_tamper":       _t_wtmp_tamper,
+    "account_manipulation": _t_account_manipulation,
     "linux_killchain":   _t_linux_killchain,
     "wip_linux_ransomware_chain": _t_linux_ransomware_chain,
     "wip_linux_fileless_implant": _t_linux_fileless_implant,

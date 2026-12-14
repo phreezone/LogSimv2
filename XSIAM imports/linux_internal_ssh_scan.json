@@ -1,0 +1,42 @@
+[
+  {
+    "name": "Linux \u2014 SSH Sweep: One Source Touches Many Linux Servers Without Signing In",
+    "severity": "SEV_020_LOW",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: Many hosts' sshd seeing a bare, unauthenticated connection from one source in seconds is a horizontal port sweep (Cortex Port Scan, NIDS).\n//   Observed: An inside workstation banner-grabs sshd across the server estate in seconds; the monitoring check and the weekly credentialed scan touch one server at a time.\n//   Measured: Benign 14 simulated days (878,173 lines, every hour at peak):\n//     9,758 bare-connection lines (monitoring probe, weekly credentialed scan,\n//     internet noise) reach up to 6 servers per source per 10 min but spread\n//     over 8-9 minutes; a busier monitoring cadence reaches 11 servers, still\n//     spread over 6+ minutes. Attack 6-12 servers in 2-11 s. >= 5 servers\n//     within <= 60 s (each event's own time, kept before binning): 0 benign\n//     windows, 100% of 300 fires at random bin phase.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"(?:Connection closed by|banner exchange: Connection from) \\d{1,3}(?:\\.\\d{1,3}){3} port \\d+\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        src_ip = arrayindex(regextract(_raw_log, \"(?:Connection closed by|banner exchange: Connection from) (\\d{1,3}(?:\\.\\d{1,3}){3}) port\"), 0)\n| alter event_time = _time\n| filter src_ip != null\n| bin _time span = 10m\n| comp count_distinct(linux_host) as servers_touched,\n       count() as probes,\n       values(linux_host) as servers,\n       values(_raw_log) as events_seen,\n       min(event_time) as first_seen,\n       max(event_time) as last_seen\n       by _time, src_ip\n| alter sweep_seconds = timestamp_diff(last_seen, first_seen, \"SECOND\")\n| filter servers_touched >= 5 and sweep_seconds <= 60\n",
+    "is_enabled": true,
+    "description": "One source opened bare SSH connections (no authentication attempt) to many Linux servers within seconds.",
+    "alert_name": "Linux \u2014 SSH Sweep: One Source Touches Many Linux Servers Without Signing In on $src_ip",
+    "alert_category": "DISCOVERY",
+    "alert_type": null,
+    "alert_description": "What fired: One source opened bare SSH connections (no authentication attempt) to many Linux servers within seconds.\n\nWhy it matters: Monitoring probes and the vulnerability scanner reach servers one at a time, minutes apart; a sweep across the estate inside a minute is discovery ahead of lateral movement. Assessed severity: Low.\n\nMITRE ATT&CK: T1046 - Network Service Discovery (TA0007 - Discovery).\n\nInvestigate:\n  - Identify the asset at src_ip and whether it has any reason to reach these servers.\n  - Read servers for the sweep's spread and sweep_seconds for its speed.\n  - Check src_ip for follow-on sign-in attempts (password spray, brute force).\n  - Tune: exclude a scanner or monitoring host on src_ip.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "action_remote_ip": "src_ip",
+      "agent_hostname": "servers",
+      "action_evtlog_message": "events_seen"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "src_ip"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0007 - Discovery": [
+        "T1046 - Network Service Discovery"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  }
+]

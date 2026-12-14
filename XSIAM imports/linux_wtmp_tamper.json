@@ -1,0 +1,43 @@
+[
+  {
+    "name": "Linux \u2014 Binary Login Records (wtmp/btmp/lastlog) Cleared",
+    "severity": "SEV_030_MEDIUM",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: Emptying wtmp/btmp/lastlog is a recognised anti-forensics detection (auditd -w /var/log/wtmp, Elastic); SignalBench T1070.\n//   Observed: Intruders truncate the binary login records so `last`/`lastb` no longer show their sessions or the failed attempts that preceded them.\n//   Measured: Benign 14 simulated days (878,173 lines, every hour at peak): 0\n//     lines match, including 370 reads of the login records (last -f btmp,\n//     utmpdump wtmp, lastb). Attack 1-2 lines. >= 1: 100% of 300 fires at\n//     random bin phase.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"COMMAND=.*(?:\\b(?:truncate|shred|rm|cp|dd|tee)\\b.*|>\\s*)/var/(?:log|run)/(?:wtmp|btmp|lastlog|utmp)\\b|type=PATH .*name=./var/(?:log|run)/(?:wtmp|btmp|lastlog|utmp).\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        actor_user = arrayindex(regextract(_raw_log, \"sudo:\\s+(\\S+)\\s+:\\s\"), 0),\n        sudo_command = arrayindex(regextract(_raw_log, \"COMMAND=(.*)$\"), 0),\n        login_record = arrayindex(regextract(_raw_log, \"/var/(?:log|run)/(wtmp|btmp|lastlog|utmp)\"), 0)\n| bin _time span = 10m\n| comp count() as event_count,\n       values(login_record) as login_records,\n       values(actor_user) as actors,\n       values(sudo_command) as commands,\n       values(_raw_log) as events_seen\n       by _time, linux_host\n| filter event_count >= 1\n",
+    "is_enabled": true,
+    "description": "A binary login record (wtmp, btmp, lastlog or utmp) was emptied or removed by hand on a Linux host.",
+    "alert_name": "Linux \u2014 Binary Login Records (wtmp/btmp/lastlog) Cleared on $linux_host",
+    "alert_category": "EVASION",
+    "alert_type": null,
+    "alert_description": "What fired: A binary login record (wtmp, btmp, lastlog or utmp) was emptied or removed by hand on a Linux host.\n\nWhy it matters: These files are rotated by logrotate, never emptied by a person; clearing them erases who signed in and from where. Assessed severity: Medium.\n\nMITRE ATT&CK: T1070.002 - Indicator Removal: Clear Linux or Mac System Logs (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Read login_records and commands; rebuild the session history from sshd lines in the collector.\n  - Pivot to actors' sessions on linux_host in the hour before.\n  - Tune: exclude a housekeeping account on actors.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "agent_hostname": "linux_host",
+      "actor_effective_username": "actors",
+      "action_file_name": "login_records",
+      "action_evtlog_message": "events_seen"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "linux_host"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0005 - Defense Evasion": [
+        "T1070.002 - Indicator Removal: Clear Linux or Mac System Logs"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  }
+]

@@ -1,0 +1,42 @@
+[
+  {
+    "name": "Linux \u2014 Linux Authentication Logs or Journal Cleared",
+    "severity": "SEV_030_MEDIUM",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: Truncating auth logs, vacuuming the journal to nothing and editing the forwarding rule are standard log-clearing detections (Elastic, Cortex); SignalBench T1070.002.\n//   Observed: Intruders cover their tracks with journalctl --vacuum-time=1s, truncate -s 0 /var/log/auth.log, or sed out the @@collector line and restart rsyslog.\n//   Measured: Benign 14 simulated days (878,173 lines, every hour at peak): 0\n//     lines match, including 177 `journalctl --vacuum-size=2G` and 2,474\n//     logrotate lines. Attack 1-2 lines. >= 1: 100% of 300 fires at random bin\n//     phase.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"COMMAND=\\S*journalctl\\s+.*--vacuum-(?:time=\\d+s|size=\\d+[KM]?)\\b|COMMAND=.*(?:\\b(?:truncate|shred|rm|cp|dd|tee)\\b.*|>\\s*)/var/log/(?:auth\\.log|secure|messages|syslog|audit/audit\\.log)\\b|COMMAND=.*\\bsed\\s+-i\\S*\\s+.*/etc/r?syslog(?:-ng)?(?:\\.conf|\\.d/)|type=PATH .*name=./var/log/(?:auth\\.log|secure|messages|syslog|audit/audit\\.log).\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        actor_user = arrayindex(regextract(_raw_log, \"sudo:\\s+(\\S+)\\s+:\\s\"), 0),\n        sudo_command = arrayindex(regextract(_raw_log, \"COMMAND=(.*)$\"), 0)\n| alter method = if(_raw_log ~= \"vacuum\", \"journal_vacuumed\",\n           if(_raw_log ~= \"syslog(?:-ng)?(?:\\.conf|\\.d/)\", \"forwarding_rule_removed\",\n           if(_raw_log ~= \"/var/log/\", \"log_file_erased\",\n           null)))\n| bin _time span = 10m\n| comp count() as event_count,\n       values(method) as methods,\n       values(actor_user) as actors,\n       values(sudo_command) as commands,\n       values(_raw_log) as events_seen\n       by _time, linux_host\n| filter event_count >= 1\n",
+    "is_enabled": true,
+    "description": "Authentication/system logs were emptied, the journal was vacuumed to almost nothing, or the syslog forwarding rule was edited out, by hand on a Linux host.",
+    "alert_name": "Linux \u2014 Linux Authentication Logs or Journal Cleared on $linux_host",
+    "alert_category": "EVASION",
+    "alert_type": null,
+    "alert_description": "What fired: Authentication/system logs were emptied, the journal was vacuumed to almost nothing, or the syslog forwarding rule was edited out, by hand on a Linux host.\n\nWhy it matters: Log housekeeping is size-based vacuums and logrotate; emptying the auth log or the journal by hand removes the record of what was just done. Assessed severity: Medium.\n\nMITRE ATT&CK: T1070.002 - Indicator Removal: Clear Linux or Mac System Logs (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Read methods and commands; recover the lost window from the collector's copy.\n  - Pivot to what actors did on linux_host just before the clearing.\n  - Tune: exclude a housekeeping account on actors.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "agent_hostname": "linux_host",
+      "actor_effective_username": "actors",
+      "action_evtlog_message": "events_seen"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "linux_host"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0005 - Defense Evasion": [
+        "T1070.002 - Indicator Removal: Clear Linux or Mac System Logs"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  }
+]

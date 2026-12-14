@@ -1,0 +1,42 @@
+[
+  {
+    "name": "Linux \u2014 sshd Configuration Changed by Hand (Root Login or Extra Port)",
+    "severity": "SEV_030_MEDIUM",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: Hand edits to sshd_config / sshd_config.d are a recognised SSH-backdoor detection (auditd -w /etc/ssh, Elastic); SignalBench T1556.\n//   Observed: Intruders drop a config that re-enables PermitRootLogin and opens a second port, restart sshd and come back as root; on RHEL the unlabelled port fails to bind.\n//   Measured: Benign 14 simulated days (878,173 lines, every hour at peak): 0\n//     lines match, including 2,142 scanner `cat /etc/ssh/sshd_config` reads\n//     and Ansible template tasks with their sshd reloads. Attack 1-2 config\n//     writes. >= 1: 100% of 300 fires at random bin phase.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"COMMAND=.*(?:\\b(?:tee|cp|mv|install|sed|dd|ln)\\b.*|>>?\\s*)/etc/ssh/sshd_config|type=PATH .*name=./etc/ssh/sshd_config|sshd\\[\\d+\\]: Server listening on \\S+ port (?:[013-9]\\d*|2|2[013-9]\\d*|22\\d+)\\b|sshd\\[\\d+\\]: error: Bind to port \\d+ on \\S+ failed\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        actor_user = arrayindex(regextract(_raw_log, \"sudo:\\s+(\\S+)\\s+:\\s\"), 0),\n        sudo_command = arrayindex(regextract(_raw_log, \"COMMAND=(.*)$\"), 0),\n        alt_port = coalesce(arrayindex(regextract(_raw_log, \"Server listening on \\S+ port (\\d+)\"), 0), arrayindex(regextract(_raw_log, \"Bind to port (\\d+) on\"), 0))\n| alter sshd_stage = if(_raw_log ~= \"Server listening on|Bind to port\", \"alt_listener\",\n           if(_raw_log ~= \"sshd_config\", \"config_write\",\n           null))\n| bin _time span = 1h\n| comp sum(if(sshd_stage = \"config_write\", 1, 0)) as config_writes,\n       sum(if(sshd_stage = \"alt_listener\", 1, 0)) as alt_listeners,\n       values(alt_port) as alt_ports,\n       values(actor_user) as actors,\n       values(sudo_command) as commands,\n       values(_raw_log) as events_seen\n       by _time, linux_host\n| filter config_writes >= 1\n",
+    "is_enabled": true,
+    "description": "sshd's configuration (sshd_config or a drop-in under sshd_config.d) was written by hand through sudo, or a write was recorded by auditd, on a Linux host; alt_ports shows any non-22 port sshd then listened on or failed to bind.",
+    "alert_name": "Linux \u2014 sshd Configuration Changed by Hand (Root Login or Extra Port) on $linux_host",
+    "alert_category": "PERSISTENCE",
+    "alert_type": null,
+    "alert_description": "What fired: sshd's configuration (sshd_config or a drop-in under sshd_config.d) was written by hand through sudo, or a write was recorded by auditd, on a Linux host; alt_ports shows any non-22 port sshd then listened on or failed to bind.\n\nWhy it matters: sshd's configuration is owned by config management and only read by scanners; a hand-written drop-in that opens root login or a second port is a back door. Assessed severity: Medium.\n\nMITRE ATT&CK: T1556 - Modify Authentication Process (TA0003 - Persistence).\n\nInvestigate:\n  - Read commands and alt_ports, then inspect /etc/ssh/sshd_config.d on linux_host.\n  - Look for a root sign-in after the restart and from where.\n  - Tune: exclude a hardening account on actors only with a change ticket.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "agent_hostname": "linux_host",
+      "actor_effective_username": "actors",
+      "action_evtlog_message": "events_seen"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "linux_host"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0003 - Persistence": [
+        "T1556 - Modify Authentication Process"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  }
+]

@@ -1,0 +1,42 @@
+[
+  {
+    "name": "Linux \u2014 Cron Job Downloads and Executes a Payload",
+    "severity": "SEV_030_MEDIUM",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: A cron job that pipes a download into a shell or opens /dev/tcp is a standard Linux persistence/C2 detection (Elastic, Falco); SignalBench T1053.003.\n//   Observed: Intruders and coin-miner droppers install a root cron job that re-fetches their payload every minute (curl|bash, wget && chmod +x, bash -i >& /dev/tcp).\n//   Measured: Benign 14 simulated days (878,173 lines, every hour at peak): 0\n//     lines match among 39,624 cron lines (run-parts, certbot, backups,\n//     workspace cleanup). Attack 1 payload run. >= 1: 100% of 300 fires at\n//     random bin phase. Also fires on the miner and on the kill-chain,\n//     ransomware and C2 chains, which carry the same dropper.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"crontab\\[\\d+\\]: \\(\\S+\\) (?:REPLACE|BEGIN EDIT)|COMMAND=\\S*crontab\\s+(?:-u\\s+\\S+\\s+)?-e\\b|CROND?\\[\\d+\\]: \\(\\S+\\) CMD \\(.*(?:(?:curl|wget)\\b.*\\|\\s*(?:ba|da)?sh\\b|/dev/tcp/|\\bchmod\\s+\\+x\\b|base64\\s+-d.*\\|\\s*(?:ba)?sh)\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        actor_user = arrayindex(regextract(_raw_log, \"sudo:\\s+(\\S+)\\s+:\\s\"), 0),\n        cron_command = arrayindex(regextract(_raw_log, \"CMD \\((.*)\\)\\s*$\"), 0)\n| alter cron_stage = if(_raw_log ~= \"CROND?\\[\\d+\\]: \\(\\S+\\) CMD \\(\", \"payload_run\",\n           if(_raw_log ~= \"crontab\", \"crontab_edit\",\n           null))\n| bin _time span = 1h\n| comp sum(if(cron_stage = \"payload_run\", 1, 0)) as payload_runs,\n       sum(if(cron_stage = \"crontab_edit\", 1, 0)) as crontab_edits,\n       values(cron_command) as cron_commands,\n       values(actor_user) as actors,\n       values(_raw_log) as events_seen\n       by _time, linux_host\n| filter payload_runs >= 1\n",
+    "is_enabled": true,
+    "description": "A cron job on a Linux host downloaded and executed a payload (curl/wget piped to a shell, a fetched file made executable and run, or a /dev/tcp reverse shell).",
+    "alert_name": "Linux \u2014 Cron Job Downloads and Executes a Payload on $linux_host",
+    "alert_category": "PERSISTENCE",
+    "alert_type": null,
+    "alert_description": "What fired: A cron job on a Linux host downloaded and executed a payload (curl/wget piped to a shell, a fetched file made executable and run, or a /dev/tcp reverse shell).\n\nWhy it matters: Scheduled maintenance runs local scripts; a cron job that fetches code from the network and runs it is persistence for a dropper or a reverse shell. crontab_edits shows whether root's crontab was edited by hand in the same hour. Assessed severity: Medium.\n\nMITRE ATT&CK: T1053.003 - Scheduled Task/Job: Cron (TA0003 - Persistence).\n\nInvestigate:\n  - Read cron_commands for the payload URL or C2 address and pivot on it in the firewall/proxy feeds.\n  - Check crontab_edits and actors for who installed the job, and remove it.\n  - Tune: exclude a vetted bootstrap job by its command on cron_commands.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "agent_hostname": "linux_host",
+      "actor_effective_username": "actors",
+      "action_evtlog_message": "cron_commands"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "linux_host"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0003 - Persistence": [
+        "T1053.003 - Scheduled Task/Job: Cron"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  }
+]

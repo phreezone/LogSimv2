@@ -1,0 +1,43 @@
+[
+  {
+    "name": "Linux \u2014 Service Account Armed for Interactive Use",
+    "severity": "SEV_030_MEDIUM",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: Giving a no-login account a shell and clearing its lock/expiry is a recognised account-manipulation detection (auditd, Elastic); SignalBench T1098.\n//   Observed: Intruders revive a dormant or service account (svc_backup, deploy, postgres): nologin -> /bin/bash, chage -E -1, passwd -u, then sign in as it.\n//   Measured: Benign 14 simulated days (878,173 lines, every hour at peak): 0\n//     lines match (usermod -aG docker for the deploy account, service-account\n//     password rotations). Attack 2-3 distinct steps. >= 2 steps: 100% of 300\n//     fires at random bin phase.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"usermod\\[\\d+\\]: change user '[^']+' shell from \\S*(?:nologin|/false) to |COMMAND=\\S*usermod\\s+(?:-\\S+\\s+)*-s\\s+\\S*/(?:ba|z|da|k|c|tc)?sh\\s+\\S+|COMMAND=\\S*chage\\s+.*-E\\s*-1\\b|COMMAND=\\S*passwd\\s+-u\\s+\\S+|COMMAND=\\S*usermod\\s+.*--unlock\\b\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        actor_user = arrayindex(regextract(_raw_log, \"sudo:\\s+(\\S+)\\s+:\\s\"), 0),\n        sudo_command = arrayindex(regextract(_raw_log, \"COMMAND=(.*)$\"), 0),\n        target_account = coalesce(arrayindex(regextract(_raw_log, \"change user '([^']+)'\"), 0), arrayindex(regextract(_raw_log, \"COMMAND=\\S.*\\s(\\S+)$\"), 0))\n| alter manip_step = if(_raw_log ~= \"chage\\s\", \"expiry_cleared\",\n           if(_raw_log ~= \"passwd\\s+-u\\s|usermod\\s+.*--unlock\\b\", \"unlocked\",\n           if(_raw_log ~= \"shell from|usermod\\s\", \"shell_enabled\",\n           null)))\n| filter target_account != null\n| bin _time span = 1h\n| comp count_distinct(manip_step) as steps,\n       count() as event_count,\n       values(manip_step) as changes,\n       values(actor_user) as actors,\n       values(sudo_command) as commands,\n       values(_raw_log) as events_seen\n       by _time, linux_host, target_account\n| filter steps >= 2\n",
+    "is_enabled": true,
+    "description": "One account on a Linux host had two or more of: a no-login shell replaced by an interactive shell, its expiry cleared, its password unlocked \u2014 within an hour.",
+    "alert_name": "Linux \u2014 Service Account Armed for Interactive Use on $linux_host",
+    "alert_category": "PERSISTENCE",
+    "alert_type": null,
+    "alert_description": "What fired: One account on a Linux host had two or more of: a no-login shell replaced by an interactive shell, its expiry cleared, its password unlocked \u2014 within an hour.\n\nWhy it matters: Service accounts are created without a shell and are not unlocked by hand; arming one for interactive login gives an intruder an inconspicuous account to return as. Assessed severity: Medium.\n\nMITRE ATT&CK: T1098 - Account Manipulation (TA0003 - Persistence).\n\nInvestigate:\n  - Read changes and commands for what was done to target_account.\n  - Look for sign-ins as target_account after the change; reset and re-lock it.\n  - Tune: exclude a provisioning account on actors.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "agent_hostname": "linux_host",
+      "actor_effective_username": "target_account",
+      "action_evtlog_message": "events_seen"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "linux_host",
+      "target_account"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0003 - Persistence": [
+        "T1098 - Account Manipulation"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  }
+]

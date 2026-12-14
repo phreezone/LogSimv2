@@ -1,0 +1,43 @@
+[
+  {
+    "name": "Linux \u2014 Repeated sudo Password Failures (sudo Brute Force)",
+    "severity": "SEV_020_LOW",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: sudo's own 'N incorrect password attempts' record is the standard signal for sudo password guessing (auditd/PAM, Cortex); SignalBench T1110.\n//   Observed: An intruder holding a session but not the user's password guesses at the sudo prompt three tries at a time; a person who mistypes gets in next try.\n//   Measured: Benign 14 simulated days (878,173 lines, every hour at peak): 27\n//     sudo give-ups after one miss, at most 1 wrong password per user+host per\n//     hour. Attack 6-12 in 2-4 three-strike rounds. >= 4 per hour (more than\n//     one round): 0 benign windows, 100% of 300 fires at random bin phase; a\n//     10-minute span missed two-round attacks split across a bin.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"sudo:\\s+\\S+\\s+:\\s+\\d+ incorrect password attempts?\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        actor_user = arrayindex(regextract(_raw_log, \"sudo:\\s+(\\S+)\\s+:\\s+\\d+ incorrect\"), 0),\n        wrong_passwords_n = to_integer(arrayindex(regextract(_raw_log, \":\\s+(\\d+) incorrect password attempt\"), 0)),\n        sudo_command = arrayindex(regextract(_raw_log, \"COMMAND=(.*)$\"), 0)\n| filter actor_user != null\n| bin _time span = 1h\n| comp sum(wrong_passwords_n) as wrong_passwords,\n       count() as failed_rounds,\n       values(sudo_command) as commands,\n       values(_raw_log) as events_seen\n       by _time, linux_host, actor_user\n| filter wrong_passwords >= 4\n",
+    "is_enabled": true,
+    "description": "One user gave sudo many wrong passwords on one Linux host within 10 minutes, across repeated three-strike rounds.",
+    "alert_name": "Linux \u2014 Repeated sudo Password Failures (sudo Brute Force) on $linux_host",
+    "alert_category": "CREDENTIAL_ACCESS",
+    "alert_type": null,
+    "alert_description": "What fired: One user gave sudo many wrong passwords on one Linux host within 10 minutes, across repeated three-strike rounds.\n\nWhy it matters: A mistyped sudo password succeeds on the next try and sudo only records a give-up; round after round of wrong passwords is someone without the password guessing it. Assessed severity: Low.\n\nMITRE ATT&CK: T1110.001 - Brute Force: Password Guessing (TA0006 - Credential Access).\n\nInvestigate:\n  - Read commands for what sudo was asked to run and events_seen for the rounds.\n  - Check where actor_user's session came from (the sshd Accepted line) \u2014 a session whose owner cannot type their own password is a stolen session or key.\n  - Tune: exclude a known automation account on actor_user.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "agent_hostname": "linux_host",
+      "actor_effective_username": "actor_user",
+      "action_evtlog_message": "events_seen"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "linux_host",
+      "actor_user"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0006 - Credential Access": [
+        "T1110.001 - Brute Force: Password Guessing"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  }
+]

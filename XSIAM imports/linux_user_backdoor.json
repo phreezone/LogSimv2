@@ -1,0 +1,42 @@
+[
+  {
+    "name": "Linux \u2014 Local Account Created with Root UID or Admin Group",
+    "severity": "SEV_030_MEDIUM",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: A new local account with UID 0 or in sudo/wheel is a standard Linux persistence detection (auditd, Cortex, Elastic); SignalBench T1136.001.\n//   Observed: Intruders add a plausibly named local admin (sysadm, supp0rt) or a second UID 0 account, set its password and sign in with it later.\n//   Measured: Benign 14 simulated days (878,173 lines, every hour at peak): 0\n//     lines match, including SFTP partner onboarding (useradd -G sftponly,\n//     nologin) and Ansible system accounts (useradd -r). Attack 2 lines. >= 1:\n//     100% of 300 fires at random bin phase.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"useradd\\[\\d+\\]: new user: name=[^,]+, UID=0,|useradd\\[\\d+\\]: add '[^']+' to group '(?:sudo|wheel|root|adm)'|COMMAND=\\S*useradd\\s+.*(?:-o\\s+-u\\s*0\\b|-u\\s*0\\s+-o\\b|-G\\s+\\S*\\b(?:sudo|wheel|root)\\b)\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        actor_user = arrayindex(regextract(_raw_log, \"sudo:\\s+(\\S+)\\s+:\\s\"), 0),\n        sudo_command = arrayindex(regextract(_raw_log, \"COMMAND=(.*)$\"), 0),\n        new_account = coalesce(arrayindex(regextract(_raw_log, \"new user: name=([^,]+),\"), 0), arrayindex(regextract(_raw_log, \"add '([^']+)' to group\"), 0), arrayindex(regextract(_raw_log, \"COMMAND=\\S*useradd\\s.*\\s(\\S+)$\"), 0))\n| bin _time span = 10m\n| comp count() as event_count,\n       values(new_account) as new_accounts,\n       values(actor_user) as actors,\n       values(sudo_command) as commands,\n       values(_raw_log) as events_seen\n       by _time, linux_host\n| filter event_count >= 1\n",
+    "is_enabled": true,
+    "description": "A local account was created with UID 0 or straight into the sudo/wheel/root admin group on a Linux host.",
+    "alert_name": "Linux \u2014 Local Account Created with Root UID or Admin Group on $linux_host",
+    "alert_category": "PERSISTENCE",
+    "alert_type": null,
+    "alert_description": "What fired: A local account was created with UID 0 or straight into the sudo/wheel/root admin group on a Linux host.\n\nWhy it matters: Domain users get admin rights through SSSD/AD groups and service accounts are created without a shell; a new local account with root's UID or admin rights is a back door that survives a domain password reset. Assessed severity: Medium.\n\nMITRE ATT&CK: T1136.001 - Create Account: Local Account (TA0003 - Persistence).\n\nInvestigate:\n  - Read new_accounts and commands; a second UID 0 account is never legitimate.\n  - Look for sign-ins by the new account and lock or remove it.\n  - Tune: exclude a provisioning account on actors.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "agent_hostname": "linux_host",
+      "actor_effective_username": "new_accounts",
+      "action_evtlog_message": "events_seen"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "linux_host"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0003 - Persistence": [
+        "T1136.001 - Create Account: Local Account"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  }
+]

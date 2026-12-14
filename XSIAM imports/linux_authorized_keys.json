@@ -1,0 +1,43 @@
+[
+  {
+    "name": "Linux \u2014 SSH authorized_keys Written Through sudo",
+    "severity": "SEV_030_MEDIUM",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: A write to an authorized_keys file is a top Linux persistence detection (Elastic, auditd -w ~/.ssh, Cortex); SignalBench T1098.004.\n//   Observed: Intruders append their own key to root's authorized_keys and come back with it later from somewhere else; keys are normally pushed by config management.\n//   Measured: Benign 14 simulated days (878,173 lines, every hour at peak): 0\n//     lines match, including 111 `sudo cat /root/.ssh/authorized_keys` reads\n//     and 2,195 Ansible authorized_key tasks. Attack 1-2 lines. >= 1: 100% of\n//     300 fires at random bin phase.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log ~= \"COMMAND=.*(?:\\b(?:tee|cp|mv|install|sed|dd|ln)\\b.*|>>?\\s*)\\S*\\.ssh/authorized_keys2?\\b|type=PATH .*name=.[^\\x22]*/\\.ssh/authorized_keys\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        actor_user = arrayindex(regextract(_raw_log, \"sudo:\\s+(\\S+)\\s+:\\s\"), 0),\n        sudo_command = arrayindex(regextract(_raw_log, \"COMMAND=(.*)$\"), 0),\n        key_owner = coalesce(arrayindex(regextract(_raw_log, \"/home/([^/\\s\\x22]+)/\\.ssh/authorized_keys\"), 0), arrayindex(regextract(_raw_log, \"/(root)/\\.ssh/authorized_keys\"), 0))\n| bin _time span = 10m\n| comp count() as event_count,\n       values(actor_user) as actors,\n       values(key_owner) as key_owners,\n       values(sudo_command) as commands,\n       values(_raw_log) as events_seen\n       by _time, linux_host\n| filter event_count >= 1\n",
+    "is_enabled": true,
+    "description": "An authorized_keys file (root's or a user's) was written through sudo, or a write to one was recorded by auditd, on a Linux host.",
+    "alert_name": "Linux \u2014 SSH authorized_keys Written Through sudo on $linux_host",
+    "alert_category": "PERSISTENCE",
+    "alert_type": null,
+    "alert_description": "What fired: An authorized_keys file (root's or a user's) was written through sudo, or a write to one was recorded by auditd, on a Linux host.\n\nWhy it matters: Config management installs keys through its own module, not a sudo tee; a key written by hand is a back door that survives password resets. Assessed severity: Medium.\n\nMITRE ATT&CK: T1098.004 - Account Manipulation: SSH Authorized Keys (TA0003 - Persistence).\n\nInvestigate:\n  - Read key_owners for whose keys changed and actors/commands for who wrote them.\n  - Look for a later 'Accepted publickey for <key_owner>' from a new source on linux_host.\n  - Tune: exclude a known key-rotation account on actors.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "agent_hostname": "linux_host",
+      "actor_effective_username": "actors",
+      "action_file_name": "key_owners",
+      "action_evtlog_message": "events_seen"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "linux_host"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0003 - Persistence": [
+        "T1098.004 - Account Manipulation: SSH Authorized Keys"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  }
+]

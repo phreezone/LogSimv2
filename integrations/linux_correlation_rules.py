@@ -29,7 +29,7 @@ _DATASET = "linux_linux_raw"
 
 # Endpoint-security / AV agents a "kill the EDR" sweep targets. Broader than the set the
 # generator emits, so the rule generalises to a real estate. auditd is deliberately excluded
-# (its own wip_audit_tamper rule owns that signal).
+# (its own audit_tamper rule owns that signal).
 _AGENTS = (r"falcon-sensor|crowdstrike|cortex-xdr|cortex-agent|traps_pmd|cb-response|cbagentd|"
            r"carbonblack|wazuh-agent|osqueryd|osquery|falcod?|sysdig|clamd|clamav|s1agent|"
            r"sentinelone|xagt|mdatp")
@@ -379,6 +379,759 @@ _XAD_MITRE = {
 }
 
 
+# ═══ Wave 2: one single-technique rule per queued wip_ threat ═════════════════════════
+# Each rule is ONE structured spec. _w2() renders it to the dict shape the rules above use
+# (filter / common / post_filter / comp / threshold) and keeps the spec under "spec", which
+# _local_validation/linux_threshold_measure.py replays in Python over a simulated benign
+# stream (the module's real 15 s cadence, binned like the rule's `bin _time span`) and over
+# each threat fired at a random phase. Every threshold below is read off that replay against
+# the exact logic the tenant runs, and the numbers are recorded in the rule's own provenance.
+_IP = r"\d{1,3}(?:\.\d{1,3}){3}"
+# A command that WRITES the path that follows it: a write verb ahead of the path, or a shell
+# redirect. The read-only twins (cat, grep, ls, last -f, utmpdump, visudo -c) never match.
+_WRITE = r"(?:\b(?:tee|cp|mv|install|sed|dd|ln)\b.*|>>?\s*)"
+# A command that EMPTIES or removes the path that follows it.
+_ERASE = r"(?:\b(?:truncate|shred|rm|cp|dd|tee)\b.*|>\s*)"
+_SUDO_ACTOR = ("actor_user", r"sudo:\s+(\S+)\s+:\s")
+_SUDO_CMD = ("sudo_command", r"COMMAND=(.*)$")
+
+
+def _rx(rx, numeric=False):
+    """XQL for the first capture of rx (or the first of several rx that matches)."""
+    rxs = list(rx) if isinstance(rx, (list, tuple)) else [rx]
+    parts = [f'arrayindex(regextract(_raw_log, "{x}"), 0)' for x in rxs]
+    expr = parts[0] if len(parts) == 1 else "coalesce(" + ", ".join(parts) + ")"
+    return f"to_integer({expr})" if numeric else expr
+
+
+def _w2_agg(alias, kind, field):
+    if kind == "count":
+        return f"count() as {alias}"
+    if kind == "distinct":
+        return f"count_distinct({field}) as {alias}"
+    if kind == "countif":
+        col, label = field
+        return f'sum(if({col} = "{label}", 1, 0)) as {alias}'
+    return f"{kind}({field}) as {alias}"          # values / sum / min / max
+
+
+def _w2(event, threat, *, sig, fields, keys, aggs, when, span, alert_fields, classify=None,
+        require=(), require_any=(), spread=None, stage=None, **meta):
+    """stage = (extra_keys, aggs, when): a first comp by _time, keys and extra_keys whose
+    surviving rows the main comp then aggregates (e.g. accounts that failed and never got in)."""
+    fields = [f if len(f) == 3 else (*f, False) for f in fields]
+    common = "| alter linux_host = " + _HOST + "".join(
+        f",\n        {n} = {_rx(rx, num)}" for n, rx, num in fields) + "\n"
+    if spread:   # bin rewrites _time to the bin start: keep each event's own time for the spread
+        common += "| alter event_time = _time\n"
+    if classify:
+        name, rules = classify
+        expr = "null"
+        for rx, label in reversed(rules):
+            expr = f'if(_raw_log ~= "{rx}", "{label}",\n           {expr})'
+        common += f"| alter {name} = {expr}\n"
+    conds = [f"{f} != null" for f in require]
+    if require_any:
+        conds.append("(" + " or ".join(f"{f} != null" for f in require_any) + ")")
+    aggs = list(aggs)
+    post_comp = None
+    when = list(when)
+    if spread:
+        alias, max_s = spread
+        aggs += [("first_seen", "min", "event_time"), ("last_seen", "max", "event_time")]
+        post_comp = f'| alter {alias} = timestamp_diff(last_seen, first_seen, "SECOND")\n'
+        when.append((alias, "<=", max_s))
+    pre_comp = None
+    if stage:
+        s_keys, s_aggs, s_when = stage
+        by = "".join(f", {k}" for k in list(keys) + list(s_keys))
+        pre_comp = ("| comp " + ",\n       ".join(_w2_agg(*a) for a in s_aggs) + f"\n       by _time{by}\n"
+                    + "| filter " + " and ".join(f"{a} {op} {v}" for a, op, v in s_when) + "\n")
+        pre_comp += "".join(f'| alter {a} = arraystring({a}, "\\n")\n'
+                            for a, kind, _ in s_aggs if kind == "values")
+    spec = dict(sig=sig, fields=fields, classify=classify, require=tuple(require),
+                require_any=tuple(require_any), keys=list(keys), aggs=aggs, when=when,
+                span=span, spread=spread, stage=stage)
+    return dict(
+        pre_comp=pre_comp,
+        event=event, threat=threat, spec=spec, keys=list(keys), span=span,
+        filter=f'_raw_log ~= "{sig}"', common=common,
+        post_filter=" and ".join(conds) or None,
+        comp=",\n       ".join(_w2_agg(*a) for a in aggs),
+        post_comp=post_comp,
+        threshold=" and ".join(f"{a} {op} {v}" for a, op, v in when),
+        metric=when[0][0], alert_fields=alert_fields, **meta)
+
+
+def _inv(*lines, tune):
+    return "".join(f"  - {ln}\n" for ln in lines) + f"  - Tune: {tune}"
+
+
+_WAVE2 = [
+    # ── Credential access: guessing ──────────────────────────────────────────────
+    _w2("ssh_brute_force", "ssh_brute_force",
+        title="SSH Password Brute Force from One Source",
+        category="CREDENTIAL_ACCESS", tactic="TA0006 - Credential Access",
+        techniques=["T1110.001 - Brute Force: Password Guessing"],
+        sig=r"Failed (?:password|keyboard-interactive/pam) for (?:invalid user )?\S+ from " + _IP + r" port",
+        fields=[("src_ip", r"Failed \S+ for (?:invalid user )?\S+ from (" + _IP + r") port"),
+                ("target_user", r"Failed \S+ for (?:invalid user )?(\S+) from")],
+        require=["src_ip"], keys=["src_ip", "linux_host"],
+        aggs=[("failed_attempts", "count", None), ("accounts_tried", "distinct", "target_user"),
+              ("accounts", "values", "target_user"), ("events_seen", "values", "_raw_log")],
+        when=[("failed_attempts", ">=", 6)], span="10m",
+        alert_fields={"action_remote_ip": "src_ip", "agent_hostname": "linux_host",
+                      "actor_effective_username": "accounts", "action_evtlog_message": "events_seen"},
+        provenance=dict(
+            corroborated="Repeated sshd password failures from one source is the canonical "
+                         "brute-force detection (Cortex, fail2ban, every SIEM); SignalBench T1110.",
+            observed="Internet-facing sshd is guessed around the clock; MaxAuthTries=6 splits each "
+                     "run into connections of six tries until an account falls.",
+            measured='Benign 14 simulated days (878,173 lines, every hour at peak): 842 failure lines, at most 2 per source+host per 10 min (admins mistyping from the shared jump host). Attack 12-25 failures. >= 6 (one full MaxAuthTries connection): 0 benign windows, 100% of 300 fires at random bin phase.'),
+        what="One source failed SSH password authentication against one Linux host many times "
+             "within 10 minutes.",
+        why="A person who mistypes a password fails once or twice and then gets in; a run of "
+            "failures from one address is guessing, and an account that then succeeds is "
+            "compromised.",
+        investigate=_inv(
+            "Read accounts for the names tried and events_seen for the failure lines.",
+            "Check whether any Accepted line followed from src_ip on linux_host (a guessed "
+            "account) and what that session did.",
+            tune="exclude a known scanner or monitoring address on src_ip.")),
+
+    _w2("ssh_user_spray", "ssh_user_spray",
+        title="SSH Username Spray (Many Unknown Accounts) from One Source",
+        category="CREDENTIAL_ACCESS", tactic="TA0006 - Credential Access",
+        techniques=["T1110.003 - Brute Force: Password Spraying"],
+        sig=r"Invalid user \S+ from " + _IP + r" port",
+        fields=[("src_ip", r"Invalid user \S+ from (" + _IP + r") port"),
+                ("tried_user", r"Invalid user (\S+) from")],
+        require=["src_ip", "tried_user"], keys=["src_ip"],
+        aggs=[("distinct_accounts", "distinct", "tried_user"), ("attempts", "count", None),
+              ("accounts", "values", "tried_user"), ("target_hosts", "values", "linux_host"),
+              ("events_seen", "values", "_raw_log")],
+        when=[("distinct_accounts", ">=", 3)], span="10m",
+        alert_fields={"action_remote_ip": "src_ip", "agent_hostname": "target_hosts",
+                      "actor_effective_username": "accounts", "action_evtlog_message": "events_seen"},
+        provenance=dict(
+            corroborated="Many distinct unknown usernames from one source is the standard "
+                         "account-enumeration / spray detection (Cortex, CrowdSec); SignalBench T1110.",
+            observed="Spray bots walk a wordlist of default and service account names "
+                     "(admin, oracle, git, postgres, ec2-user...) against every exposed sshd.",
+            measured='Benign 14 simulated days (878,173 lines, every hour at peak): 938 invalid-user lines from internet scanners, at most 1 distinct name per source per 10 min. Attack 5-15 names reach sshd (ufw limit drops the rest). >= 3: 0 benign windows, 100% of 300 fires at random bin phase.'),
+        what="One source tried many distinct account names that do not exist on a Linux host "
+             "within 10 minutes.",
+        why="Background scanners try one or two names and leave; walking a list of account "
+            "names is enumeration ahead of a password spray.",
+        investigate=_inv(
+            "Read accounts for the wordlist and target_hosts for which servers were walked.",
+            "Check whether src_ip went on to fail or succeed against a REAL account (the "
+            "brute-force rule) on the same hosts.",
+            tune="exclude an authorised external scanner on src_ip.")),
+
+    _w2("su_brute", "su_brute",
+        title="Repeated Failed su to Another Account (su Brute Force)",
+        category="CREDENTIAL_ACCESS", tactic="TA0006 - Credential Access",
+        techniques=["T1110.001 - Brute Force: Password Guessing"],
+        sig=r"FAILED SU \(to \S+\) \S+ on ",
+        fields=[("actor_user", r"FAILED SU \(to \S+\) (\S+) on "),
+                ("target_account", r"FAILED SU \(to (\S+)\)")],
+        require=["actor_user"], keys=["linux_host", "actor_user"],
+        aggs=[("failed_su", "count", None), ("targets", "values", "target_account"),
+              ("events_seen", "values", "_raw_log")],
+        when=[("failed_su", ">=", 3)], span="10m",
+        alert_fields={"agent_hostname": "linux_host", "actor_effective_username": "actor_user",
+                      "action_evtlog_message": "events_seen"},
+        provenance=dict(
+            corroborated="Repeated FAILED SU from one session is a recognised local password-"
+                         "guessing detection (auditd/PAM monitoring); SignalBench T1110.",
+            observed="Root is locked on Ubuntu and nobody carries the RHEL root password, so a "
+                     "habitual `su -` fails once before sudo -i; guessing fails again and again.",
+            measured='Benign 14 simulated days (878,173 lines, every hour at peak): 455 single failed `su -` (the habit before sudo -i), at most 1 per user+host per 10 min. Attack 3-6. >= 3: 0 benign windows, 99.0% of 300 fires at random bin phase (a minimal 3-try run split across a bin is the miss).'),
+        what="One user failed `su` to another account (usually root) repeatedly on one Linux "
+             "host within 10 minutes.",
+        why="One failed `su -` is habit; several in a row is someone guessing the target "
+            "account's password from an existing foothold.",
+        investigate=_inv(
+            "Read targets for the account being guessed and events_seen for the tries.",
+            "Look for a successful `(to root)` su from actor_user afterwards and what ran in it.",
+            tune="exclude a known break-glass account on actor_user.")),
+
+    _w2("sudo_brute", "sudo_brute",
+        title="Repeated sudo Password Failures (sudo Brute Force)",
+        category="CREDENTIAL_ACCESS", tactic="TA0006 - Credential Access",
+        techniques=["T1110.001 - Brute Force: Password Guessing"],
+        sig=r"sudo:\s+\S+\s+:\s+\d+ incorrect password attempts?",
+        fields=[("actor_user", r"sudo:\s+(\S+)\s+:\s+\d+ incorrect"),
+                ("wrong_passwords_n", r":\s+(\d+) incorrect password attempt", True), _SUDO_CMD],
+        require=["actor_user"], keys=["linux_host", "actor_user"],
+        aggs=[("wrong_passwords", "sum", "wrong_passwords_n"), ("failed_rounds", "count", None),
+              ("commands", "values", "sudo_command"), ("events_seen", "values", "_raw_log")],
+        when=[("wrong_passwords", ">=", 4)], span="1h",
+        alert_fields={"agent_hostname": "linux_host", "actor_effective_username": "actor_user",
+                      "action_evtlog_message": "events_seen"},
+        provenance=dict(
+            corroborated="sudo's own 'N incorrect password attempts' record is the standard "
+                         "signal for sudo password guessing (auditd/PAM, Cortex); SignalBench T1110.",
+            observed="An intruder holding a session but not the user's password guesses at the "
+                     "sudo prompt three tries at a time; a person who mistypes gets in next try.",
+            measured='Benign 14 simulated days (878,173 lines, every hour at peak): 27 sudo give-ups after one miss, at most 1 wrong password per user+host per hour. Attack 6-12 in 2-4 three-strike rounds. >= 4 per hour (more than one round): 0 benign windows, 100% of 300 fires at random bin phase; a 10-minute span missed two-round attacks split across a bin.'),
+        what="One user gave sudo many wrong passwords on one Linux host within 10 minutes, "
+             "across repeated three-strike rounds.",
+        why="A mistyped sudo password succeeds on the next try and sudo only records a give-up; "
+            "round after round of wrong passwords is someone without the password guessing it.",
+        investigate=_inv(
+            "Read commands for what sudo was asked to run and events_seen for the rounds.",
+            "Check where actor_user's session came from (the sshd Accepted line) — a session "
+            "whose owner cannot type their own password is a stolen session or key.",
+            tune="exclude a known automation account on actor_user.")),
+
+    _w2("internal_password_spray", "internal_password_spray",
+        title="Password Spray Across Linux Servers from One Source",
+        category="CREDENTIAL_ACCESS", tactic="TA0006 - Credential Access",
+        techniques=["T1110.003 - Brute Force: Password Spraying"],
+        sig=r"(?:Failed|Accepted) (?:password|keyboard-interactive/pam|publickey) for (?:invalid user )?\S+ from " + _IP + r" port",
+        fields=[("src_ip", r"(?:Failed|Accepted) \S+ for (?:invalid user )?\S+ from (" + _IP + r") port"),
+                ("target_user", r"(?:Failed|Accepted) \S+ for (?:invalid user )?(\S+) from")],
+        classify=("outcome", [(r"\]: Failed ", "failed"), (r"\]: Accepted ", "ok")]),
+        require=["src_ip", "target_user"], keys=["src_ip"],
+        # Per account and server first: keep only accounts that failed there and never got in.
+        # A person mistyping on the jump host signs in moments later; a spray does not.
+        stage=(["target_user", "linux_host"],
+               [("fails", "countif", ("outcome", "failed")), ("oks", "countif", ("outcome", "ok")),
+                ("ev", "values", "_raw_log")],
+               [("fails", ">=", 1), ("oks", "=", 0)]),
+        aggs=[("accounts_tried", "distinct", "target_user"),
+              ("servers_targeted", "distinct", "linux_host"), ("failures", "sum", "fails"),
+              ("accounts", "values", "target_user"), ("servers", "values", "linux_host"),
+              ("events_seen", "values", "ev")],
+        when=[("accounts_tried", ">=", 3), ("servers_targeted", ">=", 2)],
+        span="10m",
+        alert_fields={"action_remote_ip": "src_ip", "agent_hostname": "servers",
+                      "actor_effective_username": "accounts", "action_evtlog_message": "events_seen"},
+        provenance=dict(
+            corroborated="Few tries against many accounts, fanned across hosts from one source, is "
+                         "the textbook spray shape (Cortex Identity Analytics); SignalBench T1110.003.",
+            observed="An inside actor tries one shared password against a handful of domain "
+                     "accounts on server after server, staying under the per-account lockout. "
+                     "Counting only accounts that failed and never signed in keeps a jump "
+                     "host's mistypes out.",
+            measured='Benign 14 simulated days (878,173 lines, every hour at peak): admins on the shared jump hosts mistype and sign in moments later; a busier hour reaches 3-5 failed accounts per source, but at most 1 that never got in. Attack 3-6 accounts on 3-6 servers, none signing in. >= 3 accounts with no success and >= 2 servers (the second excludes single-host brute force): 0 benign windows, 99.3% of 300 fires at random bin phase.'),
+        what="One source failed SSH password authentication for several different accounts on "
+             "several different Linux servers within 10 minutes.",
+        why="A brute force hammers one account on one host and a lockout is many tries on one "
+            "account; the same source failing as several people across several servers is a "
+            "spray that stays under lockout thresholds.",
+        investigate=_inv(
+            "Read accounts and servers for the spray's spread, and identify the asset at src_ip.",
+            "Check every account in accounts for a later successful sign-in from src_ip.",
+            tune="exclude a jump host only after confirming its fan-out is people, on src_ip.")),
+
+    # ── Discovery ────────────────────────────────────────────────────────────────
+    _w2("internal_ssh_scan", "internal_ssh_scan",
+        title="SSH Sweep: One Source Touches Many Linux Servers Without Signing In",
+        category="DISCOVERY", tactic="TA0007 - Discovery",
+        techniques=["T1046 - Network Service Discovery"],
+        sig=r"(?:Connection closed by|banner exchange: Connection from) " + _IP + r" port \d+",
+        fields=[("src_ip", r"(?:Connection closed by|banner exchange: Connection from) (" + _IP + r") port")],
+        require=["src_ip"], keys=["src_ip"],
+        aggs=[("servers_touched", "distinct", "linux_host"), ("probes", "count", None),
+              ("servers", "values", "linux_host"), ("events_seen", "values", "_raw_log")],
+        when=[("servers_touched", ">=", 5)], span="10m", spread=("sweep_seconds", 60),
+        alert_fields={"action_remote_ip": "src_ip", "agent_hostname": "servers",
+                      "action_evtlog_message": "events_seen"},
+        provenance=dict(
+            corroborated="Many hosts' sshd seeing a bare, unauthenticated connection from one "
+                         "source in seconds is a horizontal port sweep (Cortex Port Scan, NIDS).",
+            observed="An inside workstation banner-grabs sshd across the server estate in seconds; "
+                     "the monitoring check and the weekly credentialed scan touch one server at a time.",
+            measured="Benign 14 simulated days (878,173 lines, every hour at peak): 9,758 bare-connection lines (monitoring probe, weekly credentialed scan, internet noise) reach up to 6 servers per source per 10 min but spread over 8-9 minutes; a busier monitoring cadence reaches 11 servers, still spread over 6+ minutes. Attack 6-12 servers in 2-11 s. >= 5 servers within <= 60 s (each event's own time, kept before binning): 0 benign windows, 100% of 300 fires at random bin phase."),
+        what="One source opened bare SSH connections (no authentication attempt) to many Linux "
+             "servers within seconds.",
+        why="Monitoring probes and the vulnerability scanner reach servers one at a time, minutes "
+            "apart; a sweep across the estate inside a minute is discovery ahead of lateral "
+            "movement.",
+        investigate=_inv(
+            "Identify the asset at src_ip and whether it has any reason to reach these servers.",
+            "Read servers for the sweep's spread and sweep_seconds for its speed.",
+            "Check src_ip for follow-on sign-in attempts (password spray, brute force).",
+            tune="exclude a scanner or monitoring host on src_ip.")),
+
+    # ── Persistence ──────────────────────────────────────────────────────────────
+    _w2("authorized_keys", "authorized_keys",
+        title="SSH authorized_keys Written Through sudo",
+        category="PERSISTENCE", tactic="TA0003 - Persistence",
+        techniques=["T1098.004 - Account Manipulation: SSH Authorized Keys"],
+        severity="SEV_030_MEDIUM",
+        sig=r"COMMAND=.*" + _WRITE + r"\S*\.ssh/authorized_keys2?\b|type=PATH .*name=.[^\x22]*/\.ssh/authorized_keys",
+        fields=[_SUDO_ACTOR, _SUDO_CMD,
+                ("key_owner", [r"/home/([^/\s\x22]+)/\.ssh/authorized_keys", r"/(root)/\.ssh/authorized_keys"])],
+        keys=["linux_host"],
+        aggs=[("event_count", "count", None), ("actors", "values", "actor_user"),
+              ("key_owners", "values", "key_owner"), ("commands", "values", "sudo_command"),
+              ("events_seen", "values", "_raw_log")],
+        when=[("event_count", ">=", 1)], span="10m",
+        alert_fields={"agent_hostname": "linux_host", "actor_effective_username": "actors",
+                      "action_file_name": "key_owners", "action_evtlog_message": "events_seen"},
+        provenance=dict(
+            corroborated="A write to an authorized_keys file is a top Linux persistence detection "
+                         "(Elastic, auditd -w ~/.ssh, Cortex); SignalBench T1098.004.",
+            observed="Intruders append their own key to root's authorized_keys and come back with "
+                     "it later from somewhere else; keys are normally pushed by config management.",
+            measured='Benign 14 simulated days (878,173 lines, every hour at peak): 0 lines match, including 111 `sudo cat /root/.ssh/authorized_keys` reads and 2,195 Ansible authorized_key tasks. Attack 1-2 lines. >= 1: 100% of 300 fires at random bin phase.'),
+        what="An authorized_keys file (root's or a user's) was written through sudo, or a write "
+             "to one was recorded by auditd, on a Linux host.",
+        why="Config management installs keys through its own module, not a sudo tee; a key "
+            "written by hand is a back door that survives password resets.",
+        investigate=_inv(
+            "Read key_owners for whose keys changed and actors/commands for who wrote them.",
+            "Look for a later 'Accepted publickey for <key_owner>' from a new source on linux_host.",
+            tune="exclude a known key-rotation account on actors.")),
+
+    _w2("cron_persistence", "cron_persistence",
+        title="Cron Job Downloads and Executes a Payload",
+        category="PERSISTENCE", tactic="TA0003 - Persistence",
+        techniques=["T1053.003 - Scheduled Task/Job: Cron"],
+        severity="SEV_030_MEDIUM",
+        sig=(r"crontab\[\d+\]: \(\S+\) (?:REPLACE|BEGIN EDIT)|COMMAND=\S*crontab\s+(?:-u\s+\S+\s+)?-e\b|"
+             r"CROND?\[\d+\]: \(\S+\) CMD \(.*(?:(?:curl|wget)\b.*\|\s*(?:ba|da)?sh\b|/dev/tcp/|"
+             r"\bchmod\s+\+x\b|base64\s+-d.*\|\s*(?:ba)?sh)"),
+        fields=[_SUDO_ACTOR, ("cron_command", r"CMD \((.*)\)\s*$")],
+        classify=("cron_stage", [(r"CROND?\[\d+\]: \(\S+\) CMD \(", "payload_run"),
+                                 (r"crontab", "crontab_edit")]),
+        keys=["linux_host"],
+        aggs=[("payload_runs", "countif", ("cron_stage", "payload_run")),
+              ("crontab_edits", "countif", ("cron_stage", "crontab_edit")),
+              ("cron_commands", "values", "cron_command"), ("actors", "values", "actor_user"),
+              ("events_seen", "values", "_raw_log")],
+        when=[("payload_runs", ">=", 1)], span="1h",
+        alert_fields={"agent_hostname": "linux_host", "actor_effective_username": "actors",
+                      "action_evtlog_message": "cron_commands"},
+        provenance=dict(
+            corroborated="A cron job that pipes a download into a shell or opens /dev/tcp is a "
+                         "standard Linux persistence/C2 detection (Elastic, Falco); SignalBench T1053.003.",
+            observed="Intruders and coin-miner droppers install a root cron job that re-fetches "
+                     "their payload every minute (curl|bash, wget && chmod +x, bash -i >& /dev/tcp).",
+            measured='Benign 14 simulated days (878,173 lines, every hour at peak): 0 lines match among 39,624 cron lines (run-parts, certbot, backups, workspace cleanup). Attack 1 payload run. >= 1: 100% of 300 fires at random bin phase. Also fires on the miner and on the kill-chain, ransomware and C2 chains, which carry the same dropper.'),
+        what="A cron job on a Linux host downloaded and executed a payload (curl/wget piped to a "
+             "shell, a fetched file made executable and run, or a /dev/tcp reverse shell).",
+        why="Scheduled maintenance runs local scripts; a cron job that fetches code from the "
+            "network and runs it is persistence for a dropper or a reverse shell. crontab_edits "
+            "shows whether root's crontab was edited by hand in the same hour.",
+        investigate=_inv(
+            "Read cron_commands for the payload URL or C2 address and pivot on it in the "
+            "firewall/proxy feeds.",
+            "Check crontab_edits and actors for who installed the job, and remove it.",
+            tune="exclude a vetted bootstrap job by its command on cron_commands.")),
+
+    _w2("systemd_persistence", "systemd_persistence",
+        title="systemd Unit File Written by Hand Through sudo",
+        category="PERSISTENCE", tactic="TA0003 - Persistence",
+        techniques=["T1543.002 - Create or Modify System Process: Systemd Service"],
+        severity="SEV_030_MEDIUM",
+        sig=(r"COMMAND=.*" + _WRITE + r"/etc/systemd/system/[^/\s]+\.(?:service|timer|socket|path)\b|"
+             r"type=PATH .*name=./etc/systemd/system/[^\x22/]+\.(?:service|timer|socket|path).|"
+             r"COMMAND=\S*systemctl\s+enable\s+--now\s+\S+"),
+        fields=[_SUDO_ACTOR, _SUDO_CMD,
+                ("unit_name", [r"/etc/systemd/system/([^/\s\x22]+)", r"systemctl\s+enable\s+--now\s+(\S+)"])],
+        classify=("unit_action", [(r"systemctl\s+enable\s+--now", "unit_enable"),
+                                  (r"/etc/systemd/system/", "unit_write")]),
+        keys=["linux_host"],
+        aggs=[("unit_writes", "countif", ("unit_action", "unit_write")),
+              ("unit_enables", "countif", ("unit_action", "unit_enable")),
+              ("units", "values", "unit_name"), ("actors", "values", "actor_user"),
+              ("commands", "values", "sudo_command"), ("events_seen", "values", "_raw_log")],
+        when=[("unit_writes", ">=", 1)], span="1h",
+        alert_fields={"agent_hostname": "linux_host", "actor_effective_username": "actors",
+                      "action_file_name": "units", "action_evtlog_message": "commands"},
+        provenance=dict(
+            corroborated="A new unit file under /etc/systemd/system is a standard Linux persistence "
+                         "detection (Elastic, auditd -w /etc/systemd); SignalBench T1543.002.",
+            observed="Intruders write a service named like a system daemon, daemon-reload and "
+                     "enable --now it; config management templates its units through its own module.",
+            measured='Benign 14 simulated days (878,173 lines, every hour at peak): 0 lines match, including 2,603 Ansible systemd-module tasks (agent units templated, daemon-reload, started). Attack 1-2 lines. >= 1: 100% of 300 fires at random bin phase.'),
+        what="A systemd unit file under /etc/systemd/system was written through sudo (or a write "
+             "recorded by auditd) on a Linux host; unit_enables shows whether it was then enabled.",
+        why="Services are installed by packages and config management, not by a person typing "
+            "tee into /etc/systemd/system; a hand-written unit is a persistent foothold that "
+            "survives reboots.",
+        investigate=_inv(
+            "Read units for the unit name and commands for how it was written and enabled.",
+            "Inspect the unit's ExecStart on linux_host and its network activity.",
+            tune="exclude a known deployment account on actors.")),
+
+    _w2("user_backdoor", "user_backdoor",
+        title="Local Account Created with Root UID or Admin Group",
+        category="PERSISTENCE", tactic="TA0003 - Persistence",
+        techniques=["T1136.001 - Create Account: Local Account"],
+        severity="SEV_030_MEDIUM",
+        sig=(r"useradd\[\d+\]: new user: name=[^,]+, UID=0,|"
+             r"useradd\[\d+\]: add '[^']+' to group '(?:sudo|wheel|root|adm)'|"
+             r"COMMAND=\S*useradd\s+.*(?:-o\s+-u\s*0\b|-u\s*0\s+-o\b|-G\s+\S*\b(?:sudo|wheel|root)\b)"),
+        fields=[_SUDO_ACTOR, _SUDO_CMD,
+                ("new_account", [r"new user: name=([^,]+),", r"add '([^']+)' to group",
+                                 r"COMMAND=\S*useradd\s.*\s(\S+)$"])],
+        keys=["linux_host"],
+        aggs=[("event_count", "count", None), ("new_accounts", "values", "new_account"),
+              ("actors", "values", "actor_user"), ("commands", "values", "sudo_command"),
+              ("events_seen", "values", "_raw_log")],
+        when=[("event_count", ">=", 1)], span="10m",
+        alert_fields={"agent_hostname": "linux_host", "actor_effective_username": "new_accounts",
+                      "action_evtlog_message": "events_seen"},
+        provenance=dict(
+            corroborated="A new local account with UID 0 or in sudo/wheel is a standard Linux "
+                         "persistence detection (auditd, Cortex, Elastic); SignalBench T1136.001.",
+            observed="Intruders add a plausibly named local admin (sysadm, supp0rt) or a second "
+                     "UID 0 account, set its password and sign in with it later.",
+            measured='Benign 14 simulated days (878,173 lines, every hour at peak): 0 lines match, including SFTP partner onboarding (useradd -G sftponly, nologin) and Ansible system accounts (useradd -r). Attack 2 lines. >= 1: 100% of 300 fires at random bin phase.'),
+        what="A local account was created with UID 0 or straight into the sudo/wheel/root admin "
+             "group on a Linux host.",
+        why="Domain users get admin rights through SSSD/AD groups and service accounts are "
+            "created without a shell; a new local account with root's UID or admin rights is a "
+            "back door that survives a domain password reset.",
+        investigate=_inv(
+            "Read new_accounts and commands; a second UID 0 account is never legitimate.",
+            "Look for sign-ins by the new account and lock or remove it.",
+            tune="exclude a provisioning account on actors.")),
+
+    _w2("kernel_module_load", "kernel_module_load",
+        title="Kernel Module Loaded from a Writable Path (LKM Rootkit)",
+        category="PERSISTENCE", tactic="TA0003 - Persistence",
+        techniques=["T1547.006 - Boot or Logon Autostart Execution: Kernel Modules and Extensions"],
+        severity="SEV_040_HIGH",
+        sig=(r"COMMAND=\S*\b(?:insmod|modprobe)\b\s+(?:-\S+\s+)*\S*(?:/tmp/|/var/tmp/|/dev/shm/|/home/)|"
+             r"kernel: \S+: (?:loading out-of-tree module taints kernel|module verification failed: signature)|"
+             r"type=PATH .*name=.(?:/tmp|/var/tmp|/dev/shm)/[^\x22]*\.ko."),
+        fields=[_SUDO_ACTOR, _SUDO_CMD,
+                ("module_name", [r"kernel: (\S+): (?:loading out-of-tree|module verification failed)",
+                                 r"/([^/\s\x22]+)\.ko\b"])],
+        keys=["linux_host"],
+        aggs=[("event_count", "count", None), ("modules", "values", "module_name"),
+              ("actors", "values", "actor_user"), ("commands", "values", "sudo_command"),
+              ("events_seen", "values", "_raw_log")],
+        when=[("event_count", ">=", 1)], span="10m",
+        alert_fields={"agent_hostname": "linux_host", "actor_effective_username": "actors",
+                      "action_file_name": "modules", "action_evtlog_message": "events_seen"},
+        provenance=dict(
+            corroborated="Unsigned/out-of-tree module loads and insmod from writable paths are "
+                         "standard LKM-rootkit detections (Falco, Elastic, auditd); SignalBench T1547.006.",
+            observed="Diamorphine/Reptile-class rootkits are insmod'ed from /tmp; the kernel "
+                     "taints itself and logs the missing signature.",
+            measured='Benign 14 simulated days (878,173 lines, every hour at peak): 0 lines match, including 191 modprobe loads by name (br_netfilter, nf_conntrack). Attack 3-4 lines (insmod, taint, signature). >= 1: 100% of 300 fires at random bin phase.'),
+        what="A kernel module was loaded from a writable path (/tmp, /var/tmp, /dev/shm, /home) "
+             "or the kernel reported an unsigned out-of-tree module tainting it, on a Linux host.",
+        why="In-tree modules are loaded by name with modprobe and are signed; a .ko loaded from a "
+            "scratch directory, or one that fails signature checks, is how a kernel rootkit hides "
+            "processes, files and connections from every tool on the host.",
+        investigate=_inv(
+            "Read modules for the module name; a vendor DKMS driver (e.g. a GPU or storage "
+            "driver) taints the kernel legitimately, a random name from /tmp does not.",
+            "Treat linux_host as untrusted: a loaded rootkit can hide from on-host tools.",
+            tune="exclude a known DKMS module by name on modules.")),
+
+    _w2("pam_backdoor", "pam_backdoor",
+        title="PAM Stack or PAM Module Modified by Hand",
+        category="CREDENTIAL_ACCESS", tactic="TA0006 - Credential Access",
+        techniques=["T1556.003 - Modify Authentication Process: Pluggable Authentication Modules"],
+        severity="SEV_040_HIGH",
+        sig=(r"COMMAND=.*" + _WRITE + r"(?:/etc/pam\.d/|\S*/security/pam_[\w-]+\.so)|"
+             r"type=PATH .*name=./etc/pam\.d/"),
+        fields=[_SUDO_ACTOR, _SUDO_CMD,
+                ("pam_file", r"(/etc/pam\.d/[^\s\x22]+|/\S*security/pam_[\w-]+\.so)")],
+        keys=["linux_host"],
+        aggs=[("event_count", "count", None), ("pam_files", "values", "pam_file"),
+              ("actors", "values", "actor_user"), ("commands", "values", "sudo_command"),
+              ("events_seen", "values", "_raw_log")],
+        when=[("event_count", ">=", 1)], span="10m",
+        alert_fields={"agent_hostname": "linux_host", "actor_effective_username": "actors",
+                      "action_file_name": "pam_files", "action_evtlog_message": "events_seen"},
+        provenance=dict(
+            corroborated="Writes to /etc/pam.d or a pam_*.so are standard PAM-backdoor detections "
+                         "(auditd -w /etc/pam.d, Elastic); SignalBench T1556.003.",
+            observed="Intruders append a `sufficient` line (or swap pam_unix.so) so any password "
+                     "is accepted and every typed password can be logged.",
+            measured='Benign 14 simulated days (878,173 lines, every hour at peak): 0 lines match, including 117 `grep pam_duo /etc/pam.d/sshd` reads. Attack 1-2 lines. >= 1: 100% of 300 fires at random bin phase.'),
+        what="A PAM configuration file under /etc/pam.d or a PAM module (.so) was written by hand "
+             "through sudo, or a write was recorded by auditd, on a Linux host.",
+        why="PAM stacks are owned by packages and config-management templates; a hand edit can "
+            "accept any password for any account and harvest the real ones.",
+        investigate=_inv(
+            "Read pam_files and commands, then diff the file on linux_host against the package's.",
+            "Assume passwords used on linux_host since the edit are compromised.",
+            tune="exclude a hardening account on actors only with a change ticket.")),
+
+    _w2("ld_preload", "ld_preload",
+        title="Global Library Preload File Written (/etc/ld.so.preload)",
+        category="EVASION", tactic="TA0005 - Defense Evasion",
+        techniques=["T1574.006 - Hijack Execution Flow: Dynamic Linker Hijacking"],
+        severity="SEV_040_HIGH",
+        sig=r"COMMAND=.*" + _WRITE + r"/etc/ld\.so\.preload|type=PATH .*name=./etc/ld\.so\.preload.",
+        fields=[_SUDO_ACTOR, _SUDO_CMD],
+        keys=["linux_host"],
+        aggs=[("event_count", "count", None), ("actors", "values", "actor_user"),
+              ("commands", "values", "sudo_command"), ("events_seen", "values", "_raw_log")],
+        when=[("event_count", ">=", 1)], span="10m",
+        alert_fields={"agent_hostname": "linux_host", "actor_effective_username": "actors",
+                      "action_evtlog_message": "events_seen"},
+        provenance=dict(
+            corroborated="Any write to /etc/ld.so.preload is a high-fidelity userland-rootkit "
+                         "detection (Falco, Elastic, auditd); SignalBench T1574.006.",
+            observed="Userland rootkits (Azazel, Jynx, libprocesshider) register their library in "
+                     "ld.so.preload so it is mapped into every dynamically linked program.",
+            measured='Benign 14 simulated days (878,173 lines, every hour at peak): 0 lines match, including 139 `sudo cat /etc/ld.so.preload` reads. Attack 1-2 lines. >= 1: 100% of 300 fires at random bin phase.'),
+        what="/etc/ld.so.preload was written through sudo, or a write to it was recorded by "
+             "auditd, on a Linux host.",
+        why="The file does not exist on a normal host; whatever library it names is loaded into "
+            "every program, which is how a userland rootkit hides itself and hooks credentials.",
+        investigate=_inv(
+            "Read commands, then inspect /etc/ld.so.preload and the library it names on linux_host.",
+            "Treat on-host tooling as untrusted (ps/ls/netstat are hooked).",
+            tune="nothing benign writes this file; exclude only a known EDR agent on actors.")),
+
+    _w2("sshd_backdoor_config", "sshd_backdoor_config",
+        title="sshd Configuration Changed by Hand (Root Login or Extra Port)",
+        category="PERSISTENCE", tactic="TA0003 - Persistence",
+        techniques=["T1556 - Modify Authentication Process"],
+        severity="SEV_030_MEDIUM",
+        sig=(r"COMMAND=.*" + _WRITE + r"/etc/ssh/sshd_config|type=PATH .*name=./etc/ssh/sshd_config|"
+             r"sshd\[\d+\]: Server listening on \S+ port (?:[013-9]\d*|2|2[013-9]\d*|22\d+)\b|"
+             r"sshd\[\d+\]: error: Bind to port \d+ on \S+ failed"),
+        fields=[_SUDO_ACTOR, _SUDO_CMD,
+                ("alt_port", [r"Server listening on \S+ port (\d+)", r"Bind to port (\d+) on"])],
+        classify=("sshd_stage", [(r"Server listening on|Bind to port", "alt_listener"),
+                                 (r"sshd_config", "config_write")]),
+        keys=["linux_host"],
+        aggs=[("config_writes", "countif", ("sshd_stage", "config_write")),
+              ("alt_listeners", "countif", ("sshd_stage", "alt_listener")),
+              ("alt_ports", "values", "alt_port"), ("actors", "values", "actor_user"),
+              ("commands", "values", "sudo_command"), ("events_seen", "values", "_raw_log")],
+        when=[("config_writes", ">=", 1)], span="1h",
+        alert_fields={"agent_hostname": "linux_host", "actor_effective_username": "actors",
+                      "action_evtlog_message": "events_seen"},
+        provenance=dict(
+            corroborated="Hand edits to sshd_config / sshd_config.d are a recognised SSH-backdoor "
+                         "detection (auditd -w /etc/ssh, Elastic); SignalBench T1556.",
+            observed="Intruders drop a config that re-enables PermitRootLogin and opens a second "
+                     "port, restart sshd and come back as root; on RHEL the unlabelled port fails "
+                     "to bind.",
+            measured='Benign 14 simulated days (878,173 lines, every hour at peak): 0 lines match, including 2,142 scanner `cat /etc/ssh/sshd_config` reads and Ansible template tasks with their sshd reloads. Attack 1-2 config writes. >= 1: 100% of 300 fires at random bin phase.'),
+        what="sshd's configuration (sshd_config or a drop-in under sshd_config.d) was written by "
+             "hand through sudo, or a write was recorded by auditd, on a Linux host; alt_ports "
+             "shows any non-22 port sshd then listened on or failed to bind.",
+        why="sshd's configuration is owned by config management and only read by scanners; a "
+            "hand-written drop-in that opens root login or a second port is a back door.",
+        investigate=_inv(
+            "Read commands and alt_ports, then inspect /etc/ssh/sshd_config.d on linux_host.",
+            "Look for a root sign-in after the restart and from where.",
+            tune="exclude a hardening account on actors only with a change ticket.")),
+
+    _w2("sudoers_nopasswd", "sudoers_nopasswd",
+        title="sudoers File Written Outside visudo (Privilege Grant)",
+        category="PRIVILEGE_ESCALATION", tactic="TA0004 - Privilege Escalation",
+        techniques=["T1548.003 - Abuse Elevation Control Mechanism: Sudo and Sudo Caching"],
+        severity="SEV_030_MEDIUM",
+        sig=r"COMMAND=.*" + _WRITE + r"/etc/sudoers|type=PATH .*name=./etc/sudoers",
+        fields=[_SUDO_ACTOR, _SUDO_CMD,
+                ("sudoers_file", r"(/etc/sudoers(?:\.d/[^\s\x22]+)?)")],
+        keys=["linux_host"],
+        aggs=[("event_count", "count", None), ("sudoers_files", "values", "sudoers_file"),
+              ("actors", "values", "actor_user"), ("commands", "values", "sudo_command"),
+              ("events_seen", "values", "_raw_log")],
+        when=[("event_count", ">=", 1)], span="10m",
+        alert_fields={"agent_hostname": "linux_host", "actor_effective_username": "actors",
+                      "action_file_name": "sudoers_files", "action_evtlog_message": "events_seen"},
+        provenance=dict(
+            corroborated="Writes to /etc/sudoers or sudoers.d are a standard privilege-escalation "
+                         "persistence detection (auditd -w /etc/sudoers, Elastic); SignalBench T1548.003.",
+            observed="Intruders drop a NOPASSWD:ALL rule into sudoers.d with tee, then check it "
+                     "with visudo -cf so the file parses.",
+            measured='Benign 14 simulated days (878,173 lines, every hour at peak): 0 lines match, including 2,112 scanner `cat /etc/sudoers` reads and 98 `ls -l /etc/sudoers.d`. Attack 1-2 lines. >= 1: 100% of 300 fires at random bin phase.'),
+        what="/etc/sudoers or a file under /etc/sudoers.d was written by hand through sudo, or a "
+             "write was recorded by auditd, on a Linux host.",
+        why="sudoers is managed by config management and edited interactively only through "
+            "visudo; a tee into sudoers.d is a quiet, persistent grant of root.",
+        investigate=_inv(
+            "Read sudoers_files and commands, then read the file on linux_host for NOPASSWD rules.",
+            "Check which account the rule grants and what it has run since.",
+            tune="exclude a provisioning account on actors.")),
+
+    _w2("account_manipulation", "account_manipulation",
+        title="Service Account Armed for Interactive Use",
+        category="PERSISTENCE", tactic="TA0003 - Persistence",
+        techniques=["T1098 - Account Manipulation"],
+        severity="SEV_030_MEDIUM",
+        sig=(r"usermod\[\d+\]: change user '[^']+' shell from \S*(?:nologin|/false) to |"
+             r"COMMAND=\S*usermod\s+(?:-\S+\s+)*-s\s+\S*/(?:ba|z|da|k|c|tc)?sh\s+\S+|"
+             # XQL is case-insensitive here, so `usermod -U` would also match `-u <uid>`:
+             # only the long --unlock form is used.
+             r"COMMAND=\S*chage\s+.*-E\s*-1\b|COMMAND=\S*passwd\s+-u\s+\S+|COMMAND=\S*usermod\s+.*--unlock\b"),
+        fields=[_SUDO_ACTOR, _SUDO_CMD,
+                ("target_account", [r"change user '([^']+)'", r"COMMAND=\S.*\s(\S+)$"])],
+        classify=("manip_step", [(r"chage\s", "expiry_cleared"),
+                                 (r"passwd\s+-u\s|usermod\s+.*--unlock\b", "unlocked"),
+                                 (r"shell from|usermod\s", "shell_enabled")]),
+        require=["target_account"], keys=["linux_host", "target_account"],
+        aggs=[("steps", "distinct", "manip_step"), ("event_count", "count", None),
+              ("changes", "values", "manip_step"), ("actors", "values", "actor_user"),
+              ("commands", "values", "sudo_command"), ("events_seen", "values", "_raw_log")],
+        when=[("steps", ">=", 2)], span="1h",
+        alert_fields={"agent_hostname": "linux_host", "actor_effective_username": "target_account",
+                      "action_evtlog_message": "events_seen"},
+        provenance=dict(
+            corroborated="Giving a no-login account a shell and clearing its lock/expiry is a "
+                         "recognised account-manipulation detection (auditd, Elastic); SignalBench T1098.",
+            observed="Intruders revive a dormant or service account (svc_backup, deploy, postgres): "
+                     "nologin -> /bin/bash, chage -E -1, passwd -u, then sign in as it.",
+            measured='Benign 14 simulated days (878,173 lines, every hour at peak): 0 lines match (usermod -aG docker for the deploy account, service-account password rotations). Attack 2-3 distinct steps. >= 2 steps: 100% of 300 fires at random bin phase.'),
+        what="One account on a Linux host had two or more of: a no-login shell replaced by an "
+             "interactive shell, its expiry cleared, its password unlocked — within an hour.",
+        why="Service accounts are created without a shell and are not unlocked by hand; arming "
+            "one for interactive login gives an intruder an inconspicuous account to return as.",
+        investigate=_inv(
+            "Read changes and commands for what was done to target_account.",
+            "Look for sign-ins as target_account after the change; reset and re-lock it.",
+            tune="exclude a provisioning account on actors.")),
+
+    # ── Defense evasion ──────────────────────────────────────────────────────────
+    _w2("audit_tamper", "audit_tamper",
+        title="Linux Audit or Syslog Forwarding Disabled",
+        category="EVASION", tactic="TA0005 - Defense Evasion",
+        techniques=["T1562.012 - Impair Defenses: Disable or Modify Linux Audit System"],
+        severity="SEV_030_MEDIUM",
+        sig=(r"COMMAND=\S*(?:auditctl\s+(?:-e\s*0|-D)\b|service\s+auditd\s+stop|"
+             r"systemctl\s+(?:stop|disable|mask|kill)\s+(?:--now\s+)?(?:auditd|rsyslog|syslog-ng|systemd-journald)\b)|"
+             r"type=CONFIG_CHANGE .*audit_enabled=0"),
+        fields=[_SUDO_ACTOR, _SUDO_CMD],
+        classify=("mechanism", [(r"audit_enabled=0|auditctl", "auditing_disabled"),
+                                (r"auditd", "auditd_stopped"),
+                                (r"rsyslog|syslog-ng|journald", "log_forwarding_stopped")]),
+        keys=["linux_host"],
+        aggs=[("event_count", "count", None), ("mechanisms", "values", "mechanism"),
+              ("actors", "values", "actor_user"), ("commands", "values", "sudo_command"),
+              ("events_seen", "values", "_raw_log")],
+        when=[("event_count", ">=", 1)], span="10m",
+        alert_fields={"agent_hostname": "linux_host", "actor_effective_username": "actors",
+                      "action_evtlog_message": "events_seen"},
+        provenance=dict(
+            corroborated="auditctl -e 0, stopping auditd and stopping the syslog forwarder are "
+                         "standard log-tampering detections (Cortex, Elastic); SignalBench T1562.012.",
+            observed="Intruders blind the host before acting: auditing switched off in the kernel, "
+                     "auditd stopped, or rsyslog stopped so nothing more reaches the collector.",
+            measured='Benign 14 simulated days (878,173 lines, every hour at peak): 0 lines match, including 210 `systemctl restart rsyslog` and Ansible rsyslog restarts. Attack 1-2 lines. >= 1: 100% of 300 fires at random bin phase.'),
+        what="Kernel auditing was disabled (auditctl -e 0 / CONFIG_CHANGE audit_enabled=0), "
+             "auditd was stopped, or the syslog forwarder was stopped by hand on a Linux host.",
+        why="Restarts of rsyslog are routine; switching auditing off or stopping the forwarder "
+            "is how an intruder makes the host go quiet before the real work. A host that stops "
+            "sending logs right after this alert is the tell.",
+        investigate=_inv(
+            "Read mechanisms and commands; confirm linux_host is still sending logs.",
+            "Treat the window after the alert as unobserved: pivot to firewall/EDR for linux_host.",
+            tune="exclude a maintenance account on actors only with a change ticket.")),
+
+    _w2("log_clearing", "log_clearing",
+        title="Linux Authentication Logs or Journal Cleared",
+        category="EVASION", tactic="TA0005 - Defense Evasion",
+        techniques=["T1070.002 - Indicator Removal: Clear Linux or Mac System Logs"],
+        severity="SEV_030_MEDIUM",
+        sig=(r"COMMAND=\S*journalctl\s+.*--vacuum-(?:time=\d+s|size=\d+[KM]?)\b|"
+             r"COMMAND=.*" + _ERASE + r"/var/log/(?:auth\.log|secure|messages|syslog|audit/audit\.log)\b|"
+             r"COMMAND=.*\bsed\s+-i\S*\s+.*/etc/r?syslog(?:-ng)?(?:\.conf|\.d/)|"
+             r"type=PATH .*name=./var/log/(?:auth\.log|secure|messages|syslog|audit/audit\.log)."),
+        fields=[_SUDO_ACTOR, _SUDO_CMD],
+        classify=("method", [(r"vacuum", "journal_vacuumed"), (r"syslog(?:-ng)?(?:\.conf|\.d/)", "forwarding_rule_removed"),
+                             (r"/var/log/", "log_file_erased")]),
+        keys=["linux_host"],
+        aggs=[("event_count", "count", None), ("methods", "values", "method"),
+              ("actors", "values", "actor_user"), ("commands", "values", "sudo_command"),
+              ("events_seen", "values", "_raw_log")],
+        when=[("event_count", ">=", 1)], span="10m",
+        alert_fields={"agent_hostname": "linux_host", "actor_effective_username": "actors",
+                      "action_evtlog_message": "events_seen"},
+        provenance=dict(
+            corroborated="Truncating auth logs, vacuuming the journal to nothing and editing the "
+                         "forwarding rule are standard log-clearing detections (Elastic, Cortex); "
+                         "SignalBench T1070.002.",
+            observed="Intruders cover their tracks with journalctl --vacuum-time=1s, truncate -s 0 "
+                     "/var/log/auth.log, or sed out the @@collector line and restart rsyslog.",
+            measured='Benign 14 simulated days (878,173 lines, every hour at peak): 0 lines match, including 177 `journalctl --vacuum-size=2G` and 2,474 logrotate lines. Attack 1-2 lines. >= 1: 100% of 300 fires at random bin phase.'),
+        what="Authentication/system logs were emptied, the journal was vacuumed to almost nothing, "
+             "or the syslog forwarding rule was edited out, by hand on a Linux host.",
+        why="Log housekeeping is size-based vacuums and logrotate; emptying the auth log or the "
+            "journal by hand removes the record of what was just done.",
+        investigate=_inv(
+            "Read methods and commands; recover the lost window from the collector's copy.",
+            "Pivot to what actors did on linux_host just before the clearing.",
+            tune="exclude a housekeeping account on actors.")),
+
+    _w2("wtmp_tamper", "wtmp_tamper",
+        title="Binary Login Records (wtmp/btmp/lastlog) Cleared",
+        category="EVASION", tactic="TA0005 - Defense Evasion",
+        techniques=["T1070.002 - Indicator Removal: Clear Linux or Mac System Logs"],
+        severity="SEV_030_MEDIUM",
+        sig=(r"COMMAND=.*" + _ERASE + r"/var/(?:log|run)/(?:wtmp|btmp|lastlog|utmp)\b|"
+             r"type=PATH .*name=./var/(?:log|run)/(?:wtmp|btmp|lastlog|utmp)."),
+        fields=[_SUDO_ACTOR, _SUDO_CMD,
+                ("login_record", r"/var/(?:log|run)/(wtmp|btmp|lastlog|utmp)")],
+        keys=["linux_host"],
+        aggs=[("event_count", "count", None), ("login_records", "values", "login_record"),
+              ("actors", "values", "actor_user"), ("commands", "values", "sudo_command"),
+              ("events_seen", "values", "_raw_log")],
+        when=[("event_count", ">=", 1)], span="10m",
+        alert_fields={"agent_hostname": "linux_host", "actor_effective_username": "actors",
+                      "action_file_name": "login_records", "action_evtlog_message": "events_seen"},
+        provenance=dict(
+            corroborated="Emptying wtmp/btmp/lastlog is a recognised anti-forensics detection "
+                         "(auditd -w /var/log/wtmp, Elastic); SignalBench T1070.",
+            observed="Intruders truncate the binary login records so `last`/`lastb` no longer show "
+                     "their sessions or the failed attempts that preceded them.",
+            measured='Benign 14 simulated days (878,173 lines, every hour at peak): 0 lines match, including 370 reads of the login records (last -f btmp, utmpdump wtmp, lastb). Attack 1-2 lines. >= 1: 100% of 300 fires at random bin phase.'),
+        what="A binary login record (wtmp, btmp, lastlog or utmp) was emptied or removed by hand "
+             "on a Linux host.",
+        why="These files are rotated by logrotate, never emptied by a person; clearing them "
+            "erases who signed in and from where.",
+        investigate=_inv(
+            "Read login_records and commands; rebuild the session history from sshd lines "
+            "in the collector.",
+            "Pivot to actors' sessions on linux_host in the hour before.",
+            tune="exclude a housekeeping account on actors.")),
+
+    _w2("promiscuous_sniff", "promiscuous_sniff",
+        title="Packet Capture of Credential Traffic Written to a Hidden or Temp File",
+        category="CREDENTIAL_ACCESS", tactic="TA0006 - Credential Access",
+        techniques=["T1040 - Network Sniffing"],
+        severity="SEV_030_MEDIUM",
+        sig=r"COMMAND=\S*\b(?:tcpdump|tshark|dumpcap)\b.*\s-w\s+\S+",
+        fields=[_SUDO_ACTOR, _SUDO_CMD,
+                ("capture_file", r"\s-w\s+(\S+)"),
+                ("cred_port", r"\bport\s+(88|389|636|21|23|110|143|445|1433|1521|3306|5432)\b"),
+                ("stash", r"\s-w\s+((?:/tmp|/var/tmp|/dev/shm)/\S*|\S*/\.[^/\s]+)")],
+        require=["actor_user"], require_any=["cred_port", "stash"],
+        keys=["linux_host", "actor_user"],
+        aggs=[("event_count", "count", None), ("capture_files", "values", "capture_file"),
+              ("cred_ports", "values", "cred_port"), ("commands", "values", "sudo_command"),
+              ("events_seen", "values", "_raw_log")],
+        when=[("event_count", ">=", 1)], span="10m",
+        alert_fields={"agent_hostname": "linux_host", "actor_effective_username": "actor_user",
+                      "action_file_name": "capture_files", "action_evtlog_message": "commands"},
+        provenance=dict(
+            corroborated="Packet captures of authentication protocols to a file are a standard "
+                         "sniffing detection (Elastic, auditd execve); SignalBench T1040.",
+            observed="Intruders capture Kerberos/LDAP/database/cleartext-protocol traffic to a "
+                     "hidden file in /tmp or /dev/shm for offline credential extraction.",
+            measured='Benign 14 simulated days (878,173 lines, every hour at peak): 0 lines match, including 64 short on-screen `tcpdump -c 500 port 443` captures. Attack 1 line. >= 1: 100% of 300 fires at random bin phase.'),
+        what="A packet capture was written to a file through sudo, filtered on a credential-"
+             "bearing protocol port (Kerberos, LDAP, FTP, Telnet, POP/IMAP, SMB, databases) or "
+             "saved to a hidden or temporary file, on a Linux host.",
+        why="Troubleshooting captures are short, on the service's own port and read on screen; "
+            "a capture of authentication traffic saved to a hidden scratch file is credential "
+            "collection.",
+        investigate=_inv(
+            "Read commands for the capture filter and capture_files for where it was saved.",
+            "Assume credentials for the protocols in cred_ports that crossed linux_host are exposed.",
+            tune="exclude a network-engineering account on actor_user.")),
+]
+
+
 RULES = [
     dict(
         event="disable_security_tools",
@@ -716,20 +1469,25 @@ RULES = [
             "for many users, on the src_ip field."),
     ),
 ]
+RULES += _WAVE2
 
 
 def _provenance(r):
+    import textwrap
     p = r["provenance"]
     if r.get("sources_note"):        # cross-dataset rule: wrap its custom sources line
-        import textwrap
         note = "\n".join("//   " + ln for ln in textwrap.wrap(r["sources_note"], 74))
     else:                            # single-dataset default (kept byte-identical)
         note = (f"//   Source {_DATASET} is raw-body (unmodelled): fields are regex-extracted from\n"
                 f"//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.")
+    # Wave-2 rules carry the threshold's measured basis (benign stream vs fired threat).
+    measured = "".join(f"//   {ln}\n" for ln in textwrap.wrap("Measured: " + p["measured"], 74,
+                                                              subsequent_indent="  ")) \
+        if p.get("measured") else ""
     return (f"// Provenance (gocortexio Correlation Rule Author method):\n"
             f"//   Corroborated: {p['corroborated']}\n"
             f"//   Observed: {p['observed']}\n"
-            f"{note}\n")
+            f"{measured}{note}\n")
 
 
 def _query(r):
@@ -743,7 +1501,11 @@ def _query(r):
         q += f"| filter {r['post_filter']}\n"
     by = "".join(f", {k}" for k in r["keys"])
     q += f"| bin _time span = {r['span']}\n"
+    if r.get("pre_comp"):            # a first per-sub-key comp (e.g. per account and server)
+        q += r["pre_comp"]
     q += "| comp " + r["comp"] + f"\n       by _time{by}\n"
+    if r.get("post_comp"):           # e.g. a first->last spread computed from the aggregates
+        q += r["post_comp"]
     q += f"| filter {r['threshold']}\n"
     return q
 
@@ -832,7 +1594,7 @@ def check(minutes):
             rows = c.xql_query(_query(r), minutes_back=minutes, limit=50)
             print(f"  {len(rows):>3} hit window(s)  {r['event']}")
             for row in rows[:2]:
-                print("        ", {k: row.get(k) for k in (r["keys"][0], "event_count")})
+                print("        ", {k: row.get(k) for k in (r["keys"][0], r.get("metric", "event_count"))})
         except Exception as e:  # noqa: BLE001
             bad += 1
             print(f"  ERROR  {r['event']}: {str(e)[:600]}")
