@@ -6,10 +6,10 @@
     "xql_query": "dataset = cisco_firepower_raw\n| filter cefName = \"FireAMP Event\"\n| alter u_tail = arrayindex(regextract(suser, \"([A-Za-z0-9._-]+)$\"), 0)\n| alter bare_user = arrayindex(regextract(u_tail, \"^([^@]+)\"), 0)\n| alter disposition = cs3, virus_name = cs2, event_desc = cs5\n| fields src, spt, dst, dpt, app, bare_user, shost, request, dhost, fname, fileHash, fileType, sproc, cefDeviceEventClassId, cefSeverity, act, reason, virus_name, disposition, requestClientApplication\n",
     "is_enabled": true,
     "description": "AMP for Networks blocked a malicious file download. Replaces rule 75, which filtered cefName = \"Malicious File Detected\"; FTD emits \"FireAMP Event\". fileHash is a 64-char SHA256, so it is mapped to the sha256 fields only. cs3/cs4 are disposition fields on FireAMP rows, not interfaces, so they are no longer mapped as interfaces.",
-    "alert_name": "Cisco Firepower \u2014 Malicious File Transferred (v2)",
+    "alert_name": "Cisco Firepower \u2014 malicious file transfer: $fname to $dst",
     "alert_category": "DROPPER",
     "alert_type": null,
-    "alert_description": null,
+    "alert_description": "What fired: Cisco Firepower (FireAMP) logged a file it assessed as malicious being transferred over the network between hosts.\n\nWhy it matters: A file the malware engine flags as malicious crossing the network is likely payload delivery or lateral tool transfer \u2014 a concrete step in an intrusion, not just a probe. Assessed severity: High.\n\nMITRE ATT&CK: T1570 - Lateral Tool Transfer (TA0008 - Lateral Movement).\n\nInvestigate:\n  - Identify the file (fname, request) and endpoints (src/shost -> dst/dhost) and the user (bare_user); confirm whether it executed on the destination.\n  - Hunt the file hash across the estate and quarantine where present.\n  - Pivot to the destination host's activity after the transfer.\n\nProvenance: Corroborated \u2014 A FireAMP malicious-file verdict is a vendor-asserted detection; Firepower logs the file name, endpoints and user natively. Observed \u2014 Modelled on payload or tool delivery flagged by the file-reputation engine.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "eventid": "cefDeviceEventClassId",

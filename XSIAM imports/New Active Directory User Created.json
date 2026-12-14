@@ -5,10 +5,10 @@
     "xql_query": "dataset = microsoft_windows_raw\r\n| filter event_id = \"4720\"\r\n| alter CreatedUser = json_extract_scalar(event_data, \"$.SamAccountName\"),\r\n        CreatingUser = json_extract_scalar(event_data, \"$.SubjectUserName\"),\r\n        DomainName = json_extract_scalar(event_data, \"$.SubjectDomainName\"),\r\n        DisplayUserName = json_extract_scalar(event_data, \"$.DisplayName\")\r\n| fields _time, CreatedUser, CreatingUser, DomainName, DisplayUserName, computer_name",
     "is_enabled": true,
     "description": null,
-    "alert_name": "New Active Directory User Created",
+    "alert_name": "New Active Directory account created: $CreatedUser by $CreatingUser",
     "alert_category": "OTHER",
     "alert_type": null,
-    "alert_description": "Creation of a Custom Alert to notify every time a new Active Directory account is created",
+    "alert_description": "What fired: A new Active Directory user account (Windows event 4720) was created on a domain controller.\n\nWhy it matters: Account creation is normal from IT but is also how attackers establish persistence or a backdoor identity; surfacing every creation lets the SOC confirm each against a change request. Low on its own, higher when the creator or timing is unusual. Assessed severity: Low.\n\nMITRE ATT&CK: T1078 - Valid Accounts; T1078.002 - Valid Accounts: Domain Accounts; T1008 - Fallback Channels; T1037.001 - Boot or Logon Initialization Scripts: Logon Script (Windows) (TA0001 - Initial Access; TA0011 - Command and Control; TA0004 - Privilege Escalation).\n\nInvestigate:\n  - Confirm CreatingUser and the DC (computer_name) match an approved provisioning path and a change ticket exists for CreatedUser.\n  - Watch the new account's first use and any group/privilege additions shortly after creation.\n  - Treat creation by a non-IT account, or off-hours, as higher risk.\n\nProvenance: Corroborated \u2014 4720 account-creation monitoring is a standard persistence/audit detection; the DC security log records creator, created account and domain. Observed \u2014 Baseline visibility rule; every new AD account surfaces for review.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "agent_device_domain": "DomainName",

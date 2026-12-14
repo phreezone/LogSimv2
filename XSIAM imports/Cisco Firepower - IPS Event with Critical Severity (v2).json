@@ -6,10 +6,10 @@
     "xql_query": "dataset = cisco_firepower_raw\n| filter cefDeviceEventClassId ~= \"^INTRUSION:400:\" and to_integer(cefSeverity) >= 9\n| alter attacker_ip = src, attacker_port = spt, victim_ip = dst, victim_port = dpt\n| alter signature = cefName, fw_rule = cs2, ips_policy = cs5, ips_rule_id = cs6, threat_category = cat\n| fields attacker_ip, attacker_port, victim_ip, victim_port, app, dvchost, cefDeviceEventClassId, cefSeverity, act, signature, fw_rule, ips_rule_id, threat_category, cs3, cs4, requestClientApplication\n",
     "is_enabled": true,
     "description": "Snort/FTD intrusion event at CEF severity >= 9. Replaces rule 72, which filtered cefName = \"Intrusion Detected\" - a value neither Cisco nor this tenant produces. Intrusion events are matched on the eNcore signature ID prefix INTRUSION:400: because eNcore names each event after its Snort rule message; the signature is read from cefName, and cs2 is the access-control rule (fwRule) that passed the flow to the intrusion policy. Direction corrected: src is the external attacker, dst the internal victim.",
-    "alert_name": "Cisco Firepower \u2014 IPS Event with Critical Severity (v2)",
+    "alert_name": "Cisco Firepower \u2014 critical IPS event: $attacker_ip \u2192 $victim_ip",
     "alert_category": "DISCOVERY",
     "alert_type": null,
-    "alert_description": null,
+    "alert_description": "What fired: Cisco Firepower's IPS fired an intrusion event at critical severity (signature class 400, cefSeverity >= 9) for traffic between an attacker and a victim host.\n\nWhy it matters: A critical-severity IPS signature marks a high-confidence exploit attempt or active attack traffic \u2014 the IPS considers it both reliable and serious. Assessed severity: Critical.\n\nMITRE ATT&CK: T1046 - Network Service Discovery (TA0007 - Discovery).\n\nInvestigate:\n  - Read the signature and act (act) \u2014 whether the IPS blocked or only alerted decides urgency.\n  - Pivot on victim_ip to its host activity for signs the exploit succeeded (new processes, outbound connections).\n  - Check whether attacker_ip hit other hosts with the same or related signatures.\n\nProvenance: Corroborated \u2014 A critical-severity IPS event is a vendor-asserted high-confidence detection; Firepower logs the signature, severity and action natively. Observed \u2014 Modelled on an exploit attempt matching a high-priority intrusion signature.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "eventid": "cefDeviceEventClassId",
