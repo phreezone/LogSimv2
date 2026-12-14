@@ -345,7 +345,7 @@ _XDUO_MITRE = {
 }
 
 # --- CROSS-MODULE (Windows-side footprint): Kerberos credential-replay burst from one source ---
-# The AD leg of the Linux->AD lateral path (wip_linux_to_ad_lateral) replays stolen creds to
+# The AD leg of the Linux->AD lateral path (linux_to_ad_lateral) replays stolen creds to
 # request Kerberos TGTs for MANY distinct users from one compromised host, so the DC logs a
 # burst of 4768/4769 for many accounts all from ONE source IP. The Linux syslog never carries
 # the host's own IP (and the victims are not named on the Linux side), so there is no queryable
@@ -623,7 +623,7 @@ RULES = [
             corroborated="Correlating on-host credential theft with that identity's downstream "
                          "cloud/SaaS activity is standard identity-threat (ITDR) detection; "
                          "gocortexio SignalBench models both legs (T1552.001, T1567.002).",
-            observed="LogSim attack path wip_linux_exfil_to_sharepoint (modules/linux_auth.py -> "
+            observed="LogSim attack path linux_exfil_to_sharepoint (modules/linux_auth.py -> "
                      "sharepoint_exfil bus -> o365_sharepoint): an actor reads a victim's cloud-"
                      "sync creds via sudo, then the victim's account bulk-downloads from SharePoint."),
         what="One victim identity had its credential/sync material read through sudo on a Linux "
@@ -659,7 +659,7 @@ RULES = [
             corroborated="Tying on-host credential theft to that identity's MFA sign-in is "
                          "standard identity-threat (ITDR) correlation; gocortexio SignalBench "
                          "models the theft leg (T1552.001).",
-            observed="LogSim attack path wip_linux_cred_to_cloud (modules/linux_auth.py -> "
+            observed="LogSim attack path linux_cred_to_cloud (modules/linux_auth.py -> "
                      "duo_unix_auth bus -> cisco_duo): an actor reads a victim's SSH/cloud creds "
                      "via sudo, then the victim authenticates via Duo from a rare external IP."),
         what="One victim identity had its credential material read through sudo on a Linux host "
@@ -696,7 +696,7 @@ RULES = [
             corroborated="One source requesting Kerberos tickets for many distinct accounts is a "
                          "recognised credential-replay / password-spray pattern (Cortex Identity "
                          "Analytics, AD monitoring); gocortexio SignalBench models Kerberos abuse.",
-            observed="LogSim attack path wip_linux_to_ad_lateral (modules/linux_auth.py -> "
+            observed="LogSim attack path linux_to_ad_lateral (modules/linux_auth.py -> "
                      "kerberos_password_logon bus -> windows_events): a compromised Linux host "
                      "replays stolen creds, so the DC logs 4768/4769 for 5-7 victims from one IP."),
         what="One source IP requested Kerberos tickets (4768/4769) for five or more distinct "
