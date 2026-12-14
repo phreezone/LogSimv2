@@ -157,7 +157,7 @@ Probing of paths such as `/admin.php`, `/wp-login.php`, `/.env`, `/.git/config`,
 |---|---|---|---|---|
 | Box | box.com | All employees | Yes | Corporate use |
 | Box (ExampleCorp tenant) | examplecorp.box.com | All employees | Yes | The preferred, tenant-controlled Box instance |
-| Microsoft OneDrive (corporate) | `<tenant>-my.sharepoint.com` (OneDrive for Business), onedrive.com, api.onedrive.com, graph.microsoft.com; TODO exact tenant name | All employees | Yes | Corporate tenant only (assumption). Personal OneDrive (onedrive.live.com, 1drv.ms, *.files.1drv.com) is not authorized unless the owner says otherwise. |
+| Microsoft OneDrive (corporate) | `examplecorp-my.sharepoint.com` (OneDrive for Business, the host the telemetry uses), onedrive.com, api.onedrive.com, graph.microsoft.com | All employees | Yes | Corporate tenant only (assumption). Personal OneDrive (onedrive.live.com, 1drv.ms, *.files.1drv.com) is not authorized unless the owner says otherwise. |
 
 All other file-sharing and storage services are unauthorized for uploads, including Dropbox, Google Drive, WeTransfer, Mega, MediaFire, pCloud, Proton Drive, iCloud Drive, ShareFile, GoFile and paste sites (Pastebin, Rentry, JustPaste.it, etc.).
 

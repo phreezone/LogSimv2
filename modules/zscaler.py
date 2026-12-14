@@ -474,18 +474,22 @@ def _generate_benign_inbound_block(config, user, dept, internal_host_ip, device_
 def _generate_benign_saas_upload(config, user, dept, internal_host_ip, device_info):
     """Cloud storage / SaaS sync upload — PUT/POST with large bytesOut (nssweblog).
 
-    Simulates OneDrive, Box, or Dropbox sync traffic where the client pushes data
-    to a cloud storage endpoint.  bytesOut is intentionally large (client-to-server)
-    while bytesIn is small (server acknowledgement).
+    Simulates corporate OneDrive / SharePoint or Box sync traffic where the client
+    pushes data to a cloud storage endpoint.  bytesOut is intentionally large
+    (client-to-server) while bytesIn is small (server acknowledgement).
+
+    Only the owner's authorized upload sites appear here: Box (incl. the
+    examplecorp.box.com enterprise host) and the corporate OneDrive/SharePoint
+    tenant. Personal OneDrive, Dropbox and Google Drive are not authorized, so a
+    routine upload to them would contradict the estate policy; they stay in the
+    exfiltration_destinations pool that the upload threats draw from.
     """
     zscaler_conf = config.get('zscaler_config', {})
     saas_destinations = [
-        ("onedrive.live.com",    "40.99.0.0/16",  "Cloud Storage"),
-        ("d.docs.live.net",      "40.99.0.0/16",  "Cloud Storage"),
-        ("content.dropboxapi.com","162.125.0.0/16","Cloud Storage"),
-        ("upload.box.com",       "74.112.186.0/24","Cloud Storage"),
-        ("www.googleapis.com",   "142.250.0.0/15", "Cloud Storage"),
-        ("sharepoint.com",       "40.96.0.0/13",  "Office 365"),
+        ("examplecorp-my.sharepoint.com", "13.107.136.0/22", "Cloud Storage"),
+        ("examplecorp.sharepoint.com",    "13.107.136.0/22", "Office 365"),
+        ("upload.box.com",                "74.112.186.0/24", "Cloud Storage"),
+        ("examplecorp.box.com",           "74.112.184.0/22", "Cloud Storage"),
     ]
     dest_name, dest_cidr, url_cat = random.choice(saas_destinations)
     # Pinned in the shared resolver (inside the provider's range), so Infoblox

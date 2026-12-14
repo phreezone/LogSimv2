@@ -3469,7 +3469,7 @@ def _simulate_dlp_block(config, src_ip, user, shost):
     dest        = random.choice(exfil_dests)
     dst_ip      = rand_ip_from_network(ip_network(dest.get("ip_range", "154.53.224.0/24"), strict=False))
     dst_domain  = dest.get("domain") or random.choice(
-        ["upload.box.com", "wetransfer.com", "mega.nz", "drive.google.com", "pastebin.com"])
+        ["gofile.io", "wetransfer.com", "mega.nz", "drive.google.com", "pastebin.com"])
 
     # (dlp rule/dlpextra, filtertype, filtercat, severity, filename, filetype)
     dlp_hits = forti_conf.get("dlp_rules") or [

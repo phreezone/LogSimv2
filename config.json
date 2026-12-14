@@ -10863,11 +10863,6 @@
       "domain": "drive.google.com"
     },
     {
-      "name": "Box",
-      "ip_range": "107.152.0.0/16",
-      "domain": "box.com"
-    },
-    {
       "name": "AnonFiles",
       "ip_range": "185.202.160.0/22",
       "domain": "anonfiles.com"
@@ -11056,7 +11051,8 @@
       "domain": "bashupload.com"
     },
     {
-      "name": "OneDrive",
+      "name": "OneDrive (personal)",
+      "_comment": "Consumer OneDrive, not the corporate tenant (examplecorp-my.sharepoint.com), which is an authorized upload site and so is never an exfil destination. Box is authorized too and was removed from this pool.",
       "ip_range": "13.107.42.0/24",
       "domain": "onedrive.live.com"
     },
