@@ -4,9 +4,12 @@
 # parser drops any line that does not match ^[0-9]+, so no syslog header is added (these are
 # file-collected logs, like the Windows JSON events, not syslog). Ships raw-body via Cribl.
 #
-# Dataset: the pre-seeded dedicated Cribl source msft_dhcp -> msft_dhcp_raw
-# (SOURCE_IDENTIFIER below). The XDR-Collector alternative is microsoft_dhcp_raw
-# (vendor=microsoft, product=dhcp) -- flip SOURCE_IDENTIFIER to GENERIC_UUID to use it.
+# Dataset: microsoft_dhcp_raw. Rows go under the dedicated Cribl catalog UUID for
+# Microsoft DHCP (SOURCE_IDENTIFIER below). Cortex's "Data source UUIDs" page lists that
+# UUID's dataset as msft_dhcp_raw, but the tenant stores it in microsoft_dhcp_raw
+# (_collector_type MS_DHCP) and never creates msft_dhcp_raw: XQL on it returns
+# 403 "Datasets not found" (measured 2026-12-14). Rules and queries must read
+# microsoft_dhcp_raw. The generic UUID with vendor=microsoft/product=dhcp lands there too.
 #
 # Every lease is drawn from the shared device model (session_utils): the client host name,
 # its reservation-style IP (_sticky_ip) and its stable MAC (host_mac) are the SAME tuples the
@@ -34,14 +37,13 @@ except ImportError:
 
 
 NAME = "Microsoft DHCP"
-DESCRIPTION = "Simulates Microsoft DHCP Server audit logs (DhcpSrvLog CSV) for the XSIAM msft_dhcp_raw dataset."
+DESCRIPTION = "Simulates Microsoft DHCP Server audit logs (DhcpSrvLog CSV) for the XSIAM microsoft_dhcp_raw dataset."
 XSIAM_VENDOR = "microsoft"
 XSIAM_PRODUCT = "dhcp"
 CONFIG_KEY = "microsoft_dhcp_config"
 NATIVE_TRANSPORT = "cribl"
-# Dedicated Cribl catalog source (integrations/cribl_direct.py: msft_dhcp -> msft_dhcp_raw).
-# Alternative XDR-Collector path: set to "af01292940d7426594d3d3e55ae17ee0" (GENERIC_UUID),
-# which with vendor=microsoft/product=dhcp lands in microsoft_dhcp_raw.
+# Dedicated Cribl catalog source (integrations/cribl_direct.py "msft_dhcp"), which lands in
+# microsoft_dhcp_raw in the tenant (see the header).
 SOURCE_IDENTIFIER = "b55819e8959c49728d5d98a6d87eafb6"
 INTEGRATION_IDENTIFIER = "logsim:microsoft_dhcp"
 

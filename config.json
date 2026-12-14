@@ -15741,7 +15741,7 @@
     }
   },
   "microsoft_dhcp_config": {
-    "_comment": "Microsoft DHCP Server audit log (modules/ms_dhcp.py). Bare CSV rows in the DhcpSrvLog-<Day>.log WS2012+ 19-column schema; the XSIAM parser drops any line not matching ^[0-9]+,. Ships raw-body via Cribl to the pre-seeded dedicated source (msft_dhcp -> msft_dhcp_raw, b55819e8959c49728d5d98a6d87eafb6); the XDR-Collector alternative is microsoft_dhcp_raw (vendor=microsoft product=dhcp) -- flip SOURCE_IDENTIFIER if the tenant parses that dataset. Leases are drawn from the shared device model (session_utils) so IPs/MACs/host names match the firewall and Windows logs. Servers default to the AD domain controllers (DHCP role co-located); a lease's scope is the client's own /24.",
+    "_comment": "Microsoft DHCP Server audit log (modules/ms_dhcp.py). Bare CSV rows in the DhcpSrvLog-<Day>.log WS2012+ 19-column schema; the XSIAM parser drops any line not matching ^[0-9]+,. Ships raw-body via Cribl under the dedicated DHCP catalog UUID (b55819e8959c49728d5d98a6d87eafb6), which the tenant files in microsoft_dhcp_raw (the UUIDs page says msft_dhcp_raw, but that dataset is never created). Leases are drawn from the shared device model (session_utils) so IPs/MACs/host names match the firewall and Windows logs. Servers default to the AD domain controllers (DHCP role co-located); a lease's scope is the client's own /24.",
     "syslog_port": 1521,
     "transport": "cribl",
     "lease_seconds": 28800,
