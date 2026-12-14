@@ -127,7 +127,7 @@ RULES = [
         category="EXECUTION", tactic="TA0002 - Execution",
         techniques=["T1059.012 - Command and Scripting Interpreter: Hypervisor CLI",
                     "T1675 - ESXi Administration Command"],
-        filter=_SHELL + r''' and _raw_log ~= "\]: .*(system account (add|remove|set)|system permission (set|unset)|network firewall (set --enabled false|unload)|hostsvc/lockdown_disable|syslog config set --loghost=''|auditrecords (remote|local) disable|acceptance set --level CommunitySupported|--no-sig-check|encryption set --require|coredump file set --unconfigure|maintenanceMode set -e true|python -c|wget http|curl http|dd if=/dev/zero of=/vmfs|/tmp/\.|authorized_keys|crontabs/root|rc\.local\.d/|vib remove|cat /etc/(shadow|passwd)|openssl enc |date -s |autostartmanager/enable_autostart false|base64 -d|\\\\x[0-9a-f]{2}|pkill.*(vmx|vmdk))"''',
+        filter=_SHELL + r''' and _raw_log ~= "\]: .*(system account (add|remove|set)|system permission (set|unset)|network firewall (set --enabled false|unload)|hostsvc/lockdown_disable|syslog config set --loghost=''|auditrecords (remote|local) disable|acceptance set --level CommunitySupported|--no-sig-check|encryption set --require|coredump file set --unconfigure|maintenanceMode set -e true|python -c|wget http|curl http|dd if=/dev/zero of=/vmfs|/tmp/\.|authorized_keys|crontabs/root|rc\.local\.d/|vib remove|cat /etc/(shadow|passwd)|openssl enc |date -s |autostartmanager/enable_autostart false|base64 -d|\\x[0-9a-f]{2}|pkill.*(vmx|vmdk))"''',
         alter=f'''| alter command_or_path = {_CMD},
         event_action = "shell command",
         external_target = arrayindex(regextract(_raw_log, "https?://([^/\\s']+)"), 0)''',
