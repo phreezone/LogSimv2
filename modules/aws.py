@@ -8170,6 +8170,14 @@ def _generate_imds_credential_theft(config, context=None):
     for name, src in calls:
         events.append(_get_base_event(config, user_identity, ip_address, region,
                                       name, src, read_only=True))
+    # The tenant's own "Suspicious usage of EC2 token" fires have all been IAM
+    # enumeration calls (ListUsers/ListRoles) made by an instance-profile
+    # session from an external IP -- 2026-12-10 01:43 was a ListUsers. The four
+    # read calls above alone never reproduced it, so the stolen token is used to
+    # enumerate IAM, which is also what an attacker does next.
+    seq_ctx = {"user_identity": user_identity, "ip_address": ip_address}
+    events.append(_generate_iam_list_users(config, seq_ctx)[0])
+    events.append(_generate_iam_list_roles(config, seq_ctx)[0])
     return events
 
 
