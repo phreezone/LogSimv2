@@ -228,6 +228,31 @@ def xti_active():
     return bool(_xti())
 
 
+_XTI_IPS = globals().get("_XTI_IPS")
+
+
+def reload_xti():
+    """Re-read the cache after integrations/threat_intel_lookup.py refreshed it."""
+    global _XTI, _XTI_IPS
+    _XTI, _XTI_IPS = None, None
+
+
+def xti_ip():
+    """A malicious IPv4 address from the tenant's XTI, or None when no sync has run.
+
+    For threat traffic to an external destination (C2 callbacks, exfil, miner pools):
+    the address is in the lookup logsim_threat_intel, so a rule can join on it.
+    """
+    global _XTI_IPS
+    if _XTI_IPS is None:
+        try:
+            with open(_XTI_CACHE, encoding="utf-8") as f:
+                _XTI_IPS = [ip for ip in (json.load(f).get("ips") or []) if ip.count(".") == 3]
+        except (OSError, ValueError):
+            _XTI_IPS = []
+    return random.choice(_XTI_IPS) if _XTI_IPS else None
+
+
 def _xti_domain(family):
     """A real XTI domain for this family's category, or None (unmapped / no cache)."""
     pools = [_xti().get(c) for c in _XTI_FAMILY_CATEGORIES.get(family, ()) if _xti().get(c)]

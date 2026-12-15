@@ -1730,7 +1730,7 @@ def _simulate_dns_c2_beacon(config, src_ip, user, shost):
         try:
             dest_ip = rand_ip_from_network(ip_network(destination.get("ip_range", "154.53.224.0/24"), strict=False))
         except Exception:
-            dest_ip = rare_external_ip()
+            dest_ip = rare_external_ip(intel=True)
         target = (dest_ip, _new_c2_domain())
         _beacon_target_map[src_ip] = target
     dest_ip, c2_domain = target
@@ -2602,7 +2602,7 @@ def _simulate_reverse_ssh_tunnel(config, src_ip, user, shost):
     if _h:
         src_ip, user, shost = _h
     print(f"    - Check Point Module simulating: Reverse SSH tunnel from {src_ip}")
-    dest_ip = _beacon_target_map.get(f"revssh::{src_ip}") or rare_external_ip()
+    dest_ip = _beacon_target_map.get(f"revssh::{src_ip}") or rare_external_ip(intel=True)
     _beacon_target_map[f"revssh::{src_ip}"] = dest_ip   # stable rare dest
     base_time = datetime.now(timezone.utc)
     logs = []

@@ -16,13 +16,16 @@ The cache is a subset of the lookup taken in the same run, so every cached domai
 lookup. Re-run after XTI updates; indicators that expire drop out of both.
 """
 import argparse
+import contextlib
+import io
 import json
 import os
 import sys
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _ROOT)
-sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 from integrations.xsiam_client import XsiamClient  # noqa: E402
 
@@ -54,14 +57,64 @@ def sync():
                          " | sort desc n", minutes_back=60, limit=50)
     cats = sorted({r["category"] for r in counts
                    if r.get("type") == "domain" and r.get("verdict") == "malicious" and r.get("category")})
-    cache = {"lookup": LOOKUP, "domains": {cat: _sample(c, cat) for cat in cats}}
+    ips = sorted({r["value"] for r in c.xql_query(
+        f'dataset = {LOOKUP} | filter type = "ip" and verdict = "malicious" | fields value | limit {PER_CATEGORY}',
+        minutes_back=60, limit=PER_CATEGORY) if r.get("value")})
+    cache = {"lookup": LOOKUP, "domains": {cat: _sample(c, cat) for cat in cats}, "ips": ips}
     with open(CACHE, "w", encoding="utf-8") as f:
         json.dump(cache, f, indent=1)
     print(f"lookup {LOOKUP}: {sum(r['n'] for r in counts)} indicators")
     for r in counts[:12]:
         print(f"  {r['n']:7d}  {r.get('type')}/{r.get('verdict')}/{r.get('category')}")
     print(f"cache {os.path.basename(CACHE)}: " +
-          ", ".join(f"{k} {len(v)}" for k, v in cache["domains"].items()))
+          ", ".join(f"{k} {len(v)}" for k, v in cache["domains"].items()) + f", malicious IPs {len(ips)}")
+
+
+_BG_STARTED = False
+
+
+def start_background_sync(log=print):
+    """Sync now and then every LOGSIM_XTI_SYNC_HOURS (default 24; 0 = off), in a daemon thread.
+
+    Called at simulator and dashboard start-up so the lookup the indicator rules join never
+    goes stale. One thread per process. Without XSIAM API credentials, or if the sync
+    fails, it logs one line and the generators keep using whatever cache exists (or the
+    generated names when there is none) -- the simulator never waits on it.
+    """
+    global _BG_STARTED
+    if _BG_STARTED:
+        return
+    try:
+        hours = float(os.getenv("LOGSIM_XTI_SYNC_HOURS", "24"))
+    except ValueError:
+        hours = 24.0
+    if hours <= 0:
+        log("[threat-intel] XTI lookup sync disabled (LOGSIM_XTI_SYNC_HOURS=0)")
+        return
+    _BG_STARTED = True
+
+    import threading
+    import time
+
+    def _loop():
+        while True:
+            try:
+                XsiamClient()
+            except Exception as e:  # no API credentials: nothing to sync from
+                log(f"[threat-intel] XTI lookup sync off: {e}")
+                return
+            try:
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    sync()
+                from modules import threat_domains
+                threat_domains.reload_xti()
+                log("[threat-intel] " + buf.getvalue().strip().splitlines()[-1])
+            except Exception as e:
+                log(f"[threat-intel] XTI lookup sync failed (keeping the existing cache): {e}")
+            time.sleep(hours * 3600)
+
+    threading.Thread(target=_loop, daemon=True, name="xti-lookup-sync").start()
 
 
 def check():

@@ -1492,10 +1492,24 @@ def stable_external_ip(key, config=None):
         return "203.0.113.%d" % (d % 254 + 1)
 
 
-def rare_external_ip(seed=None):
+def rare_external_ip(seed=None, intel=False):
     """Public IP from the rare-destination pool. `seed` makes the choice
-    deterministic (same seed -> same IP), which recurring detectors need."""
+    deterministic (same seed -> same IP), which recurring detectors need.
+
+    intel=True: the destination is attacker infrastructure (a C2 callback, reverse
+    tunnel, implant or miner pool), so when the XTI threat-intel cache exists it is a
+    real malicious IP from the tenant's XTI -- one the lookup logsim_threat_intel holds,
+    so an indicator rule can join on it. Those addresses are as unseen in the tenant's
+    baseline as the rare pool, so rarity detectors still score them as rare."""
     rng = random.Random(seed) if seed is not None else random
+    if intel:
+        try:
+            from modules import threat_domains as _td
+            pool = (_td.xti_ip() and _td._XTI_IPS) or []
+        except Exception:
+            pool = []
+        if pool:
+            return rng.choice(pool)
     net = ip_network(rng.choice(RARE_EXTERNAL_RANGES), strict=False)
     return str(ip_address(int(net.network_address) + rng.randint(2, 250)))
 

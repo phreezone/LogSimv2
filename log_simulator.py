@@ -4229,6 +4229,13 @@ def main():
 
         config = json.loads(config_str)
         print(f"--- Diagnostic: Successfully loaded '{CONFIG_FILE_PATH}'. ---")
+        # Keep the XTI threat-intel lookup (logsim_threat_intel) and the generators' indicator
+        # cache fresh: sync now, then daily. Needs XSIAM API creds; skips itself otherwise.
+        try:
+            from integrations import threat_intel_lookup
+            threat_intel_lookup.start_background_sync()
+        except Exception as _e:
+            print(f"[threat-intel] XTI lookup sync not started: {_e}")
     except FileNotFoundError:
         print(f"FATAL ERROR: The configuration file '{CONFIG_FILE_PATH}' was not found.")
         exit()

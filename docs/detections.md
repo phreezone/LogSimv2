@@ -584,6 +584,30 @@ Which firewall analytics each vendor's logs can reach, and why the rest cannot, 
 
 ## What some detections need
 
+### Threat intelligence (XTI lookup)
+
+Rules that detect a known-bad domain or IP match it against the tenant's threat
+intelligence, not against a word in the name. XSIAM's Extended Threat Intelligence
+keeps its indicators in `threat_intel_indicators`, which correlation rules cannot read,
+so LogSim copies the active malicious and suspicious domains and IPs into a lookup
+dataset, `logsim_threat_intel`, which they can join.
+
+- The simulator and the dashboard sync it at start-up and then every 24 hours.
+  Set `LOGSIM_XTI_SYNC_HOURS` to change the interval, or to `0` to turn it off.
+  It needs the `XSIAM_API_BASE`, `XSIAM_API_KEY_ID` and `XSIAM_API_KEY` settings, and
+  skips itself without them.
+- Run it by hand with `python integrations/threat_intel_lookup.py`, or check what it
+  holds with `--check`.
+- The same run caches up to 1,000 domains per XTI category, plus 1,000 malicious IPs, in
+  `threat_intel_cache.json`. LogSim's C2, malware, phishing and ransomware threats use
+  those real indicators, so the rules match them. Without the cache the threats fall
+  back to generated names, and the lookup rules stay quiet.
+
+Rules that join the lookup: Infoblox *DNS Resolution of Phishing or C2 Domain*,
+Infoblox *C2 Domain Resolves NOERROR*, and Cisco ASA *Outbound C2 Connection Allowed*.
+If they go quiet, run the sync first: expired indicators drop out of both the lookup
+and the cache.
+
 ### Event sequences
 
 Many XSIAM detections fire on a sequence of events, not on one suspicious event. LogSim's

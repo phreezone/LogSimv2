@@ -2781,7 +2781,7 @@ def _generate_dns_c2_beacon(config, src_ip, user, shost=None):
     # Stable resolver per source so successive runs recur to the same rare IP.
     c2_resolver = _beacon_target_map.get(src_ip)
     if not c2_resolver:
-        c2_resolver = rare_external_ip()   # rare pool: recurring access to a rare fixed IP
+        c2_resolver = rare_external_ip(intel=True)   # XTI C2 IP when synced, else rare pool: recurring access to a rare fixed IP
         _beacon_target_map[src_ip] = c2_resolver
     n_queries   = random.randint(15, 40)
     base_ms     = int(time.time() * 1000)
@@ -3669,7 +3669,7 @@ def _generate_reverse_ssh_tunnel(config, src_ip, user, shost=None):
     if _h:
         src_ip, user, shost = _h
     print("    - Firepower Module simulating: Reverse SSH tunnel to external host")
-    ext_ip = _beacon_target_map.get(f"revssh::{src_ip}") or rare_external_ip()
+    ext_ip = _beacon_target_map.get(f"revssh::{src_ip}") or rare_external_ip(intel=True)
     _beacon_target_map[f"revssh::{src_ip}"] = ext_ip   # stable rare dest per source
     logs = []
     for _ in range(random.randint(2, 4)):

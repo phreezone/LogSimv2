@@ -2905,7 +2905,7 @@ def _simulate_dns_c2_beacon(config, src_ip, user, shost):
     # rare destination; only the DGA subdomain varies (genuine beacon behaviour).
     target = _beacon_target_map.get(src_ip)
     if not target:
-        target = (rare_external_ip(),
+        target = (rare_external_ip(intel=True),
                   threat_domains.pick(config, pool_key="dga_beacon_domains",
                                       section="fortinet_config")
                   if config else random.choice(dga_domains))   # rare resolver_ip
@@ -3924,7 +3924,7 @@ def _simulate_reverse_ssh_tunnel(config, src_ip, user, shost):
     if _h:
         src_ip, user, shost = _h
     print(f"    - Fortinet Module simulating: Reverse SSH tunnel from {src_ip}")
-    ext_ip = _beacon_target_map.get(f"revssh::{src_ip}") or rare_external_ip()
+    ext_ip = _beacon_target_map.get(f"revssh::{src_ip}") or rare_external_ip(intel=True)
     _beacon_target_map[f"revssh::{src_ip}"] = ext_ip   # stable rare dest
     geo    = _ext_geo()
     logs   = []

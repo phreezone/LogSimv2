@@ -384,7 +384,7 @@ def _live_tor_nodes(config):
     return live_tor_nodes(config)
 
 
-def _rare_external_ip():
+def _rare_external_ip(intel=False):
     """A public IP from the shared rare-destination pool (session_utils).
 
     Use for any threat whose detection depends on the DESTINATION being rare; use
@@ -392,7 +392,7 @@ def _rare_external_ip():
     session_utils.RARE_EXTERNAL_RANGES on 2026-09-17 so all five firewall modules
     share one disjoint rare set instead of each carrying a copy.
     """
-    return rare_external_ip()
+    return rare_external_ip(intel=intel)
 
 
 # Stable per-src NAT mapping — real PAT keeps a sticky external IP for each
@@ -1173,7 +1173,7 @@ def _simulate_dns_c2_beacon(config, internal_host_ip, session_context=None):
     """
     dest_ip = _beacon_target_map.get(internal_host_ip)
     if not dest_ip:
-        dest_ip = _rare_external_ip()
+        dest_ip = _rare_external_ip(intel=True)
         _beacon_target_map[internal_host_ip] = dest_ip
 
     user = _get_user_from_ip(config, internal_host_ip, session_context)
@@ -2166,7 +2166,7 @@ def _simulate_reverse_ssh_tunnel(config, internal_host_ip, session_context=None)
     (stable destination = the recurring-rare-destination signal). Returns list."""
     dest_ip = _beacon_target_map.get(f"revssh::{internal_host_ip}")
     if not dest_ip:
-        dest_ip = _rare_external_ip()
+        dest_ip = _rare_external_ip(intel=True)
         _beacon_target_map[f"revssh::{internal_host_ip}"] = dest_ip
     user = _get_user_from_ip(config, internal_host_ip, session_context)
     logs = []

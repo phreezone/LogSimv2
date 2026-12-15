@@ -357,6 +357,14 @@ def _load_modules():
 
 MODULES = _load_modules()
 
+# Keep the XTI threat-intel lookup (logsim_threat_intel) and the generators' indicator
+# cache fresh: sync now, then daily. Needs XSIAM API creds; skips itself otherwise.
+try:
+    from integrations import threat_intel_lookup
+    threat_intel_lookup.start_background_sync()
+except Exception as _e:
+    print(f"[threat-intel] XTI lookup sync not started: {_e}")
+
 # ── Expand low-cardinality cloud pools (same as log_simulator CLI main) ──────
 # Without this the dashboard generates from the static ~26-value config pools, so
 # AWS/GCP identifiers (foreign accounts, buckets, snapshots, KMS keys, ...) repeat and
