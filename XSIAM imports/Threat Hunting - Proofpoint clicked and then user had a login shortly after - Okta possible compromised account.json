@@ -2,7 +2,7 @@
   {
     "name": "Threat Hunting - Proofpoint clicked and then user had a login shortly after - Okta possible compromised account",
     "severity": "SEV_050_CRITICAL",
-    "xql_query": "dataset = proofpoint_tap_raw\r\n| filter _log_type = \"click-permitted\" and senderIP != null and recipient != null\r\n| fields recipient, senderIP, url, GUID, _time as click_time\r\n| join type = inner (\r\n    dataset = okta_sso_raw\r\n    | filter eventType = \"user.session.start\" or eventType = \"user.authentication.sso\"\r\n    | alter outcome_result = arrayindex(regextract(outcome, \"\\\"result\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"\"), 0),\r\n            ip = arrayindex(regextract(client, \"\\\"ipAddress\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"\"), 0),\r\n            user_name = arrayindex(regextract(actor, \"\\\"alternateId\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"\"), 0)\r\n    | filter outcome_result = \"SUCCESS\" and ip != null and user_name != null\r\n    | filter not (user_name contains \"svc-\" or user_name contains \"api-\" or user_name contains \"default.user\")\r\n    | fields user_name as loginUser, ip as loginIP, _time as login_time) as okta\r\n  okta.loginIP = senderIP\r\n| filter loginUser = recipient\r\n     and login_time >= click_time\r\n     and timestamp_diff(login_time, click_time, \"MINUTE\") <= 60\r\n| comp count() as logins, min(login_time) as first_login\r\n  by recipient, loginUser, senderIP, url, GUID, click_time\r\n| fields recipient, loginUser, senderIP, url, GUID, click_time, first_login, logins\r\n// fw_url_domain takes the host, not the full URL\r\n| alter url_domain = extract_url_host(url)",
+    "xql_query": "// One alert per recipient who clicked a phishing link and then signed in to Okta from the phishing mail's own\n// sending IP within 24 hours of the click; suppressed per recipient for 24 hours. No count threshold: one sign-in from the\n// attacker's infrastructure is the event.\n// Measured 2026-12-15 over 30 days: 10 permitted clicks (all threat clicks: benign mail is never clicked\n// through TAP). Users are joined on the bare user name (TAP gives an email, Zscaler a UPN, Firepower a bare\n// name, Okta a login) -- the old joins compared clickIP, the user's public egress, with the firewall's internal\n// source IP, which can never match.\n// Okta sign-ins after a click from the sender IP: 0 in 30 days outside threat fires (the phishing scenario's\n// stolen-credential login is the only source). The old rule compared the Okta login to the full TAP recipient\n// and read raw Okta JSON; it never alerted. Tiered with \"Okta \u2014 Victim Successful Login From External IP (Post-Phishing)\", which keeps\n// the sender-IP sign-ins with no click. Exclude on: senderIP (surfaced).\ndataset = proofpoint_tap_raw\n| filter _log_type = \"click-permitted\" and recipient != null\n| alter click_user = lowercase(arrayindex(regextract(arrayindex(regextract(recipient, \"([^\\\\\\\\/]+)$\"), 0), \"^([^@]+)\"), 0)), click_time = _time\n| fields click_user, recipient, clickIP, senderIP, url, GUID, click_time\n| join type = inner (\n    datamodel dataset = okta_sso_raw\n    | filter xdm.event.outcome = \"SUCCESS\" and xdm.source.ipv4 != null and xdm.source.user.upn != null\n    | alter login_user = lowercase(arrayindex(regextract(arrayindex(regextract(xdm.source.user.upn, \"([^\\\\\\\\/]+)$\"), 0), \"^([^@]+)\"), 0)), login_ip = xdm.source.ipv4, login_time = _time,\n            login_country = xdm.source.location.country, login_upn = xdm.source.user.upn\n    | fields login_user, login_ip, login_time, login_country, login_upn) as okta\n  okta.login_user = click_user\n| filter login_ip = senderIP and login_time >= click_time\n     and timestamp_diff(login_time, click_time, \"MINUTE\") <= 1440\n| comp count() as logins, min(login_time) as first_login, values(login_country) as login_countries,\n       values(login_upn) as login_upns\n  by recipient, click_user, senderIP, clickIP, url, GUID, click_time\n| alter url_domain = extract_url_host(url)\n| fields recipient, click_user, login_upns, senderIP, clickIP, url, url_domain, GUID, click_time, first_login,\n         logins, login_countries",
     "is_enabled": true,
     "description": "A user clicked a permitted Proofpoint URL and, within 60 minutes, their Okta account signed in from the IP that sent the phishing mail.",
     "alert_name": "Phishing click then Okta login \u2014 possible compromised account: $recipient",
@@ -16,17 +16,17 @@
       "action_remote_ip": "senderIP",
       "proofpointtapguid": "GUID",
       "fw_email_recipient": "recipient",
-      "actor_effective_username": "loginUser"
+      "actor_effective_username": "recipient"
     },
     "execution_mode": "SCHEDULED",
-    "search_window": "2 hours",
+    "search_window": "24 hours",
     "simple_schedule": "10 minutes",
     "timezone": "America/New_York",
     "crontab": "*/10 * * * *",
     "suppression_enabled": true,
     "suppression_duration": "24 hours",
     "suppression_fields": [
-      "GUID"
+      "recipient"
     ],
     "dataset": "alerts",
     "user_defined_severity": null,

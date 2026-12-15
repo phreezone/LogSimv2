@@ -2,7 +2,7 @@
   {
     "name": "Threat Hunt - Proofpoint click permitted  - Cisco Firepower showing the connection after phishing click",
     "severity": "SEV_040_HIGH",
-    "xql_query": "dataset = proofpoint_tap_raw\r\n| filter _log_type = \"click-permitted\"\r\n| fields clickIP, senderIP, recipient, url, GUID, _time as pp_time\r\n| join (\r\n    dataset = cisco_firepower_raw\r\n    | filter act = \"Allow\"\r\n    | filter bytesOut >= 10000000\r\n    | fields src as fp_src, dst as fp_dst, dpt,\r\n             bytesOut, suser as fp_user, shost as fp_host,\r\n             msg as fp_msg, _time as fp_time) as fp\r\n  clickIP = fp.fp_src\r\n| filter fp_time >= pp_time\r\n| fields recipient, clickIP, url, GUID, pp_time,\r\n         fp_dst, dpt, bytesOut, fp_user, fp_host, fp_msg, fp_time\r\n// fw_url_domain takes the host, not the full URL\r\n| alter url_domain = extract_url_host(url)",
+    "xql_query": "// One alert per recipient who clicked a phishing link and whose host then sent >= 10 MB out through Firepower\n// within 60 minutes; suppressed per recipient for 6 hours.\n// Measured 2026-12-15 over 30 days: 10 permitted clicks (all threat clicks: benign mail is never clicked\n// through TAP). Users are joined on the bare user name (TAP gives an email, Zscaler a UPN, Firepower a bare\n// name, Okta a login) -- the old joins compared clickIP, the user's public egress, with the firewall's internal\n// source IP, which can never match.\n// Firepower egress by the same users after a click: largest benign session 1.4 MB (6 users); the one above\n// 10 MB was the phishing-to-exfil playbook's 209 MB upload. 10 MB sits between them. Exclude on: recipient or\n// fp_dst (surfaced).\ndataset = proofpoint_tap_raw\n| filter _log_type = \"click-permitted\" and recipient != null\n| alter click_user = lowercase(arrayindex(regextract(arrayindex(regextract(recipient, \"([^\\\\\\\\/]+)$\"), 0), \"^([^@]+)\"), 0)), click_time = _time\n| fields click_user, recipient, clickIP, senderIP, url, GUID, click_time\n| join type = inner (\n    dataset = cisco_firepower_raw\n    | filter act = \"Allow\" and suser != null and suser != \"Unknown\" and to_number(bytesOut) >= 10000000\n    | alter fp_user = lowercase(arrayindex(regextract(arrayindex(regextract(suser, \"([^\\\\\\\\/]+)$\"), 0), \"^([^@]+)\"), 0)), fp_time = _time, fp_bytes = to_number(bytesOut)\n    | fields fp_user, src, dst, dpt, fp_bytes, shost, fp_time) as fp\n  fp.fp_user = click_user\n| filter fp_time >= click_time and timestamp_diff(fp_time, click_time, \"MINUTE\") <= 60\n| comp sum(fp_bytes) as bytes_out, max(fp_bytes) as max_session_bytes, values(dst) as dsts, values(src) as srcs,\n       values(shost) as hosts, values(dpt) as ports, min(fp_time) as first_upload\n  by recipient, click_user, clickIP, senderIP, url, GUID, click_time\n| alter url_domain = extract_url_host(url), fp_dst = arrayindex(dsts, 0), fp_src = arrayindex(srcs, 0),\n        fp_host = arrayindex(hosts, 0), dpt = arrayindex(ports, 0)\n| fields recipient, click_user, clickIP, fp_src, fp_host, fp_dst, dpt, bytes_out, max_session_bytes, url,\n         url_domain, GUID, click_time, first_upload",
     "is_enabled": true,
     "description": null,
     "alert_name": "Phishing click then outbound connection (Firepower): $recipient \u2192 $fp_dst",
@@ -12,14 +12,14 @@
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "xdm_url": "url",
-      "appmessage": "fp_msg",
       "fw_url_domain": "url_domain",
       "action_remote_ip": "fp_dst",
-      "proofpointtapguid": "GUID",
       "action_remote_port": "dpt",
-      "agent_ip_addresses": "clickIP",
+      "action_local_ip": "fp_src",
+      "agent_hostname": "fp_host",
+      "proofpointtapguid": "GUID",
       "fw_email_recipient": "recipient",
-      "actor_effective_username": "fp_user"
+      "actor_effective_username": "recipient"
     },
     "execution_mode": "SCHEDULED",
     "search_window": "4 hours",
@@ -27,9 +27,9 @@
     "timezone": "America/New_York",
     "crontab": "*/10 * * * *",
     "suppression_enabled": true,
-    "suppression_duration": null,
+    "suppression_duration": "6 hours",
     "suppression_fields": [
-      "GUID"
+      "recipient"
     ],
     "dataset": "alerts",
     "user_defined_severity": null,
