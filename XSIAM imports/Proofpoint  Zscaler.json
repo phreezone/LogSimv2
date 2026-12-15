@@ -5,10 +5,10 @@
     "xql_query": "dataset = proofpoint_tap_raw\r\n| filter _log_type = \"click-permitted\"\r\n| fields clickIP, senderIP, recipient, url, GUID, _time as pp_time\r\n| join (\r\n    dataset = zscaler_nssweblog_raw\r\n    | filter act = \"Block\"\r\n    | fields src as zs_src, dhost, request as blocked_url,\r\n             cat as threat_cat, reason, cn1 as threat_score,\r\n             suser, _time as zs_time) as zs\r\n  clickIP = zs.zs_src\r\n| filter zs_time >= pp_time\r\n| fields recipient, clickIP, url as phish_url, GUID, pp_time,\r\n         dhost, blocked_url, threat_cat, reason, threat_score, suser, zs_time\r\n// fw_url_domain takes the host, not the full URL\r\n| alter url_domain = extract_url_host(phish_url)",
     "is_enabled": true,
     "description": null,
-    "alert_name": "Proofpoint / Zscaler",
+    "alert_name": "Proofpoint + Zscaler \u2014 phishing link clicked then malicious web activity: $recipient",
     "alert_category": "CREDENTIAL_ACCESS",
     "alert_type": null,
-    "alert_description": null,
+    "alert_description": "What fired: A recipient clicked a URL that Proofpoint flagged as a phishing threat, and within the correlation window Zscaler independently blocked or categorised related web traffic for that same user as malicious/high-risk.\n\nWhy it matters: Two independent controls agreeing on the same user \u2014 the mail gateway on the click and the web proxy on the destination \u2014 strongly raises confidence that the phishing link led to real malicious browsing, not a benign misclassification. Assessed severity: Medium.\n\nMITRE ATT&CK: T1566.002 - Phishing: Spearphishing Link; T1204.001 - User Execution: Malicious Link (TA0001 - Initial Access).\n\nInvestigate:\n  - Confirm the user (recipient/suser) actually clicked (clickIP) and what Zscaler did with the destination (blocked_url, threat_cat, threat_score).\n  - Check whether any payload was delivered or credentials entered after the click; pivot to the user's auth and endpoint activity in the same window.\n  - If Zscaler blocked it, exposure is lower but the click still shows susceptibility \u2014 consider user awareness follow-up.\n\nProvenance: Corroborated \u2014 Proofpoint click + web-proxy block on the same user is a standard phishing-efficacy correlation; both products log these events natively. Observed \u2014 Modelled on a delivered phishing link whose destination is also on the proxy's malicious categories.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "xdm_url": "phish_url",
@@ -22,13 +22,22 @@
     "simple_schedule": "10 minutes",
     "timezone": "America/New_York",
     "crontab": "*/10 * * * *",
-    "suppression_enabled": false,
+    "suppression_enabled": true,
     "suppression_duration": null,
-    "suppression_fields": null,
+    "suppression_fields": [
+      "GUID"
+    ],
     "dataset": "alerts",
     "user_defined_severity": null,
     "user_defined_category": null,
-    "mitre_defs": {},
+    "mitre_defs": {
+      "TA0001 - Initial Access": [
+        "T1566.002 - Phishing: Spearphishing Link"
+      ],
+      "TA0002 - Execution": [
+        "T1204.001 - User Execution: Malicious Link"
+      ]
+    },
     "investigation_query_link": "",
     "drilldown_query_timeframe": "ALERT",
     "mapping_strategy": "CUSTOM",

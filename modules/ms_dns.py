@@ -22,12 +22,12 @@ from datetime import datetime, timezone
 
 try:
     from modules.session_utils import (correlated_or_random_user, get_random_user,
-                                        ip_owner, weighted_dns_domain, rare_external_ip)
+                                        ip_owner, weighted_dns_domain, rare_external_ip, xfeed_take)
     from modules.azure_common import activity_weight
     from modules import threat_domains
 except ImportError:
     from session_utils import (correlated_or_random_user, get_random_user,
-                                ip_owner, weighted_dns_domain, rare_external_ip)
+                                ip_owner, weighted_dns_domain, rare_external_ip, xfeed_take)
     from azure_common import activity_weight
     import threat_domains
 
@@ -428,6 +428,19 @@ def _get_threat_interval(threat_level, config):
         return 0
 
 
+def _consume_c2_lookups(config):
+    """Cross-module: resolve the C2 domains a compromised host (another feed) is beaconing to, so
+    the same domain surfaces in the DNS feed. Drains session_utils topic dns_c2_lookup and emits
+    a successful recursive resolution per (client_ip, domain) -- tying the Linux reverse shell and
+    the firewall egress (both keyed on the external IP) to a DNS resolution of the C2 domain."""
+    out = []
+    for item in xfeed_take("dns_c2_lookup", "microsoft_dns", limit=20):
+        ip, dom = item.get("client_ip"), item.get("domain")
+        if ip and dom:
+            out += _pair(ip, dom, random.choice(("A", "A", "AAAA")), authoritative=False)
+    return out
+
+
 def generate_log(config, scenario=None, threat_level="Realistic", benign_only=False,
                  context=None, scenario_event=None):
     """One burst of DNS debug lines (a list), or (lines, threat) for a threat."""
@@ -438,6 +451,10 @@ def generate_log(config, scenario=None, threat_level="Realistic", benign_only=Fa
         scenario_event = scenario if isinstance(scenario, str) else scenario.get("name", "")
     if scenario_event:
         return _generate_threat_log(config, ctx, forced_event=scenario_event)
+
+    consumed = _consume_c2_lookups(config)
+    if consumed:
+        return consumed
 
     if benign_only or threat_level == "Benign Traffic Only":
         return _benign(config, ctx)

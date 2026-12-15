@@ -6,11 +6,20 @@ correlation rules, and the benign leases enrich the network logs with host names
 
 | | |
 |---|---|
-| Dataset | `msft_dhcp_raw` (the pre-seeded Cribl source), or `microsoft_dhcp_raw` via XDR Collector |
+| Dataset | `microsoft_dhcp_raw` (see [Which dataset](#which-dataset)) |
 | Sent by | Cribl (raw body), source `b55819e8…`; vendor `microsoft`, product `dhcp` |
 | Format | **Bare** CSV rows, Windows Server 2012+ 19-column schema (no syslog header) |
 | Settings | `microsoft_dhcp_config` in `config.json` |
 | Module | `modules/ms_dhcp.py` |
+
+## Which dataset
+
+Rows are sent under the dedicated Cribl catalog UUID for Microsoft DHCP (`b55819e8…`). Cortex's
+"Data source UUIDs" page lists that UUID's dataset as `msft_dhcp_raw`, but the tenant stores it
+in **`microsoft_dhcp_raw`** (`_collector_type` `MS_DHCP`). `msft_dhcp_raw` is never created, and
+any XQL or correlation rule that names it fails with 403 "Datasets not found". Read
+`microsoft_dhcp_raw`. Rows are raw-body: `_raw_log` holds the CSV line and no parsing rule
+splits it into columns, so queries extract fields from `_raw_log` themselves.
 
 ## Line format
 
@@ -84,12 +93,12 @@ controllers.
 
 ## Threats
 
-Correlation-only, `wip_` prefix until a rule is seen to alert.
+Correlation-only. Both were validated end to end on 2026-12-14 (fire, ingest, correlation alert), so neither carries the `wip_` prefix.
 
 | Threat | What it sends |
 |---|---|
-| `wip_dhcp_starvation` | A rogue client exhausts a scope: 20–40 new leases (10 Assign) to spoofed random-OUI MACs with throwaway names, then the pool-exhausted event (14). Not attributable to a user |
-| `wip_dhcp_mac_spoof` | A known host name requesting a lease from a MAC that is **not** its stable NIC (10 Assign), and the resulting address conflict (13) while the real host is online |
+| `dhcp_starvation` | A rogue client exhausts a scope: 20–40 new leases (10 Assign) to spoofed random-OUI MACs with throwaway names, then the pool-exhausted event (14). Not attributable to a user |
+| `dhcp_mac_spoof` | A known host name requesting a lease from a MAC that is **not** its stable NIC (10 Assign), and the resulting address conflict (13) while the real host is online |
 
 Bad User mode excludes both (network-level, not a single insider's workstation action), in
 `modules/bad_user_policy.py`.
@@ -99,5 +108,6 @@ Bad User mode excludes both (network-level, not a single insider's workstation a
 - NXLog / Microsoft "Analyze DHCP Server Log Files": the `DhcpSrvLog-<Day>.log` CSV, the
   WS2012+ column order, the Event ID Meaning table and QResult codes.
 - Cortex XSIAM "Ingest logs from Windows DHCP": the `^[0-9]+,` parser anchor, vendor=microsoft
-  product=dhcp, and the `microsoft_dhcp_raw` dataset (the XDR-Collector alternative to the
-  pre-seeded Cribl `msft_dhcp_raw`).
+  product=dhcp, and the `microsoft_dhcp_raw` dataset.
+- Cortex XSIAM "Data source UUIDs": the dedicated DHCP UUID. The page names its dataset
+  `msft_dhcp_raw`, but the tenant stores that UUID's rows in `microsoft_dhcp_raw`.

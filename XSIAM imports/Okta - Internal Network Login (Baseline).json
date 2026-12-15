@@ -5,10 +5,10 @@
     "xql_query": "dataset = okta_sso_raw\n| filter eventType = \"user.session.start\"\n| alter outcome_result = arrayindex(regextract(outcome, \"\\\"result\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"\"), 0),\n        ip = arrayindex(regextract(client, \"\\\"ipAddress\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"\"), 0),\n        user_name = arrayindex(regextract(actor, \"\\\"alternateId\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"\"), 0)\n| filter outcome_result = \"SUCCESS\"\n| filter incidr(ip, \"10.0.0.0/8\") or incidr(ip, \"172.16.0.0/12\") or incidr(ip, \"192.168.0.0/16\")\n| bin _time span = 1h\n| comp count() as logins, values(ip) as ip by user_name, _time\n| fields user_name, ip, logins\n",
     "is_enabled": true,
     "description": "Okta user.session.start SUCCESS from an RFC1918 source IP \u2014 informational baseline for kill-chain timeline reconstruction.",
-    "alert_name": "Okta \u2014 Internal Network Login (Baseline)",
+    "alert_name": "Okta sign-in from an internal IP (baseline): $user_name",
     "alert_category": "OTHER",
     "alert_type": null,
-    "alert_description": null,
+    "alert_description": "What fired: A user signed in to Okta from an internal corporate IP address \u2014 a baseline-visibility record of normal on-network authentication.\n\nWhy it matters: On its own this is expected activity; the rule exists as a low-noise baseline so analysts can contrast normal internal sign-ins against anomalous external or impossible-travel ones. Assessed severity: Informational.\n\nMITRE ATT&CK: T1078 - Valid Accounts (TA0001 - Initial Access).\n\nInvestigate:\n  - Use as context, not an alert to chase: compare against external-IP sign-ins for the same user_name.\n  - Escalate only if the internal IP itself is unexpected for that user (segment/VLAN they should not be on).\n\nProvenance: Corroborated \u2014 Baseline internal-login visibility is a common SOC practice to anchor anomaly detection; Okta logs the session start and source IP. Observed \u2014 Baseline rule; normal internal sign-ins surface for contrast.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "action_remote_ip": "ip",

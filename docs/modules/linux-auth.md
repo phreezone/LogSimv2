@@ -208,7 +208,7 @@ dashboard.
 - **Firewalls:** each SSH session is handed to Cisco ASA and Palo Alto NGFW as a TCP/22 flow
   with the same source port, start and end times (outside→inside for internet sources). The
   threats' own **outbound** connections now ride the same feed: the miner's HTTP loader
-  fetch, the reverse shells in `wip_cron_persistence` and `wip_linux_killchain`, each show
+  fetch, the reverse shells in `wip_cron_persistence` and `linux_killchain`, each show
   up as an internal host → rare external IP session (inside→outside), so a rule can join the
   syslog story to a firewall flow to the same destination.
 - **Windows:** a domain user's password logon makes the DC log a 4768 from the server's
@@ -260,7 +260,7 @@ on them has been seen to alert. Pacing follows `threat_generation_levels`, like 
 | `wip_pam_backdoor` | a PAM stack file under `/etc/pam.d/` edited through sudo (an added `sufficient` line) — nothing benign rewrites these by hand here |
 | `wip_wtmp_tamper` | the binary login records (`wtmp`/`btmp`/`lastlog`) truncated through sudo, so `last`/`lastb` no longer show the sessions — distinct from `wip_log_clearing`'s text/journal logs |
 | `wip_account_manipulation` | a dormant or service account armed: `usermod -s /bin/bash` (a `nologin` account given a shell), `chage -E -1 -M -1`, and `passwd -u` to unlock |
-| `wip_linux_killchain` | the full chain across feeds: an internet source brute-forces the SFTP server, a partner account falls and its files are pulled, the credential is reused to pivot to an internal host, and a user crontab there installs a reverse shell and a miner. The pivot (SSH) and both C2 connections are published to the firewall feed |
+| `linux_killchain` | the full chain across feeds: an internet source brute-forces the SFTP server, a partner account falls and its files are pulled, the credential is reused to pivot to an internal host, and a user crontab there installs a reverse shell and a miner. The pivot (SSH) and both C2 connections are published to the firewall feed |
 
 A successful `wip_ssh_brute_force` now ends with the partner account pulling every file it can
 reach over SFTP: opendir on `/`, `/inbound`, `/outbound`, `/archive`, then 24–75 `flags READ`
@@ -268,7 +268,7 @@ opens and closes. Benign partners write to `/inbound` and read only from `/outbo
 
 In Bad User mode only the inside threats run, from the target's own computer.
 `modules/bad_user_policy.py` excludes the internet-sourced ones (`wip_ssh_brute_force`,
-`wip_ssh_user_spray`, `wip_root_ssh_external`, `wip_linux_killchain`) and the two with no
+`wip_ssh_user_spray`, `wip_root_ssh_external`, `linux_killchain`) and the two with no
 session attribution (`wip_cryptominer`, cron-driven; `wip_setuid_crash_loop`, kernel-only).
 The internal scan and spray run from the target's own workstation address under focus.
 

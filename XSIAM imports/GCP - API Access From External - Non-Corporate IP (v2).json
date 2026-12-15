@@ -1,46 +1,46 @@
 [
- {
-  "name": "GCP — API Access From External / Non-Corporate IP (v2)",
-  "alert_name": "GCP — API Access From External / Non-Corporate IP (v2)",
-  "description": "GCP principal making 3+ API calls from a public IP it has not used in the previous 7 days (excluding RFC1918 and Google front-end / IAP ranges): stolen credentials or a new attacker source.",
-  "xql_query": "datamodel dataset = google_cloud_logging_raw\n| filter xdm.source.ipv4 != null and xdm.source.user.username != null\n| filter not (incidr(xdm.source.ipv4, \"10.0.0.0/8\")\n              or incidr(xdm.source.ipv4, \"192.168.0.0/16\")\n              or incidr(xdm.source.ipv4, \"172.16.0.0/12\")\n              or incidr(xdm.source.ipv4, \"35.235.240.0/20\")\n              or incidr(xdm.source.ipv4, \"35.191.0.0/16\")\n              or incidr(xdm.source.ipv4, \"130.211.0.0/22\"))\n// First appearance of this (principal, IP) pair inside the 7-day window, in the last hour.\n// Employees' office and home addresses recur daily, so only a new source survives.\n| comp min(_time) as first_seen, max(_time) as last_seen, count() as api_calls\n  by xdm.source.ipv4, xdm.source.user.username\n| filter api_calls >= 3 and timestamp_diff(current_time(), first_seen, \"MINUTE\") <= 60\n| alter caller_ip = xdm.source.ipv4, principal = xdm.source.user.username\n| fields caller_ip, principal, api_calls, first_seen, last_seen",
-  "severity": "SEV_040_HIGH",
-  "alert_category": "PRIVILEGE_ESCALATION",
-  "mitre_defs": {
-   "TA0001 - Initial Access": [
-    "T1078.004 - Valid Accounts: Cloud Accounts"
-   ],
-   "TA0005 - Defense Evasion": [
-    "T1090 - Proxy"
-   ]
-  },
-  "alert_fields": {
-   "action_remote_ip": "caller_ip",
-   "actor_effective_username": "principal"
-  },
-  "search_window": "7 days",
-  "suppression_duration": "24 hours",
-  "suppression_fields": [
-   "caller_ip",
-   "principal"
-  ],
-  "is_enabled": true,
-  "alert_type": null,
-  "alert_description": null,
-  "alert_domain": "DOMAIN_SECURITY",
-  "dataset": "alerts",
-  "user_defined_severity": null,
-  "user_defined_category": null,
-  "investigation_query_link": "",
-  "drilldown_query_timeframe": "ALERT",
-  "mapping_strategy": "CUSTOM",
-  "action": "ALERTS",
-  "lookup_mapping": [],
-  "execution_mode": "SCHEDULED",
-  "simple_schedule": "10 minutes",
-  "crontab": "*/10 * * * *",
-  "timezone": "America/New_York",
-  "suppression_enabled": true,
-  "rule_id": 1680
- }
+  {
+    "name": "GCP \u2014 API Access From External / Non-Corporate IP (v2)",
+    "alert_name": "GCP \u2014 API access from a new external IP: $principal ($caller_ip)",
+    "description": "GCP principal making 3+ API calls from a public IP it has not used in the previous 7 days (excluding RFC1918 and Google front-end / IAP ranges): stolen credentials or a new attacker source.",
+    "xql_query": "datamodel dataset = google_cloud_logging_raw\n| filter xdm.source.ipv4 != null and xdm.source.user.username != null\n| filter not (incidr(xdm.source.ipv4, \"10.0.0.0/8\")\n              or incidr(xdm.source.ipv4, \"192.168.0.0/16\")\n              or incidr(xdm.source.ipv4, \"172.16.0.0/12\")\n              or incidr(xdm.source.ipv4, \"35.235.240.0/20\")\n              or incidr(xdm.source.ipv4, \"35.191.0.0/16\")\n              or incidr(xdm.source.ipv4, \"130.211.0.0/22\"))\n// First appearance of this (principal, IP) pair inside the 7-day window, in the last hour.\n// Employees' office and home addresses recur daily, so only a new source survives.\n| comp min(_time) as first_seen, max(_time) as last_seen, count() as api_calls\n  by xdm.source.ipv4, xdm.source.user.username\n| filter api_calls >= 3 and timestamp_diff(current_time(), first_seen, \"MINUTE\") <= 60\n| alter caller_ip = xdm.source.ipv4, principal = xdm.source.user.username\n| fields caller_ip, principal, api_calls, first_seen, last_seen",
+    "severity": "SEV_040_HIGH",
+    "alert_category": "PRIVILEGE_ESCALATION",
+    "mitre_defs": {
+      "TA0001 - Initial Access": [
+        "T1078.004 - Valid Accounts: Cloud Accounts"
+      ],
+      "TA0005 - Defense Evasion": [
+        "T1090 - Proxy"
+      ]
+    },
+    "alert_fields": {
+      "action_remote_ip": "caller_ip",
+      "actor_effective_username": "principal"
+    },
+    "search_window": "7 days",
+    "suppression_duration": "24 hours",
+    "suppression_fields": [
+      "caller_ip",
+      "principal"
+    ],
+    "is_enabled": true,
+    "alert_type": null,
+    "alert_description": "What fired: A GCP principal made API calls from an external (non-corporate, non-GCP) IP address whose (principal, IP) pairing was first seen inside the window \u2014 a new source for that identity.\n\nWhy it matters: A service account or user calling the GCP API from an unfamiliar external address is a common sign of a leaked key or token being used from attacker infrastructure. Assessed severity: High.\n\nMITRE ATT&CK: T1078.004 - Valid Accounts: Cloud Accounts; T1090 - Proxy (TA0001 - Initial Access; TA0005 - Defense Evasion).\n\nInvestigate:\n  - Check caller_ip (geo/ASN) and api_calls: a hosting-provider or foreign IP for a service account is high risk.\n  - Confirm with the principal's owner whether the source is expected; rotate the key/token if not.\n  - Review what APIs were called from that IP for privilege or data-access actions.\n\nProvenance: Corroborated \u2014 First-seen-external-source-per-principal is a recognised cloud credential-abuse detection; GCP audit logs carry the caller IP and identity. Observed \u2014 Modelled on a leaked GCP credential used from a new external address.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": [],
+    "execution_mode": "SCHEDULED",
+    "simple_schedule": "10 minutes",
+    "crontab": "*/10 * * * *",
+    "timezone": "America/New_York",
+    "suppression_enabled": true,
+    "rule_id": 1680
+  }
 ]

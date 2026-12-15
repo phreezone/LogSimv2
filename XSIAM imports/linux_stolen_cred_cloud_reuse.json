@@ -1,0 +1,48 @@
+[
+  {
+    "name": "Linux \u2014 Stolen Linux Credential Reused in Cloud Storage (Cross-Module Identity Compromise)",
+    "severity": "SEV_030_MEDIUM",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: Correlating on-host credential theft with that identity's downstream cloud/SaaS activity is standard identity-threat (ITDR) detection; gocortexio SignalBench models both legs (T1552.001, T1567.002).\n//   Observed: LogSim attack path linux_exfil_to_sharepoint (modules/linux_auth.py -> sharepoint_exfil bus -> o365_sharepoint): an actor reads a victim's cloud-sync creds via sudo, then the victim's account bulk-downloads from SharePoint.\n//   Sources: linux_linux_raw (raw-body, regex on _raw_log) JOINED to\n//   msft_o365_sharepoint_online_raw (parsed O365 Management Activity: native\n//   UserId/Operation/ObjectId) on the victim username. Threshold measured on\n//   the generators (benign Linux secret-theft 0/23,734 lines; benign\n//   SharePoint downloads <=2/user/window; exfil burst 35-70).\ndataset = linux_linux_raw\n| filter _raw_log contains \"COMMAND=\" and _raw_log ~= \"/home/[^/ ]+/(?:\\.ssh/id_|\\.aws/credentials|\\.config/rclone|\\.netrc|OneDrive)\"\n| alter victim = lowercase(arrayindex(regextract(_raw_log, \"/home/([^/ ]+)/(?:\\.ssh/|\\.aws/|\\.config/rclone|\\.netrc|OneDrive)\"), 0)),\n        source_linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        theft_actor = arrayindex(regextract(_raw_log, \"sudo:\\s+(\\S+)\\s+:\\s\"), 0),\n        feed = \"linux_cred_theft\",\n        evidence = _raw_log\n| fields victim, source_linux_host, theft_actor, feed, evidence, _time\n| union (\n    dataset = msft_o365_sharepoint_online_raw\n    | filter Operation = \"FileDownloaded\"\n    | alter victim = lowercase(arrayindex(regextract(to_string(UserId), \"([^@]+)@\"), 0)),\n            source_linux_host = null,\n            theft_actor = null,\n            feed = \"sharepoint_download\",\n            evidence = to_string(ObjectId)\n    | fields victim, source_linux_host, theft_actor, feed, evidence, _time\n  )\n| filter victim != null and victim != \"\"\n| bin _time span = 1h\n| comp sum(if(feed = \"linux_cred_theft\", 1, 0)) as linux_theft_events,\n       sum(if(feed = \"sharepoint_download\", 1, 0)) as sp_download_events,\n       values(feed) as feeds_seen,\n       values(source_linux_host) as source_linux_hosts,\n       values(theft_actor) as theft_actors,\n       values(evidence) as events_seen\n       by _time, victim\n| filter linux_theft_events >= 1 and sp_download_events >= 20\n",
+    "is_enabled": true,
+    "description": "One victim identity had its credential/sync material read through sudo on a Linux host (SSH key, cloud creds, rclone/.netrc, OneDrive mirror) AND, within the hour, that same identity pulled 20 or more files out of SharePoint \u2014 a stolen on-host credential reused to exfiltrate the victim's cloud data.",
+    "alert_name": "Linux \u2014 Stolen Linux Credential Reused in Cloud Storage (Cross-Module Identity Compromise) on $victim",
+    "alert_category": "EXFILTRATION",
+    "alert_type": null,
+    "alert_description": "What fired: One victim identity had its credential/sync material read through sudo on a Linux host (SSH key, cloud creds, rclone/.netrc, OneDrive mirror) AND, within the hour, that same identity pulled 20 or more files out of SharePoint \u2014 a stolen on-host credential reused to exfiltrate the victim's cloud data.\n\nWhy it matters: Neither leg is conclusive alone, but the same username being looted on a Linux host and then mass-downloading from SharePoint in the same window is a credential-theft-to-exfiltration chain across two data sources \u2014 a high-fidelity identity compromise. Assessed severity: Medium.\n\nMITRE ATT&CK: T1552.001 - Unsecured Credentials: Credentials In Files; T1567.002 - Exfiltration Over Web Service: Exfiltration to Cloud Storage; T1078 - Valid Accounts (TA0010 - Exfiltration).\n\nInvestigate:\n  - Read theft_actors for WHO ran the sudo credential reads on source_linux_hosts, and events_seen for the exact sudo lines and the downloaded ObjectIds.\n  - Confirm whether the victim identity legitimately operates on that Linux host; a third party reading /home/<victim>/.ssh or .aws is theft, not self-service.\n  - Pivot on the victim username to their other feeds in the window (Duo/Entra sign-ins from new locations, mailbox rules, further SharePoint/OneDrive sharing).\n  - Tune by excluding a known backup/sync service account on the victim field.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "actor_effective_username": "victim",
+      "agent_hostname": "source_linux_hosts",
+      "action_evtlog_message": "events_seen"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "victim"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0006 - Credential Access": [
+        "T1552.001 - Unsecured Credentials: Credentials In Files"
+      ],
+      "TA0010 - Exfiltration": [
+        "T1567.002 - Exfiltration Over Web Service: Exfiltration to Cloud Storage"
+      ],
+      "TA0005 - Defense Evasion": [
+        "T1078 - Valid Accounts"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  }
+]

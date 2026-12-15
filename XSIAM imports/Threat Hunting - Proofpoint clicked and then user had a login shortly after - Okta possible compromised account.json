@@ -5,10 +5,10 @@
     "xql_query": "dataset = proofpoint_tap_raw\r\n| filter _log_type = \"click-permitted\" and senderIP != null and recipient != null\r\n| fields recipient, senderIP, url, GUID, _time as click_time\r\n| join type = inner (\r\n    dataset = okta_sso_raw\r\n    | filter eventType = \"user.session.start\" or eventType = \"user.authentication.sso\"\r\n    | alter outcome_result = arrayindex(regextract(outcome, \"\\\"result\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"\"), 0),\r\n            ip = arrayindex(regextract(client, \"\\\"ipAddress\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"\"), 0),\r\n            user_name = arrayindex(regextract(actor, \"\\\"alternateId\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"\"), 0)\r\n    | filter outcome_result = \"SUCCESS\" and ip != null and user_name != null\r\n    | filter not (user_name contains \"svc-\" or user_name contains \"api-\" or user_name contains \"default.user\")\r\n    | fields user_name as loginUser, ip as loginIP, _time as login_time) as okta\r\n  okta.loginIP = senderIP\r\n| filter loginUser = recipient\r\n     and login_time >= click_time\r\n     and timestamp_diff(login_time, click_time, \"MINUTE\") <= 60\r\n| comp count() as logins, min(login_time) as first_login\r\n  by recipient, loginUser, senderIP, url, GUID, click_time\r\n| fields recipient, loginUser, senderIP, url, GUID, click_time, first_login, logins\r\n// fw_url_domain takes the host, not the full URL\r\n| alter url_domain = extract_url_host(url)",
     "is_enabled": true,
     "description": "A user clicked a permitted Proofpoint URL and, within 60 minutes, their Okta account signed in from the IP that sent the phishing mail.",
-    "alert_name": "Threat Hunting - Proofpoint clicked and then user had a login shortly after - possible compromised account",
+    "alert_name": "Phishing click then Okta login \u2014 possible compromised account: $recipient",
     "alert_category": "OTHER",
     "alert_type": null,
-    "alert_description": null,
+    "alert_description": "What fired: A recipient clicked a Proofpoint phishing URL and then had one or more Okta sign-ins shortly after, suggesting the credentials were captured and used.\n\nWhy it matters: A login burst immediately after a phishing click is a high-confidence account-takeover signal \u2014 the attacker exercising freshly harvested credentials. Assessed severity: Critical.\n\nMITRE ATT&CK: T1566.002 - Phishing: Spearphishing Link; T1078 - Valid Accounts (TA0006 - Credential Access).\n\nInvestigate:\n  - Review the logins (count, first_login, senderIP) for the loginUser and whether they are explained by the user.\n  - Revoke sessions and force password reset + MFA re-enrol if takeover is suspected.\n  - Pivot to post-login actions (app grants, mailbox rules, data access).\n\nProvenance: Corroborated \u2014 Phishing-click-to-login is a recognised ATO hunt; Proofpoint and Okta log both halves. Observed \u2014 Modelled on captured credentials used shortly after the click.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "xdm_url": "url",
@@ -31,7 +31,14 @@
     "dataset": "alerts",
     "user_defined_severity": null,
     "user_defined_category": null,
-    "mitre_defs": {},
+    "mitre_defs": {
+      "TA0001 - Initial Access": [
+        "T1566.002 - Phishing: Spearphishing Link"
+      ],
+      "TA0006 - Credential Access": [
+        "T1078 - Valid Accounts"
+      ]
+    },
     "investigation_query_link": "",
     "drilldown_query_timeframe": "ALERT",
     "mapping_strategy": "CUSTOM",

@@ -35,6 +35,11 @@ import uuid
 from modules import azure_common as ac
 from modules import graph_activity as ga
 
+try:
+    from modules.session_utils import xfeed_take
+except ImportError:
+    from session_utils import xfeed_take
+
 NAME = "Office 365 SharePoint Online"
 DESCRIPTION = "Simulates Office 365 SharePoint/OneDrive audit records for msft_o365_sharepoint_online_raw via the cribl_direct transport."
 CONFIG_KEY = "o365_sharepoint_config"
@@ -363,9 +368,11 @@ def generate_benign(config=None, context=None):
 
 # ── detection scenarios ─────────────────────────────────────────────────────────────
 
-def scenario_mass_download(config=None, count=40):
-    """Many file downloads in a short window by one user -> M365 storage exfiltration / mass download."""
-    u = ac.pick_user(config); site = random.choice(_SITES)
+def scenario_mass_download(config=None, count=40, user=None):
+    """Many file downloads in a short window by one user -> M365 storage exfiltration / mass download.
+    An explicit *user* targets a specific identity (used by the cross-module exfil bus so the
+    SharePoint burst is attributed to the victim stolen on a Linux host)."""
+    u = user or ac.pick_user(config); site = random.choice(_SITES)
     return [_sp("FileDownloaded", u, site=site, offset_s=-(count - i))
             for i in range(count)]
 
@@ -701,6 +708,23 @@ def get_threat_names():
     return list(SCENARIOS.keys())
 
 
+def _consume_exfil(config):
+    """Cross-module exfil leg: a credential stolen on a Linux host (linux_auth, via the
+    sharepoint_exfil bus) drives a SharePoint mass-download burst attributed to the victim, so the
+    Linux theft and the O365 exfil join on the victim's username. Emits the same FileDownloaded
+    burst as scenario_mass_download (plus its Graph companions when Event Hub is on)."""
+    out = []
+    for it in xfeed_take("sharepoint_exfil", "o365_sharepoint", limit=10):
+        uname = it.get("username")
+        if not uname:
+            continue
+        u = ac._user_info(uname, config, None)
+        count = it.get("count") or random.randint(35, 70)
+        out.extend(_with_graph(config, "mass_download",
+                               scenario_mass_download(config, count=count, user=u)))
+    return out
+
+
 def generate_log(config=None, threat_level="Realistic", benign_only=False,
                  scenario=None, scenario_event=None, context=None):
     if scenario_event:
@@ -708,6 +732,9 @@ def generate_log(config=None, threat_level="Realistic", benign_only=False,
         if key in SCENARIOS:
             return (_with_graph(config, key, SCENARIOS[key](config)), key)
         return None
+    consumed = _consume_exfil(config)
+    if consumed:
+        return consumed
     if benign_only or threat_level == "Benign Traffic Only":
         return generate_benign(config, context)
     if _GATE.fire(threat_level, config):

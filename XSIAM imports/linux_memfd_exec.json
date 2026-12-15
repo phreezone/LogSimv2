@@ -1,0 +1,43 @@
+[
+  {
+    "name": "Linux \u2014 Fileless ELF Execution from Anonymous Memory (memfd)",
+    "severity": "SEV_020_LOW",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: Elastic, Falco and Sysdig cover the memfd_create+fexecve pair natively; gocortexio SignalBench models it as T1620.\n//   Observed: Fileless-ELF pattern of BPFDoor, Symbiote and most modern Linux implants; the empty-name memfd is an eBPF/EDR fingerprint, auditd shows the execve backed by /memfd:... (deleted).\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\ndataset = linux_linux_raw\n| filter _raw_log contains \"type=SYSCALL\" and _raw_log ~= \"exe=./memfd:\"\n| alter linux_host = arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0),\n        memfd_exe = arrayindex(regextract(_raw_log, \"exe=.(/memfd:[^\\x22]*)\"), 0),\n        proc_comm = arrayindex(regextract(_raw_log, \"comm=.([^\\x22]+)\"), 0),\n        actor_uid = arrayindex(regextract(_raw_log, \"\\bauid=(\\d+)\"), 0)\n| filter memfd_exe != null\n| bin _time span = 10m\n| comp count() as event_count,\n       values(proc_comm) as process_names,\n       values(memfd_exe) as memfd_paths,\n       values(_raw_log) as events_seen\n       by _time, linux_host, actor_uid\n| filter event_count >= 1\n",
+    "is_enabled": true,
+    "description": "A process executed from an anonymous in-memory file (exe backed by /memfd:... (deleted)) \u2014 fileless ELF execution that leaves nothing on disk.",
+    "alert_name": "Linux \u2014 Fileless ELF Execution from Anonymous Memory (memfd) on $linux_host",
+    "alert_category": "EVASION",
+    "alert_type": null,
+    "alert_description": "What fired: A process executed from an anonymous in-memory file (exe backed by /memfd:... (deleted)) \u2014 fileless ELF execution that leaves nothing on disk.\n\nWhy it matters: Running an ELF straight from a memfd bypasses on-disk AV/YARA and inotify watches; it is the hallmark of modern Linux implants (BPFDoor, Symbiote). Assessed severity: Low.\n\nMITRE ATT&CK: T1620 - Reflective Code Loading (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Read commands/events_seen for the exact sudo lines and which agents were hit.\n  - Confirm with the host/security owner whether this was planned maintenance (change ticket) or an intrusion \u2014 a sweep across several agents is rarely planned.\n  - Pivot on the alert's key (linux_host, actor_uid) to the host's other activity in the same window (new accounts, cron/systemd persistence, mass file writes).\n  - Tune by excluding a legitimate maintenance account on the actor_user field, not in the rule.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "agent_hostname": "linux_host",
+      "actor_process_image_name": "process_names",
+      "action_evtlog_message": "events_seen"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "1 hours",
+    "suppression_fields": [
+      "linux_host",
+      "actor_uid"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0005 - Defense Evasion": [
+        "T1620 - Reflective Code Loading"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  }
+]
