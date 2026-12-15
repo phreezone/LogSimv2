@@ -762,6 +762,88 @@ def _get_random_dhcp_client_details(config, session_context=None):
     return client_ip, client_mac, client_hostname, transaction_id, relay_ip
 
 
+# Headless devices: facilities IoT that never send a hostname or client id.
+#
+# Cameras and badge readers on a facilities scope lease like any client, but
+# their DHCP stacks send no option 12 (hostname) and no option 61 (client id),
+# so dhcpd prints neither the '(host)' nor the 'uid' -- the shape the "Device
+# Joined Network Without a Hostname" rule keys on. They are a STABLE fleet: the
+# same MACs renew every day, so only a device the rule has not seen in its
+# 7-day history is new. Until 2026-12-15 every DHCP client had a hostname and
+# that rule could not fire at all.
+_IOT_SUBNET = "192.168.2"          # an existing scope (relay 192.168.2.1); hosts .200 up are free
+_IOT_FLEET  = ([("axis-cam", "00:40:8c")] * 6      # Axis Communications
+               + [("hik-cam", "44:19:b6")] * 4     # Hikvision
+               + [("hid-reader", "00:06:8e")] * 4) # HID Global
+_iot_fleet_cache = None
+
+
+def _iot_fleet(session_context=None):
+    """[(ip, mac)] for the headless fleet: fixed MACs, addresses from .200 up that
+    no session host holds. Built once per process so a device keeps its lease."""
+    global _iot_fleet_cache
+    if _iot_fleet_cache is None:
+        taken = {str(p.get("ip")) for p in (session_context or {}).values() if isinstance(p, dict)}
+        fleet, host = [], 200
+        for i, (kind, oui) in enumerate(_IOT_FLEET):
+            while f"{_IOT_SUBNET}.{host}" in taken:
+                host += 1
+            d = hashlib.sha256(f"{kind}-{i:02d}".encode()).digest()
+            fleet.append((f"{_IOT_SUBNET}.{host}", f"{oui}:{d[0]:02x}:{d[1]:02x}:{d[2]:02x}"))
+            host += 1
+        _iot_fleet_cache = fleet
+    return _iot_fleet_cache
+
+
+def _headless_dhcp(config, msg_type, client_ip, client_mac, relay_ip, transaction_id, renewal=False):
+    """A DHCP line for a client that sent no hostname and no client id."""
+    via   = relay_ip or "eth1"
+    trans = transaction_id[2:] if transaction_id.startswith("0x") else transaction_id
+    lease = _lease_for(client_ip if client_ip != "255.255.255.255" else via)
+    _, member_ip = _appliance(config, client_mac)
+    if msg_type == "DHCPDISCOVER":
+        body = f"DHCPDISCOVER from {client_mac} via {via} TransID {trans}"
+    elif msg_type == "DHCPOFFER":
+        body = (f"DHCPOFFER on {client_ip} to {client_mac} via {via} relay {via} "
+                f"lease-duration {lease} offered-duration {lease}")
+    elif msg_type == "DHCPREQUEST":
+        sid = "" if renewal else f" ({member_ip})"
+        body = (f"DHCPREQUEST for {client_ip}{sid} from {client_mac} via {via} TransID {trans}"
+                + (": RENEW" if renewal else ""))
+    elif msg_type == "DHCPACK":
+        body = f"DHCPACK on {client_ip} to {client_mac} via {via} TransID {trans} lease-duration {lease}"
+    else:
+        return None
+    return _dhcpd(config, client_mac, body)
+
+
+def _headless_join(config, client_ip, client_mac, renewal=False):
+    """A headless device's lease: renewal (REQUEST/ACK) or a full DORA join."""
+    relay = _relay_for(client_ip)
+    txid  = hex(random.randint(0, 2**32))
+    steps = ["DHCPREQUEST", "DHCPACK"] if renewal else ["DHCPDISCOVER", "DHCPOFFER", "DHCPREQUEST", "DHCPACK"]
+    return [_headless_dhcp(config, s, "255.255.255.255" if s == "DHCPDISCOVER" else client_ip,
+                           client_mac, relay, txid, renewal=renewal) for s in steps]
+
+
+def _generate_rogue_device_join(config, client_ip=None, session_context=None):
+    """
+    A rogue drop box joins the network: a Raspberry Pi plugged into a spare wall
+    port takes a lease with no hostname and no client id (attack images strip
+    both), from a MAC the grid has never seen. Raspberry Pi OUIs (b8:27:eb,
+    dc:a6:32) are the classic drop-box tell. client_ip is ignored: the box gets
+    a free address on a user scope, not a session host's.
+    Hunt: DHCPACK without '(hostname)' from a MAC first seen in the last hour.
+    """
+    net  = random.choice([n for n in config.get('internal_networks', ['192.168.1.0/24'])
+                          if n.endswith('/24')] or ['192.168.1.0/24'])
+    base = str(ip_network(net, strict=False).network_address).rsplit('.', 1)[0]
+    ip   = f"{base}.{random.randint(220, 250)}"
+    mac  = random.choice(["b8:27:eb", "dc:a6:32"]) + ":" + ":".join(f"{random.randint(0, 255):02x}" for _ in range(3))
+    print(f"    - Infoblox Module simulating: Rogue device join ({mac} -> {ip}, no hostname)")
+    return _headless_join(config, ip, mac)
+
+
 def _dhcp_server_ip(config, key=None):
     """The appliance serving DHCP for `key` -- the same member that serves its DNS."""
     return _appliance(config, key)[1]
@@ -835,6 +917,7 @@ _DEFAULT_BENIGN_MIX = [
     ("dns_mx", 30), ("dns_refused", 20), ("dns_lame", 15), ("dns_ops", 25), ("dns_chaos", 3),
     ("dhcp_renewal", 200), ("dhcp_session", 30), ("dhcp_release", 15), ("dhcp_inform", 15),
     ("dhcp_expire", 10), ("dhcp_leasequery", 10), ("dhcp_nak", 4), ("dhcp_decline", 2),
+    ("dhcp_iot", 10),
     ("audit", 4), ("audit_api", 1),
 ]
 
@@ -1072,6 +1155,12 @@ def _generate_benign_log(config, session_context=None):
                             f"(serial {serial})")]
 
     # ---- DHCP ----
+
+    if log_type == "dhcp_iot":
+        # A facilities camera or badge reader renewing (now and then rejoining
+        # after a power cycle) -- no hostname, no client id. See _IOT_FLEET.
+        ip, mac = random.choice(_iot_fleet(session_context))
+        return _headless_join(config, ip, mac, renewal=random.random() < 0.85)
 
     if log_type in ("dhcp_session", "dhcp_renewal", "dhcp_release", "dhcp_nak",
                     "dhcp_decline", "dhcp_expire", "dhcp_leasequery"):
@@ -1610,6 +1699,7 @@ _SCENARIO_FUNCTIONS = {
     "FAST_FLUX_DNS":   _generate_fast_flux_dns,
     "DNS_REBINDING":   _generate_dns_rebinding,
     "PTR_SWEEP":       _generate_ptr_sweep,
+    "WIP_ROGUE_DEVICE_JOIN": _generate_rogue_device_join,
 }
 
 
@@ -1653,6 +1743,7 @@ def _generate_threat_log(config, session_context=None, forced_event=None):
             {"event": "fast_flux_dns",     "weight": 7},
             {"event": "dns_rebinding",     "weight": 5},
             {"event": "ptr_sweep",         "weight": 4},
+            {"event": "wip_rogue_device_join", "weight": 3},
         ]
 
     threat_type = random.choices(
@@ -1683,6 +1774,8 @@ def _generate_threat_log(config, session_context=None, forced_event=None):
         content = _generate_dns_rebinding(config, client_ip, session_context)
     elif threat_type == "ptr_sweep":
         content = _generate_ptr_sweep(config, client_ip, session_context)
+    elif threat_type == "wip_rogue_device_join":
+        content = _generate_rogue_device_join(config, client_ip, session_context)
     else:
         return None
     return (content, threat_type.upper())

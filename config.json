@@ -15684,6 +15684,10 @@
           "weight": 2
         },
         {
+          "event": "dhcp_iot",
+          "weight": 10
+        },
+        {
           "event": "audit",
           "weight": 4
         },
@@ -15736,6 +15740,10 @@
         {
           "event": "ptr_sweep",
           "weight": 4
+        },
+        {
+          "event": "wip_rogue_device_join",
+          "weight": 3
         }
       ]
     }
