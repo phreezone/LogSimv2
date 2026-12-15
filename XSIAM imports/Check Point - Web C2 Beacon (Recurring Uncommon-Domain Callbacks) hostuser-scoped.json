@@ -2,8 +2,8 @@
   {
     "name": "Check Point \u2014 Web C2 Beacon (Recurring Uncommon-Domain Callbacks) [host/user-scoped]",
     "severity": "SEV_040_HIGH",
-    "xql_query": "dataset = check_point_application_control_raw\n| filter act = \"Accept\"\n| filter cs5Label = \"Matched Category\" and cs5 = \"Uncategorized\"\n| filter src != null and suser != null and dhost != null\n| comp count() as beacon_count by suser, src, dhost, shost\n| filter beacon_count >= 8\n| alter user_name = suser, int_host = src, url = dhost, host_name = shost\n",
-    "is_enabled": true,
+    "xql_query": "// Disabled 2026-12-15: twin of \"Check Point \u2014 Web C2 Beacon (entity-mapped v2)\", which alerts on the same events and is\n// method-clean. Two rules on one event make two alerts for one finding.\ndataset = check_point_application_control_raw\n| filter act = \"Accept\"\n| filter cs5Label = \"Matched Category\" and cs5 = \"Uncategorized\"\n| filter src != null and suser != null and dhost != null\n| comp count() as beacon_count by suser, src, dhost, shost\n| filter beacon_count >= 8\n| alter user_name = suser, int_host = src, url = dhost, host_name = shost\n",
+    "is_enabled": false,
     "description": "Repeated Accepted outbound Application-Control connections from one internal host/user through the Check Point gateway to a single Uncategorized-category domain \u2014 the perimeter-firewall signature of an HTTP C2 beacon. Deliberately HOST/USER-SCOPED: it carries suser (the exact box user, resolved by Identity Awareness) and the internal client IP as alert entities so XSIAM attributes the alert to the same asset/user the Cortex endpoint alerts are keyed on, letting endpoint + network fold into one case. Reads the Application Control dataset (check_point_application_control_raw) where the Matched Category / user attribution live.",
     "alert_name": "Check Point \u2014 Web C2 Beacon (Recurring Uncommon-Domain Callbacks)",
     "alert_category": "INFILTRATION",

@@ -2,7 +2,7 @@
   {
     "name": "Proofpoint - Multiple users receiving the same high-risk email",
     "severity": "SEV_030_MEDIUM",
-    "xql_query": "dataset = proofpoint_tap_raw \r\n| filter _log_type = \"message-blocked\"\r\n| filter classification = \"PHISHING\"\r\n// Message events carry recipient as a JSON array string; one row per recipient so the\r\n// user field is a single address, not [\"a@x\",\"b@x\"] (alert user showed as a mangled fragment).\r\n| alter recipient_list = json_extract_scalar_array(recipient, \"$\")\r\n| arrayexpand recipient_list\r\n| alter recipient_email = to_string(recipient_list)\r\n| comp count_distinct(recipient_email) as target_count,\r\n        values(recipient_email) as all_recipients\r\n        by senderIP, campaignId, subject\r\n| filter target_count >= 4",
+    "xql_query": "// One alert per phishing campaign (sending IP + subject) quarantined for >= 4 distinct recipients in the day;\n// suppressed per sending IP and subject for 24 hours.\n// Measured 2026-12-15 over 7 days: quarantined PHISHING mail comes only from threat generators. Campaigns send\n// 5-12 messages x 1-2 recipients from one IP (2 in 7 days, 6 and 20 recipients); a single phishing message\n// reaches 1-3. 4 separates a campaign from one multi-recipient message. campaignId is not a message-event field\n// here (always null) and is no longer a group key. Exclude on: senderIP or subject (surfaced).\ndataset = proofpoint_tap_raw\n| filter _log_type = \"message-blocked\" and classification = \"PHISHING\" and senderIP != null\n| alter recipient_list = json_extract_scalar_array(recipient, \"$\")\n| arrayexpand recipient_list\n| alter recipient_email = lowercase(to_string(recipient_list))\n| comp count_distinct(recipient_email) as target_count, values(recipient_email) as all_recipients,\n       count_distinct(GUID) as messages, values(sender) as senders, min(_time) as first_seen,\n       max(_time) as last_seen\n       by senderIP, subject\n| filter target_count >= 4\n| alter recipient_text = arraystring(all_recipients, \", \"), sender_list = arraystring(senders, \", \")\n| fields senderIP, subject, target_count, messages, all_recipients, recipient_text,\n         sender_list, first_seen, last_seen",
     "is_enabled": true,
     "description": "The same phishing email (same sender IP, campaign and subject) was blocked for 4+ distinct recipients - a coordinated phishing campaign against multiple users.",
     "alert_name": "Proofpoint - Multiple users receiving the same high-risk email",
@@ -13,20 +13,24 @@
     "alert_fields": {
       "emailsenderip": "senderIP",
       "action_remote_ip": "senderIP",
+      "proofpointtapsenderip": "senderIP",
       "xdm_email_subject": "subject",
       "proofpointtapsubject": "subject",
-      "xdm_email_recipients": "all_recipients",
-      "proofpointtapsenderip": "senderIP",
-      "proofpointtapcampaignid": "campaignId"
+      "fw_email_sender": "sender_list",
+      "xdm_email_recipients": "recipient_text",
+      "actor_effective_username": "all_recipients"
     },
     "execution_mode": "SCHEDULED",
     "search_window": "1 days",
     "simple_schedule": "custom",
     "timezone": "America/New_York",
     "crontab": "15 * * * *",
-    "suppression_enabled": false,
-    "suppression_duration": null,
-    "suppression_fields": null,
+    "suppression_enabled": true,
+    "suppression_duration": "24 hours",
+    "suppression_fields": [
+      "senderIP",
+      "subject"
+    ],
     "dataset": "alerts",
     "user_defined_severity": null,
     "user_defined_category": null,

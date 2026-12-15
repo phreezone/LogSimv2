@@ -2,7 +2,7 @@
   {
     "name": "Proofpoint - User has clicked multiple links",
     "severity": "SEV_050_CRITICAL",
-    "xql_query": "dataset = proofpoint_tap_raw\r\n| filter _log_type in (\"click-permitted\", \"click-blocked\")\r\n| comp count() as click_count,\r\n        values(url) as urls_clicked\r\n        by recipient\r\n| filter click_count >= 2\r\n// fw_url_domain takes the host, not the full URL\r\n| alter url_domain = arraydistinct(arraymap(urls_clicked, extract_url_host(\"@element\")))",
+    "xql_query": "// One alert per recipient whose clicks on rewritten threat URLs (permitted or blocked) reach >= 2 in 7 days,\n// raised in the hour the new click arrives; suppressed per recipient for 24 hours.\n// Measured 2026-12-15: every click event in this tenant is a threat click; 0 users with 2+ in the last 7 days,\n// 2 alerts in 30 days. The new-click test stops the old 7-day window re-raising the same pair every day.\n// Exclude on: recipient (surfaced).\ndataset = proofpoint_tap_raw\n| filter _log_type in (\"click-permitted\", \"click-blocked\") and recipient != null\n| alter recipient = lowercase(recipient)\n| comp count() as click_count, count_distinct(url) as distinct_urls, values(url) as urls_clicked,\n       values(_log_type) as click_outcomes, values(clickIP) as click_ips, min(_time) as first_click,\n       max(_time) as last_click\n       by recipient\n| filter click_count >= 2\n| filter timestamp_diff(current_time(), last_click, \"MINUTE\") <= 75\n| alter url_domain = arraystring(arraydistinct(arraymap(urls_clicked, extract_url_host(\"@element\"))), \", \"),\n        outcome_list = arraystring(click_outcomes, \", \")\n| fields recipient, click_count, distinct_urls, urls_clicked, url_domain, outcome_list, click_ips,\n         first_click, last_click",
     "is_enabled": true,
     "description": "The same user clicked 2+ malicious/monitored links (permitted or blocked) within the window - repeated risky click behavior.",
     "alert_name": "Proofpoint - User has clicked bad links multiple times in a week",
@@ -14,7 +14,8 @@
       "fw_url_domain": "url_domain",
       "fw_email_recipient": "recipient",
       "xdm_email_recipients": "recipient",
-      "actor_effective_username": "recipient"
+      "actor_effective_username": "recipient",
+      "action_local_ip": "click_ips"
     },
     "execution_mode": "SCHEDULED",
     "search_window": "7 days",
@@ -22,7 +23,7 @@
     "timezone": "America/New_York",
     "crontab": "15 * * * *",
     "suppression_enabled": true,
-    "suppression_duration": "1 days",
+    "suppression_duration": "24 hours",
     "suppression_fields": [
       "recipient"
     ],

@@ -2,7 +2,7 @@
   {
     "name": "Proofpoint - Same user receiving multiple risky emails",
     "severity": "SEV_030_MEDIUM",
-    "xql_query": "dataset = proofpoint_tap_raw\n| filter _log_type = \"message-blocked\"\n| filter classification = \"PHISHING\"\n// Message events carry recipient as a JSON array string; one row per recipient so the\n// user field is a single address, not [\"a@x\",\"b@x\"] (alert user showed as a mangled fragment).\n| alter recipient_list = json_extract_scalar_array(recipient, \"$\")\n| arrayexpand recipient_list\n| alter recipient_email = to_string(recipient_list)\n| comp count(GUID) as email_count,\n        values(subject) as subjects,\n        values(senderIP) as sender_ips\n        by recipient_email\n| filter email_count >= 3",
+    "xql_query": "// One alert per recipient with >= 3 distinct quarantined phishing messages in the day; suppressed per recipient\n// for 24 hours.\n// Measured 2026-12-15: 0 matches in 7 days and 0 alerts in 30 days. Quarantined phishing is all threat traffic\n// and spreads over 5,000 users, so 3 in a day to one user means that user is being singled out. Not yet seen to\n// fire: no generator targets one user 3 times in a day. Exclude on: recipient_email (surfaced).\ndataset = proofpoint_tap_raw\n| filter _log_type = \"message-blocked\" and classification = \"PHISHING\"\n| alter recipient_list = json_extract_scalar_array(recipient, \"$\")\n| arrayexpand recipient_list\n| alter recipient_email = lowercase(to_string(recipient_list))\n| comp count_distinct(GUID) as email_count, values(subject) as subjects, values(senderIP) as sender_ips,\n       min(_time) as first_seen, max(_time) as last_seen\n       by recipient_email\n| filter email_count >= 3\n| alter subject_list = arraystring(subjects, \", \")\n| fields recipient_email, email_count, subject_list, sender_ips, first_seen, last_seen",
     "is_enabled": true,
     "description": "The same recipient was targeted by 3+ risky (phishing) emails within the window - a user being singled out for repeated phishing.",
     "alert_name": "Proofpoint - Same user receiving multiple risky emails",
@@ -13,16 +13,20 @@
     "alert_fields": {
       "fw_email_recipient": "recipient_email",
       "xdm_email_recipients": "recipient_email",
-      "actor_effective_username": "recipient_email"
+      "actor_effective_username": "recipient_email",
+      "xdm_email_subject": "subject_list",
+      "action_remote_ip": "sender_ips"
     },
     "execution_mode": "SCHEDULED",
     "search_window": "1 days",
     "simple_schedule": "custom",
     "timezone": "America/New_York",
     "crontab": "15 * * * *",
-    "suppression_enabled": false,
-    "suppression_duration": null,
-    "suppression_fields": null,
+    "suppression_enabled": true,
+    "suppression_duration": "24 hours",
+    "suppression_fields": [
+      "recipient_email"
+    ],
     "dataset": "alerts",
     "user_defined_severity": null,
     "user_defined_category": null,

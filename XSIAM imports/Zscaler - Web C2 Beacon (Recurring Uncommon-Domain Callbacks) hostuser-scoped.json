@@ -2,8 +2,8 @@
   {
     "name": "Zscaler \u2014 Web C2 Beacon (Recurring Uncommon-Domain Callbacks) [host/user-scoped]",
     "severity": "SEV_040_HIGH",
-    "xql_query": "dataset = zscaler_nssweblog_raw\n| filter act = \"Allowed\"\n| filter ZscalerNSSWeblogURLClass = \"Uncategorized\"\n| filter src != null and suser != null and dhost != null\n| comp count() as beacon_count by suser, src, dhost, devicehostname\n| filter beacon_count >= 8\n| alter user_name = suser, int_host = src, url = dhost, host_name = devicehostname\n",
-    "is_enabled": true,
+    "xql_query": "// Disabled 2026-12-15: twin of \"Zscaler \u2014 Web C2 Beacon (entity-mapped v2)\", which alerts on the same events and is\n// method-clean. Two rules on one event make two alerts for one finding.\ndataset = zscaler_nssweblog_raw\n| filter act = \"Allowed\"\n| filter ZscalerNSSWeblogURLClass = \"Uncategorized\"\n| filter src != null and suser != null and dhost != null\n| comp count() as beacon_count by suser, src, dhost, devicehostname\n| filter beacon_count >= 8\n| alter user_name = suser, int_host = src, url = dhost, host_name = devicehostname\n",
+    "is_enabled": false,
     "description": "Repeated Allowed web callbacks from one internal host/user to a single Uncategorized (rare, uncommon-reputation) domain \u2014 the web-proxy signature of an HTTP C2 beacon. Unlike the broad Correlation-bucket DNS-C2 rule, this rule is deliberately HOST/USER-SCOPED: it carries suser (the exact box user) and the internal client IP as alert entities so XSIAM attributes the alert to the same asset/user the Cortex endpoint alerts are keyed on, letting endpoint + network fold into one case.",
     "alert_name": "Zscaler \u2014 Web C2 Beacon (Recurring Uncommon-Domain Callbacks)",
     "alert_category": "INFILTRATION",
