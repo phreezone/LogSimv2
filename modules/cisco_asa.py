@@ -1930,9 +1930,12 @@ def _simulate_smb_new_host_lateral(config, src_ip, session_context=None):
 
     logs = []
     for dst_ip in list(dest_ips)[:n_hosts]:
+        # Each hop copies a payload (a service binary or tool, tens to hundreds of KB) to
+        # the new host. 200-5000 bytes out let some hops fall under the 10 KB per-session
+        # bar of the SMB Lateral Movement rule, so a 5-host spread showed as 4 and missed.
         logs.extend(_generate_connection_session(
             config, "TCP", src_ip, dst_ip, 445, user,
-            random.randint(200, 5000), random.randint(2000, 50000),
+            random.randint(20_000, 500_000), random.randint(2000, 50000),
             random.randint(1, 30),
             src_interface="inside", dest_interface="inside",
             teardown_reason="TCP FINs"

@@ -3231,9 +3231,20 @@ def _generate_sso_service_account(config, user_info, session_context=None):
         "detailEntry": None,
     }
     ua_str = random.choice(_MACHINE_USER_AGENTS)
-    ip_ctx = _get_random_ip_and_context(config, "benign_ingress_sources")
+    # A service account signs in from where its job runs: one stable office/datacenter NAT,
+    # never home, mobile or travel. This used to take the egress of the random HUMAN in
+    # user_info, so each service account roamed across everyone's home ISPs -- 2-3
+    # countries an hour -- and the Okta geo rules had to hard-code a "svc-" exclusion.
+    ip_ctx = _focus_ip_ctx()
+    if not ip_ctx:
+        from modules import azure_common as _ac
+        loc = _ac.egress({"username": svc_username, "department": "IT"},
+                         remote_prob=0.0, mobile_prob=0.0)
+        ip_ctx = {"ip": loc["ip"], "city": loc.get("city"), "country": loc.get("countryOrRegion"),
+                  "state": loc.get("state"), "isp": loc.get("isp"), "asn": loc.get("asn"),
+                  "domain": None, "is_proxy": False}
     client = _build_client(ip_ctx, config, interactive_only=False,
-        username=(user_info or {}).get('username'),
+        username=f"{svc_username}@examplecorp.com",
         session_context=session_context)
     client["userAgent"]["rawUserAgent"] = ua_str
     client["userAgent"]["os"]           = "Unknown"

@@ -2,7 +2,7 @@
   {
     "name": "Okta \u2014 OAuth Token Reuse Detected (Session Hijack)",
     "severity": "SEV_040_HIGH",
-    "xql_query": "dataset = okta_sso_raw\n| filter eventType = \"app.oauth2.as.token.detect_reuse\"\n| alter user_name = arrayindex(regextract(actor, \"\\\"alternateId\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"\"), 0),\n        ip = arrayindex(regextract(client, \"\\\"ipAddress\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"\"), 0)\n| filter user_name != null\n| filter not (user_name contains \"svc-\" or user_name contains \"api-\" or user_name contains \"default.user\")\n| bin _time span = 30m\n| comp count() as reuse_events, values(ip) as ip_list by user_name, _time\n| filter reuse_events >= 1\n| fields user_name, ip_list\n",
+    "xql_query": "// One alert per user with an Okta token-reuse verdict (app.oauth2.as.token.detect_reuse); suppressed per user.\n// No count threshold beyond one: the verdict is Okta's own and never baseline (Measured 2026-12-15 over 7 days of tenant data: threat fires only).\ndataset = okta_sso_raw\n| filter eventType = \"app.oauth2.as.token.detect_reuse\"\n| alter user_name = arrayindex(regextract(actor, \"\\\"alternateId\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"\"), 0),\n        ip = arrayindex(regextract(client, \"\\\"ipAddress\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"\"), 0)\n| filter user_name != null\n| bin _time span = 30m\n| comp count() as reuse_events, values(ip) as ip_list by user_name, _time\n| filter reuse_events >= 1\n| fields user_name, ip_list\n",
     "is_enabled": true,
     "description": "Okta app.oauth2.as.token.detect_reuse event \u2014 Okta natively detected a one-time refresh token being replayed, indicating a stolen/hijacked session token.",
     "alert_name": "Okta \u2014 OAuth Token Reuse Detected (Session Hijack)",
