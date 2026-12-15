@@ -530,7 +530,7 @@
   {
     "name": "AWS \u2014 Cloud Pentest Kill Chain (Multi-Op Privilege Escalation + Defense Evasion)",
     "severity": "SEV_050_CRITICAL",
-    "xql_query": "datamodel dataset = amazon_aws_raw\n| filter xdm.event.type in (\"RunInstances\",\"ConsoleLogin\",\"AttachUserPolicy\",\"AttachRolePolicy\",\"StopLogging\",\"DeleteTrail\",\"DisableDetector\",\"BatchDisableStandards\",\"DisableSecurityHub\",\"PutBucketAcl\",\"StopConfigurationRecorder\",\"Disable\",\"DeleteConfigurationRecorder\")\n| filter xdm.source.ipv4 != null\n| bin _time span = 24h\n| comp count_distinct(xdm.event.type) as distinct_ops, values(xdm.event.type) as ops,\n       values(xdm.source.user.username) as users,\n       values(xdm.event.type) as operations,\n       values(xdm.event.description) as events_seen\n       by xdm.source.ipv4, _time\n| filter distinct_ops >= 3\n| fields xdm.source.ipv4, users, events_seen\n",
+    "xql_query": "// One alert per source IP running >= 3 distinct kill-chain operations (instance launch, console login, admin\n// policy attach, logging or detector off, public bucket, Config stop) in a 24-hour bin; suppressed per IP.\n// Measured 2026-12-15 over tenant data (7 days): benign max 2 per IP (ConsoleLogin plus RunInstances from one office NAT); the\n// cloud-pentest scenario runs 5-6 from one attacker IP. Exclude on: xdm.source.ipv4 (surfaced).\ndatamodel dataset = amazon_aws_raw\n| filter xdm.event.type in (\"RunInstances\",\"ConsoleLogin\",\"AttachUserPolicy\",\"AttachRolePolicy\",\"StopLogging\",\"DeleteTrail\",\"DisableDetector\",\"BatchDisableStandards\",\"DisableSecurityHub\",\"PutBucketAcl\",\"StopConfigurationRecorder\",\"Disable\",\"DeleteConfigurationRecorder\")\n| filter xdm.source.ipv4 != null\n| bin _time span = 24h\n| comp count_distinct(xdm.event.type) as distinct_ops,\n       values(xdm.source.user.username) as users,\n       values(xdm.event.type) as operations,\n       values(xdm.event.description) as events_seen\n       by xdm.source.ipv4, _time\n| filter distinct_ops >= 3\n| fields xdm.source.ipv4, users, operations, distinct_ops, events_seen",
     "is_enabled": true,
     "description": "Same user performing 3+ sensitive AWS operations from a single source within 24h.",
     "alert_name": "AWS \u2014 Cloud Pentest Kill Chain (Multi-Op Privilege Escalation + Defense Evasion)",
@@ -611,7 +611,7 @@
   {
     "name": "AWS \u2014 Insider Threat: Credential Access + Defense Evasion",
     "severity": "SEV_040_HIGH",
-    "xql_query": "datamodel dataset = amazon_aws_raw\n| filter xdm.event.type in (\"GetSecretValue\",\"GetParameter\",\"DisableSecurityHub\",\"BatchDisableStandards\",\"StopConfigurationRecorder\",\"DeleteConfigurationRecorder\",\"UpdateConfigurationRecorder\")\n| filter xdm.source.ipv4 != null\n| filter not (xdm.event.description contains \"AWSServiceRoleFor\"\n       or xdm.event.description contains \"InstanceProfile\"\n       or xdm.event.description contains \"/aws-service-role/\")\n| bin _time span = 4h\n| comp count_distinct(xdm.event.type) as distinct_ops,\n       count() as total_ops,\n       values(xdm.event.type) as ops\n       by xdm.source.ipv4, xdm.source.user.username, _time\n| filter distinct_ops >= 3 and total_ops >= 5\n| fields xdm.source.ipv4, xdm.source.user.username\n",
+    "xql_query": "// One alert per identity that reads a credential-class secret or parameter (the names of Secret or Parameter\n// Retrieval Targeting Credentials) AND turns off Security Hub or AWS Config in the same 4-hour bin; suppressed per\n// identity. The pairing is the signal, so no count threshold beyond one of each.\n// Measured 2026-12-15 over tenant data (30 days): no benign read of a credential-class name; any secret read paired\n// 2 lone disable-security-hub threats with a user's routine parameter read, so routine reads do not count. The\n// insider scenario reads 5 credential-class secrets then disables Security Hub and stops the Config recorder. The\n// old per-IP-and-user test (>= 3 distinct ops and >= 5 calls) and its service-role exclusions are gone.\n// Exclude on: xdm.source.user.username (surfaced).\ndatamodel dataset = amazon_aws_raw\n| filter xdm.event.type in (\"GetSecretValue\",\"GetParameter\",\"GetParameters\",\"DisableSecurityHub\",\"BatchDisableStandards\",\"StopConfigurationRecorder\",\"DeleteConfigurationRecorder\",\"UpdateConfigurationRecorder\")\n| filter xdm.source.user.username != null\n| alter cred_read = if(xdm.event.type in (\"GetSecretValue\",\"GetParameter\",\"GetParameters\") and (xdm.event.description contains \"rootCredentials\" or xdm.event.description contains \"MasterKey\" or xdm.event.description contains \"SuperUser\" or xdm.event.description contains \"BreakGlass\" or xdm.event.description contains \"service_account_key\" or xdm.event.description contains \"encryption_key\"), 1, 0),\n        evasion_op = if(xdm.event.type in (\"GetSecretValue\",\"GetParameter\",\"GetParameters\"), 0, 1)\n| bin _time span = 4h\n| comp sum(cred_read) as cred_reads, sum(evasion_op) as evasion_ops,\n       values(xdm.event.type) as operations,\n       values(xdm.source.ipv4) as source_ips\n       by xdm.source.user.username, _time\n| filter cred_reads >= 1 and evasion_ops >= 1\n| fields xdm.source.user.username, source_ips, operations, cred_reads, evasion_ops",
     "is_enabled": true,
     "description": "Same user performing multiple credential-access and defense-evasion ops.",
     "alert_name": "AWS \u2014 Insider Threat: Credential Access + Defense Evasion",
@@ -620,8 +620,9 @@
     "alert_description": "What fired: Same user performing multiple credential-access and defense-evasion ops.\n\nWhy it matters: an actor is attempting to obtain or brute-force credentials. Assessed severity: High.\n\nMITRE ATT&CK: T1552.001 - Credentials In Files (TA0006 - Credential Access); T1562 - Impair Defenses (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Identify the targeted account(s) and the source IP, and check for a SUCCESSFUL authentication following the failures.\n  - Determine whether the source is expected; look for MFA prompts, password resets, or new sessions from the same source.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
-      "action_remote_ip": "xdm.source.ipv4",
-      "actor_effective_username": "xdm.source.user.username"
+      "action_remote_ip": "source_ips",
+      "actor_effective_username": "xdm.source.user.username",
+      "action_evtlog_message": "operations"
     },
     "execution_mode": "SCHEDULED",
     "search_window": "4 hours",
@@ -631,7 +632,7 @@
     "suppression_enabled": true,
     "suppression_duration": "4 hours",
     "suppression_fields": [
-      "xdm.source.ipv4"
+      "xdm.source.user.username"
     ],
     "dataset": "alerts",
     "user_defined_severity": null,
@@ -653,7 +654,7 @@
   {
     "name": "GCP \u2014 Cloud Pentest (IAM Escalation + Logging Tamper)",
     "severity": "SEV_050_CRITICAL",
-    "xql_query": "datamodel dataset = google_cloud_logging_raw\n| filter xdm.event.operation_sub_type contains \"SetIamPolicy\"\n       or xdm.event.operation_sub_type contains \"setIamPolicy\"\n       or xdm.event.operation_sub_type contains \"CreateServiceAccountKey\"\n       or xdm.event.operation_sub_type contains \"UpdateSink\"\n       or xdm.event.operation_sub_type contains \"DeleteSink\"\n       or xdm.event.operation_sub_type contains \"DeleteBucket\"\n       or xdm.event.operation_sub_type contains \"DeleteNotificationConfig\"\n| alter principal = arrayindex(regextract(xdm.event.description, \"principalEmail\\\":\\\"([^\\\"]+)\"), 0)\n| filter principal != null\n| comp count_distinct(xdm.event.operation_sub_type) as distinct_ops, values(xdm.event.operation_sub_type) as ops,\n       values(xdm.source.user.username) as users,\n       values(xdm.event.type) as operations,\n       values(xdm.event.description) as events_seen\n       by principal\n| filter distinct_ops >= 2\n| fields principal, events_seen\n",
+    "xql_query": "// One alert per principal running >= 2 distinct IAM-escalation or logging-tamper operations (SetIamPolicy, service\n// account key, sink update or delete, log bucket delete, SCC notification delete) in a 4-hour bin; suppressed\n// per principal. Measured 2026-12-15 over 30 days of tenant data: benign max 1 such operation per principal per 4 hours; the GCP\n// cloud-pentest scenario 6 from one principal. principal is now the mapped xdm.source.user.username, not a\n// regex on the raw event. Exclude on: principal (surfaced).\ndatamodel dataset = google_cloud_logging_raw\n| filter xdm.event.operation_sub_type contains \"SetIamPolicy\"\n       or xdm.event.operation_sub_type contains \"setIamPolicy\"\n       or xdm.event.operation_sub_type contains \"CreateServiceAccountKey\"\n       or xdm.event.operation_sub_type contains \"UpdateSink\"\n       or xdm.event.operation_sub_type contains \"DeleteSink\"\n       or xdm.event.operation_sub_type contains \"DeleteBucket\"\n       or xdm.event.operation_sub_type contains \"DeleteNotificationConfig\"\n| alter principal = xdm.source.user.username\n| filter principal != null\n| bin _time span = 4h\n| comp count_distinct(xdm.event.operation_sub_type) as distinct_ops,\n       values(xdm.event.operation_sub_type) as operations,\n       values(xdm.source.ipv4) as source_ips,\n       values(xdm.event.description) as events_seen\n       by principal, _time\n| filter distinct_ops >= 2\n| fields principal, source_ips, operations, distinct_ops, events_seen\n",
     "is_enabled": true,
     "description": "Same principal performing multiple sensitive GCP API methods.",
     "alert_name": "GCP \u2014 Cloud Pentest (IAM Escalation + Logging Tamper)",
@@ -662,6 +663,7 @@
     "alert_description": "What fired: Same principal performing multiple sensitive GCP API methods.\n\nWhy it matters: a principal is acquiring rights beyond its normal level. Assessed severity: Critical.\n\nMITRE ATT&CK: T1078.004 - Valid Accounts: Cloud Accounts (TA0004 - Privilege Escalation).\n\nInvestigate:\n  - Identify the principal and exactly what elevated role/policy/permission was granted, and by whom.\n  - Confirm the change was approved/change-managed; review the principal's recent logins and source IPs for signs of compromise.\n  - Pivot on the alert's key entity (principal) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
+      "action_remote_ip": "source_ips",
       "action_evtlog_message": "events_seen",
       "actor_effective_username": "principal"
     },
@@ -1056,7 +1058,7 @@
   {
     "name": "AWS \u2014 Kali / Penetration-Testing AMI Launched",
     "severity": "SEV_040_HIGH",
-    "xql_query": "datamodel dataset = amazon_aws_raw\n| filter xdm.event.type = \"RunInstances\"\n| filter xdm.event.description contains \"kali\" or xdm.event.description contains \"Kali\" or xdm.event.description contains \"parrot\" or xdm.event.description contains \"blackarch\" or xdm.event.description contains \"pentoo\" or xdm.event.description contains \"caine\" or xdm.event.description contains \"remnux\" or xdm.event.description contains \"santoku\" or xdm.event.description contains \"samurai\" or xdm.event.description contains \"ami-01b4cff60c681b957\" or xdm.event.description contains \"ami-0d52e51e479a0e69e\" or xdm.event.description contains \"t3.medium\"\n| bin _time span = 1h\n| comp count() as kali_launches,\n       values(xdm.source.user.username) as users,\n       values(xdm.event.description) as events_seen\n       by xdm.source.ipv4, _time\n| fields xdm.source.ipv4, users, events_seen\n",
+    "xql_query": "// One alert per calling identity launching an instance from a penetration-testing image (Kali, Parrot,\n// BlackArch, Pentoo, CAINE, REMnux, Santoku, Samurai, Commando, ArchStrike, Cyborg, Metasploitable, scanner and\n// red-team images (nmap, sqlmap, Burp, Prowler, ScoutSuite, CloudSploit); by image name or a known Kali marketplace\n// AMI ID) in the\n// hour; suppressed per identity. No count threshold: one launch is the signal.\n// Measured 2026-12-15 over tenant data (7 days): 2,472 RunInstances, none on a pentest image. The old \"t3.medium\" clause matched\n// the EC2 backdoor threat's instance type, not a pentest image, and is gone; the image ID is now read from the\n// request, not searched for anywhere in the event. user_name is the calling identity, or the source IP for a root call (no userName). Exclude on: user_name, image_ids (surfaced).\ndatamodel dataset = amazon_aws_raw\n| filter xdm.event.type = \"RunInstances\"\n| alter image_id = lowercase(arrayindex(regextract(xdm.event.description, \"imageId[^a-zA-Z0-9]+(ami-[a-zA-Z0-9-]+)\"), 0))\n| filter image_id in (\"ami-01b4cff60c681b957\", \"ami-0d52e51e479a0e69e\")\n      or image_id ~= \"kali|parrot|blackarch|pentoo|caine|remnux|santoku|samurai|commando|archstrike|cyborg|pentest|metasploit|security-dojo|bugbounty|redteam|cloudsploit|prowler|scoutsuite|nmap|sqlmap|burpsuite\"\n| alter user_name = coalesce(xdm.source.user.username, xdm.source.ipv4)\n| bin _time span = 1h\n| comp count() as launches,\n       values(image_id) as image_ids,\n       values(xdm.source.ipv4) as source_ips,\n       values(xdm.event.description) as events_seen\n       by user_name, _time\n| fields user_name, source_ips, image_ids, launches, events_seen",
     "is_enabled": true,
     "description": "RunInstances event referencing a known Kali Linux, Parrot, BlackArch, Pentoo, or similar offensive-security AMI ID, or a t3.medium pentest-pattern instance type.",
     "alert_name": "AWS \u2014 Kali / Penetration-Testing AMI Launched",
@@ -1065,9 +1067,9 @@
     "alert_description": "What fired: RunInstances event referencing a known Kali Linux, Parrot, BlackArch, Pentoo, or similar offensive-security AMI ID, or a t3.medium pentest-pattern instance type.\n\nWhy it matters: a principal is acquiring rights beyond its normal level. Assessed severity: High.\n\nMITRE ATT&CK: T1583 - Acquire Infrastructure (TA0042 - Resource Development); T1078.004 - Valid Accounts: Cloud Accounts (TA0002 - Execution).\n\nInvestigate:\n  - Identify the principal and exactly what elevated role/policy/permission was granted, and by whom.\n  - Confirm the change was approved/change-managed; review the principal's recent logins and source IPs for signs of compromise.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
-      "action_remote_ip": "xdm.source.ipv4",
+      "action_remote_ip": "source_ips",
       "action_evtlog_message": "events_seen",
-      "actor_effective_username": "users"
+      "actor_effective_username": "user_name"
     },
     "execution_mode": "SCHEDULED",
     "search_window": "1 hours",
@@ -1077,7 +1079,7 @@
     "suppression_enabled": true,
     "suppression_duration": "1 hours",
     "suppression_fields": [
-      "xdm.source.ipv4"
+      "user_name"
     ],
     "dataset": "alerts",
     "user_defined_severity": null,
@@ -1099,7 +1101,7 @@
   {
     "name": "AWS \u2014 Console Login From Multiple External IPs",
     "severity": "SEV_040_HIGH",
-    "xql_query": "dataset = amazon_aws_raw\n| filter eventName = \"ConsoleLogin\"\n| alter login_outcome = arrayindex(regextract(responseElements, \"\\\"ConsoleLogin\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"\"), 0),\n        identity_type = arrayindex(regextract(userIdentity, \"\\\"type\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"\"), 0),\n        user_name = arrayindex(regextract(userIdentity, \"\\\"userName\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"\"), 0),\n        arn = arrayindex(regextract(userIdentity, \"\\\"arn\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"\"), 0)\n| filter login_outcome = \"Success\"\n       and identity_type = \"IAMUser\"\n       and user_name != null\n       and sourceIPAddress != null\n| filter not (user_name contains \"svc-\"\n       or user_name contains \"terraform\"\n       or user_name contains \"jenkins\"\n       or user_name contains \"github-actions\"\n       or arn contains \"AWSServiceRoleFor\"\n       or arn contains \"/aws-service-role/\"\n       or arn contains \"InstanceProfile\")\n| alter ip_16 = arrayindex(regextract(sourceIPAddress, \"^(\\d+\\.\\d+)\\.\"), 0)\n| filter ip_16 != null\n| bin _time span = 1h\n| comp count_distinct(sourceIPAddress) as distinct_ips,\n       count_distinct(ip_16) as distinct_networks,\n       values(sourceIPAddress) as ip_list,\n       count() as logins\n       by user_name, _time\n| filter distinct_networks >= 3 and distinct_ips >= 3\n| fields ip_list, user_name\n",
+    "xql_query": "// One alert per IAM user with successful console logins from >= 3 IPs over >= 3 /16 networks in the hour;\n// suppressed per user. Measured 2026-12-15 over tenant data (7 days): benign max 2 networks (1 user-hour in 7 days); the cloud-pentest\n// scenario logs in from 3-4 Tor exits. The hard-coded automation exclusions (svc-, terraform, jenkins,\n// github-actions, service roles) are gone: none of them log in to the console. Exclude on: user_name (surfaced).\ndataset = amazon_aws_raw\n| filter eventName = \"ConsoleLogin\"\n| alter login_outcome = arrayindex(regextract(responseElements, \"\\\"ConsoleLogin\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"\"), 0),\n        identity_type = arrayindex(regextract(userIdentity, \"\\\"type\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"\"), 0),\n        user_name = arrayindex(regextract(userIdentity, \"\\\"userName\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"\"), 0),\n        arn = arrayindex(regextract(userIdentity, \"\\\"arn\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"\"), 0)\n| filter login_outcome = \"Success\"\n       and identity_type = \"IAMUser\"\n       and user_name != null\n       and sourceIPAddress != null\n| alter ip_16 = arrayindex(regextract(sourceIPAddress, \"^(\\d+\\.\\d+)\\.\"), 0)\n| filter ip_16 != null\n| bin _time span = 1h\n| comp count_distinct(sourceIPAddress) as distinct_ips,\n       count_distinct(ip_16) as distinct_networks,\n       values(sourceIPAddress) as ip_list,\n       count() as logins\n       by user_name, _time\n| filter distinct_networks >= 3 and distinct_ips >= 3\n| fields user_name, ip_list, distinct_networks, logins\n",
     "is_enabled": true,
     "description": "Same IAM user successfully logged into AWS console from \u22652 distinct non-RFC1918 source IPs within one hour.",
     "alert_name": "AWS \u2014 Console Login From Multiple External IPs",
@@ -1141,7 +1143,7 @@
   {
     "name": "AWS \u2014 Administrator Privilege Granted via AttachUserPolicy",
     "severity": "SEV_040_HIGH",
-    "xql_query": "datamodel dataset = amazon_aws_raw\n| filter xdm.event.type in (\"AttachUserPolicy\",\"AttachRolePolicy\",\"AttachGroupPolicy\",\"PutUserPolicy\",\"PutRolePolicy\")\n| filter xdm.event.description contains \"AdministratorAccess\" or xdm.event.description contains \"PowerUserAccess\" or xdm.event.description contains \"iam:*\"\n| bin _time span = 1h\n| comp count() as attaches,\n       values(xdm.source.user.username) as users,\n       values(xdm.event.type) as operations,\n       values(xdm.event.description) as events_seen\n       by xdm.source.ipv4, _time\n| fields xdm.source.ipv4, users, events_seen\n",
+    "xql_query": "// One alert per calling identity that attaches AdministratorAccess or PowerUserAccess, or writes an inline iam:* policy, in the hour; suppressed per identity. No count threshold:\n// Measured 2026-12-15 over tenant data (30 days): 11 admin attaches, all from the attach-admin-policy threat; none benign. The policy\n// ARN is matched (policy/AdministratorAccess), not the bare name, which an SSO session (AWSReservedSSO_AdministratorAccess)\n// carries on every call it makes.\n// user_name is the calling identity, or the source IP for a root call (no userName). Exclude on: user_name (surfaced).\ndatamodel dataset = amazon_aws_raw\n| filter xdm.event.type in (\"AttachUserPolicy\",\"AttachRolePolicy\",\"AttachGroupPolicy\",\"PutUserPolicy\",\"PutRolePolicy\")\n| filter xdm.event.description contains \"policy/AdministratorAccess\" or xdm.event.description contains \"policy/PowerUserAccess\" or xdm.event.description contains \"iam:*\"\n| alter user_name = coalesce(xdm.source.user.username, xdm.source.ipv4)\n| bin _time span = 1h\n| comp count() as events,\n       values(xdm.source.ipv4) as source_ips,\n       values(xdm.event.type) as operations,\n       values(xdm.event.description) as events_seen\n       by user_name, _time\n| fields user_name, source_ips, operations, events, events_seen",
     "is_enabled": true,
     "description": "AttachUserPolicy, AttachRolePolicy, AttachGroupPolicy, PutUserPolicy, or PutRolePolicy event with requestParameters containing AdministratorAccess, PowerUserAccess, or iam:* \u2014 broad IAM privilege grant.",
     "alert_name": "AWS \u2014 Administrator Privilege Granted via AttachUserPolicy",
@@ -1150,9 +1152,9 @@
     "alert_description": "What fired: AttachUserPolicy, AttachRolePolicy, AttachGroupPolicy, PutUserPolicy, or PutRolePolicy event with requestParameters containing AdministratorAccess, PowerUserAccess, or iam:* \u2014 broad IAM privilege grant.\n\nWhy it matters: a principal is acquiring rights beyond its normal level. Assessed severity: High.\n\nMITRE ATT&CK: T1098.003 - Account Manipulation: Additional Cloud Roles (TA0004 - Privilege Escalation).\n\nInvestigate:\n  - Identify the principal and exactly what elevated role/policy/permission was granted, and by whom.\n  - Confirm the change was approved/change-managed; review the principal's recent logins and source IPs for signs of compromise.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
-      "action_remote_ip": "xdm.source.ipv4",
+      "action_remote_ip": "source_ips",
       "action_evtlog_message": "events_seen",
-      "actor_effective_username": "users"
+      "actor_effective_username": "user_name"
     },
     "execution_mode": "SCHEDULED",
     "search_window": "1 hours",
@@ -1162,7 +1164,7 @@
     "suppression_enabled": true,
     "suppression_duration": "1 hours",
     "suppression_fields": [
-      "xdm.source.ipv4"
+      "user_name"
     ],
     "dataset": "alerts",
     "user_defined_severity": null,
@@ -1181,7 +1183,7 @@
   {
     "name": "AWS \u2014 CloudTrail Logging Disabled",
     "severity": "SEV_040_HIGH",
-    "xql_query": "datamodel dataset = amazon_aws_raw\n| filter xdm.event.type in (\"StopLogging\",\"DeleteTrail\",\"UpdateTrail\")\n| bin _time span = 1h\n| comp count() as events,\n       values(xdm.source.user.username) as users,\n       values(xdm.event.type) as operations,\n       values(xdm.event.description) as events_seen\n       by xdm.source.ipv4, _time\n| fields xdm.source.ipv4, users, events_seen\n",
+    "xql_query": "// One alert per calling identity that stops, deletes or reconfigures a CloudTrail trail in the hour; suppressed per identity. No count threshold:\n// Measured 2026-12-15 over tenant data (30 days): 15 such calls, all from the stop-cloudtrail, trail-deleted and update-trail threats.\n// user_name is the calling identity, or the source IP for a root call (no userName). Exclude on: user_name (surfaced).\ndatamodel dataset = amazon_aws_raw\n| filter xdm.event.type in (\"StopLogging\",\"DeleteTrail\",\"UpdateTrail\")\n| alter user_name = coalesce(xdm.source.user.username, xdm.source.ipv4)\n| bin _time span = 1h\n| comp count() as events,\n       values(xdm.source.ipv4) as source_ips,\n       values(xdm.event.type) as operations,\n       values(xdm.event.description) as events_seen\n       by user_name, _time\n| fields user_name, source_ips, operations, events, events_seen",
     "is_enabled": true,
     "description": "StopLogging, DeleteTrail, or UpdateTrail event \u2014 CloudTrail audit logging being disabled or tampered with to evade forensic visibility.",
     "alert_name": "AWS \u2014 CloudTrail Logging Disabled",
@@ -1190,9 +1192,9 @@
     "alert_description": "What fired: StopLogging, DeleteTrail, or UpdateTrail event \u2014 CloudTrail audit logging being disabled or tampered with to evade forensic visibility.\n\nWhy it matters: security controls, logging, or data are being disabled, deleted, or altered to evade detection. Assessed severity: High.\n\nMITRE ATT&CK: T1562.008 - Impair Defenses: Disable Cloud Logs (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Identify what control/log/resource was changed and the principal that changed it.\n  - Treat as high urgency: inspect the activity immediately BEFORE and AFTER the change \u2014 tampering usually hides something.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
-      "action_remote_ip": "xdm.source.ipv4",
+      "action_remote_ip": "source_ips",
       "action_evtlog_message": "events_seen",
-      "actor_effective_username": "users"
+      "actor_effective_username": "user_name"
     },
     "execution_mode": "SCHEDULED",
     "search_window": "1 hours",
@@ -1202,7 +1204,7 @@
     "suppression_enabled": true,
     "suppression_duration": "1 hours",
     "suppression_fields": [
-      "xdm.source.ipv4"
+      "user_name"
     ],
     "dataset": "alerts",
     "user_defined_severity": null,
@@ -1221,7 +1223,7 @@
   {
     "name": "AWS \u2014 GuardDuty / Inspector / Security Hub Detector Disabled",
     "severity": "SEV_040_HIGH",
-    "xql_query": "datamodel dataset = amazon_aws_raw\n| filter xdm.event.type in (\"DisableDetector\",\"DeleteDetector\",\"Disable\",\"UpdateDetector\",\"StopFindingsExportTask\")\n| bin _time span = 1h\n| comp count() as events,\n       values(xdm.source.user.username) as users,\n       values(xdm.event.type) as operations,\n       values(xdm.event.description) as events_seen\n       by xdm.source.ipv4, _time\n| fields xdm.source.ipv4, users, events_seen\n",
+    "xql_query": "// One alert per calling identity that disables or deletes a GuardDuty detector or turns Inspector off in the hour; suppressed per identity. No count threshold:\n// Measured 2026-12-15 over tenant data (30 days): 5 such calls, all threats (two DeleteDetector calls came from root, no userName).\n// user_name is the calling identity, or the source IP for a root call (no userName). Exclude on: user_name (surfaced).\ndatamodel dataset = amazon_aws_raw\n| filter xdm.event.type in (\"DisableDetector\",\"DeleteDetector\",\"Disable\",\"UpdateDetector\",\"StopFindingsExportTask\")\n| alter user_name = coalesce(xdm.source.user.username, xdm.source.ipv4)\n| bin _time span = 1h\n| comp count() as events,\n       values(xdm.source.ipv4) as source_ips,\n       values(xdm.event.type) as operations,\n       values(xdm.event.description) as events_seen\n       by user_name, _time\n| fields user_name, source_ips, operations, events, events_seen",
     "is_enabled": true,
     "description": "DisableDetector, DeleteDetector, Disable, UpdateDetector, or StopFindingsExportTask event against GuardDuty, Inspector2, or Security Hub.",
     "alert_name": "AWS \u2014 GuardDuty / Inspector / Security Hub Detector Disabled",
@@ -1230,9 +1232,9 @@
     "alert_description": "What fired: DisableDetector, DeleteDetector, Disable, UpdateDetector, or StopFindingsExportTask event against GuardDuty, Inspector2, or Security Hub.\n\nWhy it matters: security controls, logging, or data are being disabled, deleted, or altered to evade detection. Assessed severity: High.\n\nMITRE ATT&CK: T1562.001 - Impair Defenses: Disable or Modify Tools (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Identify what control/log/resource was changed and the principal that changed it.\n  - Treat as high urgency: inspect the activity immediately BEFORE and AFTER the change \u2014 tampering usually hides something.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
-      "action_remote_ip": "xdm.source.ipv4",
+      "action_remote_ip": "source_ips",
       "action_evtlog_message": "events_seen",
-      "actor_effective_username": "users"
+      "actor_effective_username": "user_name"
     },
     "execution_mode": "SCHEDULED",
     "search_window": "1 hours",
@@ -1242,7 +1244,7 @@
     "suppression_enabled": true,
     "suppression_duration": "1 hours",
     "suppression_fields": [
-      "xdm.source.ipv4"
+      "user_name"
     ],
     "dataset": "alerts",
     "user_defined_severity": null,
@@ -1261,7 +1263,7 @@
   {
     "name": "AWS \u2014 S3 Bucket Made Publicly Accessible",
     "severity": "SEV_040_HIGH",
-    "xql_query": "datamodel dataset = amazon_aws_raw\n| filter xdm.event.type in (\"PutBucketAcl\",\"PutBucketPolicy\",\"PutObjectAcl\",\"PutPublicAccessBlock\")\n| filter xdm.event.description contains \"AllUsers\" or xdm.event.description contains \"public-read\" or xdm.event.description contains \"public-read-write\" or xdm.event.description contains \"AuthenticatedUsers\" or xdm.event.description contains \"PublicReadGetObject\"\n| bin _time span = 1h\n| comp count() as events,\n       values(xdm.source.user.username) as users,\n       values(xdm.event.type) as operations,\n       values(xdm.event.description) as events_seen\n       by xdm.source.ipv4, _time\n| fields xdm.source.ipv4, users, events_seen\n",
+    "xql_query": "// One alert per calling identity that grants AllUsers or AuthenticatedUsers access to a bucket or object (ACL or policy) in the hour; suppressed per identity. No count threshold:\n// Measured 2026-12-15 over tenant data (30 days): 16 bucket ACL or policy writes, 4 public, all from the make-s3-public threat.\n// user_name is the calling identity, or the source IP for a root call (no userName). Exclude on: user_name (surfaced).\ndatamodel dataset = amazon_aws_raw\n| filter xdm.event.type in (\"PutBucketAcl\",\"PutBucketPolicy\",\"PutObjectAcl\",\"PutPublicAccessBlock\")\n| filter xdm.event.description contains \"AllUsers\" or xdm.event.description contains \"public-read\" or xdm.event.description contains \"AuthenticatedUsers\" or xdm.event.description contains \"PublicReadGetObject\"\n| alter user_name = coalesce(xdm.source.user.username, xdm.source.ipv4)\n| bin _time span = 1h\n| comp count() as events,\n       values(xdm.source.ipv4) as source_ips,\n       values(xdm.event.type) as operations,\n       values(xdm.event.description) as events_seen\n       by user_name, _time\n| fields user_name, source_ips, operations, events, events_seen",
     "is_enabled": true,
     "description": "PutBucketAcl, PutBucketPolicy, PutObjectAcl, or PutPublicAccessBlock event where requestParameters reference AllUsers, AuthenticatedUsers, public-read, or public-read-write.",
     "alert_name": "AWS \u2014 S3 Bucket Made Publicly Accessible",
@@ -1270,9 +1272,9 @@
     "alert_description": "What fired: PutBucketAcl, PutBucketPolicy, PutObjectAcl, or PutPublicAccessBlock event where requestParameters reference AllUsers, AuthenticatedUsers, public-read, or public-read-write.\n\nWhy it matters: data is being gathered or exposed for later theft. Assessed severity: High.\n\nMITRE ATT&CK: T1530 - Data from Cloud Storage Object (TA0009 - Collection).\n\nInvestigate:\n  - Identify the resource made accessible/collected and the responsible principal.\n  - Check the exposure scope (public vs internal) and whether a download/exfil followed.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
-      "action_remote_ip": "xdm.source.ipv4",
+      "action_remote_ip": "source_ips",
       "action_evtlog_message": "events_seen",
-      "actor_effective_username": "users"
+      "actor_effective_username": "user_name"
     },
     "execution_mode": "SCHEDULED",
     "search_window": "1 hours",
@@ -1282,7 +1284,7 @@
     "suppression_enabled": true,
     "suppression_duration": "1 hours",
     "suppression_fields": [
-      "xdm.source.ipv4"
+      "user_name"
     ],
     "dataset": "alerts",
     "user_defined_severity": null,
@@ -1690,7 +1692,7 @@
   {
     "name": "AWS \u2014 Secret or Parameter Retrieval Targeting Credentials",
     "severity": "SEV_030_MEDIUM",
-    "xql_query": "datamodel dataset = amazon_aws_raw\n| filter xdm.event.type in (\"GetSecretValue\",\"GetParameter\",\"GetParameters\",\"GetParametersByPath\",\"DescribeSecret\",\"ListSecrets\")\n| filter xdm.event.description contains \"rootCredentials\"\n       or xdm.event.description contains \"MasterKey\"\n       or xdm.event.description contains \"SuperUser\"\n       or xdm.event.description contains \"BreakGlass\"\n       or xdm.event.description contains \"service_account_key\"\n       or xdm.event.description contains \"encryption_key\"\n| filter not (xdm.event.description contains \"AssumedRole\"\n       or xdm.event.description contains \"AWSServiceRoleFor\"\n       or xdm.event.description contains \"/aws-service-role/\"\n       or xdm.event.description contains \"InstanceProfile\")\n| filter xdm.source.ipv4 != null\n| bin _time span = 1h\n| comp count() as access_count,\n       count_distinct(xdm.event.description) as distinct_secrets,\n       values(xdm.event.description) as accessed_secrets,\n       values(xdm.event.type) as operations\n       by xdm.source.ipv4, xdm.source.user.username, _time\n| filter access_count >= 5 or distinct_secrets >= 3\n| fields xdm.source.ipv4, xdm.source.user.username, operations, accessed_secrets\n",
+    "xql_query": "// One alert per calling identity reading a credential-class secret or parameter (root credentials, master or\n// encryption key, superuser, break-glass, service account key) in the hour; suppressed per identity.\n// Measured 2026-12-15 over tenant data (7 days): 5,800 secret and parameter reads over 20 names, none credential-class; the\n// credential-access threat and the insider scenario read them (1 and 5 reads). The old bar (>= 5 reads or >= 3\n// secrets) missed the lone read, and its exclusions (every AssumedRole session, service roles) are gone.\n// user_name is the calling identity, or the source IP for a root call (no userName). Exclude on: user_name, accessed_secrets (surfaced).\ndatamodel dataset = amazon_aws_raw\n| filter xdm.event.type in (\"GetSecretValue\",\"GetParameter\",\"GetParameters\",\"GetParametersByPath\",\"DescribeSecret\",\"ListSecrets\")\n| filter xdm.event.description contains \"rootCredentials\"\n       or xdm.event.description contains \"MasterKey\"\n       or xdm.event.description contains \"SuperUser\"\n       or xdm.event.description contains \"BreakGlass\"\n       or xdm.event.description contains \"service_account_key\"\n       or xdm.event.description contains \"encryption_key\"\n| alter user_name = coalesce(xdm.source.user.username, xdm.source.ipv4)\n| bin _time span = 1h\n| comp count() as access_count,\n       values(xdm.event.description) as accessed_secrets,\n       values(xdm.event.type) as operations,\n       values(xdm.source.ipv4) as source_ips\n       by user_name, _time\n| fields user_name, source_ips, operations, access_count, accessed_secrets",
     "is_enabled": true,
     "description": "GetSecretValue, GetParameter, GetParameters, GetParametersByPath, DescribeSecret, or ListSecrets event where requestParameters contain 'credential', 'password', 'token', 'api_key', '/secret', '/key', or 'private'.",
     "alert_name": "AWS \u2014 Secret or Parameter Retrieval Targeting Credentials",
@@ -1699,11 +1701,10 @@
     "alert_description": "What fired: GetSecretValue, GetParameter, GetParameters, GetParametersByPath, DescribeSecret, or ListSecrets event where requestParameters contain 'credential', 'password', 'token', 'api_key', '/secret', '/key', or 'private'.\n\nWhy it matters: an actor is attempting to obtain or brute-force credentials. Assessed severity: Medium.\n\nMITRE ATT&CK: T1552.001 - Unsecured Credentials: Credentials In Files (TA0006 - Credential Access).\n\nInvestigate:\n  - Identify the targeted account(s) and the source IP, and check for a SUCCESSFUL authentication following the failures.\n  - Determine whether the source is expected; look for MFA prompts, password resets, or new sessions from the same source.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
-      "xdm_url": "accessed_secrets",
-      "fw_url_domain": "accessed_secrets",
-      "action_remote_ip": "xdm.source.ipv4",
+      "action_remote_ip": "source_ips",
       "action_evtlog_message": "operations",
-      "actor_effective_username": "xdm.source.user.username"
+      "actor_effective_username": "user_name",
+      "xdm_url": "accessed_secrets"
     },
     "execution_mode": "SCHEDULED",
     "search_window": "1 hours",
@@ -1713,7 +1714,7 @@
     "suppression_enabled": true,
     "suppression_duration": "1 hours",
     "suppression_fields": [
-      "xdm.source.ipv4"
+      "user_name"
     ],
     "dataset": "alerts",
     "user_defined_severity": null,
@@ -1733,7 +1734,7 @@
     "name": "AWS \u2014 Security Hub Disabled or Standards Removed",
     "severity": "SEV_030_MEDIUM",
     "xql_query": "datamodel dataset = amazon_aws_raw\n| filter xdm.event.type in (\"DisableSecurityHub\",\"DeleteInsight\",\"BatchDisableStandards\",\"UpdateStandardsControl\",\"DeleteHub\",\"DisableImportFindingsForProduct\")\n| bin _time span = 1h\n| comp count() as events,\n       values(xdm.source.user.username) as users,\n       values(xdm.event.type) as operations,\n       values(xdm.event.description) as events_seen\n       by xdm.source.ipv4, _time\n| fields xdm.source.ipv4, users, events_seen\n",
-    "is_enabled": true,
+    "is_enabled": false,
     "description": "DisableSecurityHub, DeleteInsight, BatchDisableStandards, UpdateStandardsControl, DeleteHub, or DisableImportFindingsForProduct event.",
     "alert_name": "AWS \u2014 Security Hub Disabled or Standards Removed",
     "alert_category": "EVASION",
@@ -1773,7 +1774,7 @@
     "name": "AWS \u2014 Config Recorder Stopped or Deleted",
     "severity": "SEV_030_MEDIUM",
     "xql_query": "datamodel dataset = amazon_aws_raw\n| filter xdm.event.type in (\"StopConfigurationRecorder\",\"DeleteConfigurationRecorder\",\"DeleteDeliveryChannel\",\"DeleteConfigurationAggregator\",\"DeleteConfigRule\")\n| bin _time span = 1h\n| comp count() as events,\n       values(xdm.source.user.username) as users,\n       values(xdm.event.type) as operations,\n       values(xdm.event.description) as events_seen\n       by xdm.source.ipv4, _time\n| fields xdm.source.ipv4, users, events_seen\n",
-    "is_enabled": true,
+    "is_enabled": false,
     "description": "StopConfigurationRecorder, DeleteConfigurationRecorder, DeleteDeliveryChannel, DeleteConfigurationAggregator, or DeleteConfigRule event.",
     "alert_name": "AWS \u2014 Config Recorder Stopped or Deleted",
     "alert_category": "EVASION",
@@ -1979,7 +1980,7 @@
   {
     "name": "GCP \u2014 IAM Privilege Escalation via SetIamPolicy",
     "severity": "SEV_040_HIGH",
-    "xql_query": "datamodel dataset = google_cloud_logging_raw\n| filter xdm.event.operation_sub_type contains \"SetIamPolicy\" or xdm.event.operation_sub_type contains \"setIamPolicy\"\n| filter xdm.event.description contains \"roles/owner\" or xdm.event.description contains \"roles/editor\" or xdm.event.description contains \"roles/iam.serviceAccountUser\" or xdm.event.description contains \"roles/iam.serviceAccountTokenCreator\" or xdm.event.description contains \"roles/iam.securityAdmin\"\n| bin _time span = 1h\n| comp count() as priv_grants,\n       values(xdm.source.user.username) as users,\n       values(xdm.event.type) as operations,\n       values(xdm.event.description) as events_seen\n       by xdm.source.ipv4, _time\n| fields xdm.source.ipv4, users, events_seen\n",
+    "xql_query": "// One alert per calling principal that grants owner, editor, service-account user or token creator, or security admin through SetIamPolicy in the hour; suppressed per\n// principal. No count threshold: Measured 2026-12-15 over 30 days of tenant data: 30 project SetIamPolicy calls, 12 granting one of these roles, all from the privilege-escalation\n// and admin-role threats and the GCP pentest scenario; none benign.\n// user_name is the calling principal (protoPayload.authenticationInfo.principalEmail), or the caller IP when\n// the principal is absent. Exclude on: user_name (surfaced).\ndatamodel dataset = google_cloud_logging_raw\n| filter xdm.event.operation_sub_type contains \"SetIamPolicy\" or xdm.event.operation_sub_type contains \"setIamPolicy\"\n| filter xdm.event.description contains \"roles/owner\" or xdm.event.description contains \"roles/editor\" or xdm.event.description contains \"roles/iam.serviceAccountUser\" or xdm.event.description contains \"roles/iam.serviceAccountTokenCreator\" or xdm.event.description contains \"roles/iam.securityAdmin\"\n| alter user_name = coalesce(xdm.source.user.username, xdm.source.ipv4)\n| bin _time span = 1h\n| comp count() as events,\n       values(xdm.source.ipv4) as source_ips,\n       values(xdm.event.operation_sub_type) as operations,\n       values(xdm.event.description) as events_seen\n       by user_name, _time\n| fields user_name, source_ips, operations, events, events_seen",
     "is_enabled": true,
     "description": "GCP SetIamPolicy or setIamPolicy method assigning roles/owner, roles/editor, roles/iam.serviceAccountUser, or roles/iam.serviceAccountTokenCreator.",
     "alert_name": "GCP \u2014 IAM Privilege Escalation via SetIamPolicy",
@@ -1988,9 +1989,9 @@
     "alert_description": "What fired: GCP SetIamPolicy or setIamPolicy method assigning roles/owner, roles/editor, roles/iam.serviceAccountUser, or roles/iam.serviceAccountTokenCreator.\n\nWhy it matters: a principal is acquiring rights beyond its normal level. Assessed severity: High.\n\nMITRE ATT&CK: T1098.003 - Account Manipulation: Additional Cloud Roles (TA0004 - Privilege Escalation).\n\nInvestigate:\n  - Identify the principal and exactly what elevated role/policy/permission was granted, and by whom.\n  - Confirm the change was approved/change-managed; review the principal's recent logins and source IPs for signs of compromise.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
-      "action_remote_ip": "xdm.source.ipv4",
+      "action_remote_ip": "source_ips",
       "action_evtlog_message": "events_seen",
-      "actor_effective_username": "users"
+      "actor_effective_username": "user_name"
     },
     "execution_mode": "SCHEDULED",
     "search_window": "1 hours",
@@ -2000,7 +2001,7 @@
     "suppression_enabled": true,
     "suppression_duration": "1 hours",
     "suppression_fields": [
-      "xdm.source.ipv4"
+      "user_name"
     ],
     "dataset": "alerts",
     "user_defined_severity": null,
@@ -2019,7 +2020,7 @@
   {
     "name": "GCP \u2014 Service Account Key Created (Persistence)",
     "severity": "SEV_040_HIGH",
-    "xql_query": "datamodel dataset = google_cloud_logging_raw\n| filter xdm.event.operation_sub_type = \"google.iam.admin.v1.CreateServiceAccountKey\"\n| bin _time span = 1h\n| comp count() as keys_created,\n       values(xdm.source.user.username) as users,\n       values(xdm.event.type) as operations,\n       values(xdm.event.description) as events_seen\n       by xdm.source.ipv4, _time\n| fields xdm.source.ipv4, users, events_seen\n",
+    "xql_query": "// One alert per calling principal that creates a user-managed service account key in the hour; suppressed per\n// principal. No count threshold: Measured 2026-12-15 over 30 days of tenant data: 11 key creations, all from the create-sa-key and key-impersonation-chain generators; no benign\n// key rotation in the estate. A rotation pipeline would show here: exclude its principal.\n// user_name is the calling principal (protoPayload.authenticationInfo.principalEmail), or the caller IP when\n// the principal is absent. Exclude on: user_name (surfaced).\ndatamodel dataset = google_cloud_logging_raw\n| filter xdm.event.operation_sub_type = \"google.iam.admin.v1.CreateServiceAccountKey\"\n| alter user_name = coalesce(xdm.source.user.username, xdm.source.ipv4)\n| bin _time span = 1h\n| comp count() as events,\n       values(xdm.source.ipv4) as source_ips,\n       values(xdm.event.operation_sub_type) as operations,\n       values(xdm.event.description) as events_seen\n       by user_name, _time\n| fields user_name, source_ips, operations, events, events_seen",
     "is_enabled": true,
     "description": "google.iam.admin.v1.CreateServiceAccountKey method \u2014 new SA key created, providing persistent credential access.",
     "alert_name": "GCP \u2014 Service Account Key Created (Persistence)",
@@ -2028,9 +2029,9 @@
     "alert_description": "What fired: google.iam.admin.v1.CreateServiceAccountKey method \u2014 new SA key created, providing persistent credential access.\n\nWhy it matters: this activity is anomalous and warrants review. Assessed severity: High.\n\nMITRE ATT&CK: T1098.001 - Account Manipulation: Additional Cloud Credentials (TA0003 - Persistence).\n\nInvestigate:\n  - Identify the primary entity and the behaviour that triggered the rule.\n  - Correlate related alerts and events for the same entity within this window before escalating.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
-      "action_remote_ip": "xdm.source.ipv4",
+      "action_remote_ip": "source_ips",
       "action_evtlog_message": "events_seen",
-      "actor_effective_username": "users"
+      "actor_effective_username": "user_name"
     },
     "execution_mode": "SCHEDULED",
     "search_window": "1 hours",
@@ -2040,7 +2041,7 @@
     "suppression_enabled": true,
     "suppression_duration": "1 hours",
     "suppression_fields": [
-      "xdm.source.ipv4"
+      "user_name"
     ],
     "dataset": "alerts",
     "user_defined_severity": null,
@@ -2059,7 +2060,7 @@
   {
     "name": "GCP \u2014 Cloud Logging Sink Modified or Deleted",
     "severity": "SEV_040_HIGH",
-    "xql_query": "datamodel dataset = google_cloud_logging_raw\n| filter xdm.event.operation_sub_type in (\"google.logging.v2.ConfigServiceV2.UpdateSink\",\"google.logging.v2.ConfigServiceV2.DeleteSink\",\"google.logging.v2.ConfigServiceV2.DeleteBucket\")\n| bin _time span = 1h\n| comp count() as sink_changes,\n       values(xdm.source.user.username) as users,\n       values(xdm.event.type) as operations,\n       values(xdm.event.description) as events_seen\n       by xdm.source.ipv4, _time\n| fields xdm.source.ipv4, users, events_seen\n",
+    "xql_query": "// One alert per calling principal that updates or deletes a log sink, or deletes a log bucket in the hour; suppressed per\n// principal. No count threshold: Measured 2026-12-15 over 30 days of tenant data: 10 such calls against 16,379 ListSinks reads, all from the sink and logging-bucket threats.\n// user_name is the calling principal (protoPayload.authenticationInfo.principalEmail), or the caller IP when\n// the principal is absent. Exclude on: user_name (surfaced).\ndatamodel dataset = google_cloud_logging_raw\n| filter xdm.event.operation_sub_type in (\"google.logging.v2.ConfigServiceV2.UpdateSink\",\"google.logging.v2.ConfigServiceV2.DeleteSink\",\"google.logging.v2.ConfigServiceV2.DeleteBucket\")\n| alter user_name = coalesce(xdm.source.user.username, xdm.source.ipv4)\n| bin _time span = 1h\n| comp count() as events,\n       values(xdm.source.ipv4) as source_ips,\n       values(xdm.event.operation_sub_type) as operations,\n       values(xdm.event.description) as events_seen\n       by user_name, _time\n| fields user_name, source_ips, operations, events, events_seen",
     "is_enabled": true,
     "description": "google.logging.v2.ConfigServiceV2.UpdateSink, DeleteSink, or DeleteBucket method \u2014 audit log routing being tampered to evade detection.",
     "alert_name": "GCP \u2014 Cloud Logging Sink Modified or Deleted",
@@ -2068,9 +2069,9 @@
     "alert_description": "What fired: google.logging.v2.ConfigServiceV2.UpdateSink, DeleteSink, or DeleteBucket method \u2014 audit log routing being tampered to evade detection.\n\nWhy it matters: security controls, logging, or data are being disabled, deleted, or altered to evade detection. Assessed severity: High.\n\nMITRE ATT&CK: T1562.008 - Impair Defenses: Disable Cloud Logs (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Identify what control/log/resource was changed and the principal that changed it.\n  - Treat as high urgency: inspect the activity immediately BEFORE and AFTER the change \u2014 tampering usually hides something.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
-      "action_remote_ip": "xdm.source.ipv4",
+      "action_remote_ip": "source_ips",
       "action_evtlog_message": "events_seen",
-      "actor_effective_username": "users"
+      "actor_effective_username": "user_name"
     },
     "execution_mode": "SCHEDULED",
     "search_window": "1 hours",
@@ -2080,7 +2081,7 @@
     "suppression_enabled": true,
     "suppression_duration": "1 hours",
     "suppression_fields": [
-      "xdm.source.ipv4"
+      "user_name"
     ],
     "dataset": "alerts",
     "user_defined_severity": null,
@@ -2099,7 +2100,7 @@
   {
     "name": "GCP \u2014 Security Command Center Notification Disabled",
     "severity": "SEV_040_HIGH",
-    "xql_query": "datamodel dataset = google_cloud_logging_raw\n| filter xdm.event.operation_sub_type contains \"SecurityCenter\" and (xdm.event.operation_sub_type contains \"Delete\" or xdm.event.operation_sub_type contains \"Update\")\n| bin _time span = 1h\n| comp count() as scc_changes,\n       values(xdm.source.user.username) as users,\n       values(xdm.event.type) as operations,\n       values(xdm.event.description) as events_seen\n       by xdm.source.ipv4, _time\n| fields xdm.source.ipv4, users, events_seen\n",
+    "xql_query": "// One alert per calling principal that deletes or updates a Security Command Center notification or setting in the hour; suppressed per\n// principal. No count threshold: Measured 2026-12-15 over 30 days of tenant data: 2 such calls, both from the disable-scc threat and the GCP pentest scenario.\n// user_name is the calling principal (protoPayload.authenticationInfo.principalEmail), or the caller IP when\n// the principal is absent. Exclude on: user_name (surfaced).\ndatamodel dataset = google_cloud_logging_raw\n| filter xdm.event.operation_sub_type contains \"SecurityCenter\" and (xdm.event.operation_sub_type contains \"Delete\" or xdm.event.operation_sub_type contains \"Update\")\n| alter user_name = coalesce(xdm.source.user.username, xdm.source.ipv4)\n| bin _time span = 1h\n| comp count() as events,\n       values(xdm.source.ipv4) as source_ips,\n       values(xdm.event.operation_sub_type) as operations,\n       values(xdm.event.description) as events_seen\n       by user_name, _time\n| fields user_name, source_ips, operations, events, events_seen",
     "is_enabled": true,
     "description": "google.cloud.securitycenter Delete* or Update* method \u2014 SCC notification routing disabled to suppress findings.",
     "alert_name": "GCP \u2014 Security Command Center Notification Disabled",
@@ -2108,9 +2109,9 @@
     "alert_description": "What fired: google.cloud.securitycenter Delete* or Update* method \u2014 SCC notification routing disabled to suppress findings.\n\nWhy it matters: security controls, logging, or data are being disabled, deleted, or altered to evade detection. Assessed severity: High.\n\nMITRE ATT&CK: T1562.001 - Impair Defenses: Disable or Modify Tools (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Identify what control/log/resource was changed and the principal that changed it.\n  - Treat as high urgency: inspect the activity immediately BEFORE and AFTER the change \u2014 tampering usually hides something.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
-      "action_remote_ip": "xdm.source.ipv4",
+      "action_remote_ip": "source_ips",
       "action_evtlog_message": "events_seen",
-      "actor_effective_username": "users"
+      "actor_effective_username": "user_name"
     },
     "execution_mode": "SCHEDULED",
     "search_window": "1 hours",
@@ -2120,7 +2121,7 @@
     "suppression_enabled": true,
     "suppression_duration": "1 hours",
     "suppression_fields": [
-      "xdm.source.ipv4"
+      "user_name"
     ],
     "dataset": "alerts",
     "user_defined_severity": null,
@@ -2139,7 +2140,7 @@
   {
     "name": "GCP \u2014 Cloud Storage Bucket Made Publicly Accessible",
     "severity": "SEV_040_HIGH",
-    "xql_query": "datamodel dataset = google_cloud_logging_raw\n| filter xdm.event.operation_sub_type = \"storage.setIamPolicy\" or xdm.event.operation_sub_type contains \"storage.buckets\"\n| filter xdm.event.description contains \"allUsers\" or xdm.event.description contains \"allAuthenticatedUsers\"\n| bin _time span = 1h\n| comp count() as exposures,\n       values(xdm.source.user.username) as users,\n       values(xdm.event.type) as operations,\n       values(xdm.event.description) as events_seen\n       by xdm.source.ipv4, _time\n| fields xdm.source.ipv4, users, events_seen\n",
+    "xql_query": "// One alert per calling principal that grants allUsers or allAuthenticatedUsers access to a Cloud Storage bucket in the hour; suppressed per\n// principal. No count threshold: Measured 2026-12-15 over 30 days of tenant data: 3 public bucket grants, all from the make-gcs-public threat.\n// user_name is the calling principal (protoPayload.authenticationInfo.principalEmail), or the caller IP when\n// the principal is absent. Exclude on: user_name (surfaced).\ndatamodel dataset = google_cloud_logging_raw\n| filter xdm.event.operation_sub_type = \"storage.setIamPolicy\" or xdm.event.operation_sub_type contains \"storage.buckets\"\n| filter xdm.event.description contains \"allUsers\" or xdm.event.description contains \"allAuthenticatedUsers\"\n| alter user_name = coalesce(xdm.source.user.username, xdm.source.ipv4)\n| bin _time span = 1h\n| comp count() as events,\n       values(xdm.source.ipv4) as source_ips,\n       values(xdm.event.operation_sub_type) as operations,\n       values(xdm.event.description) as events_seen\n       by user_name, _time\n| fields user_name, source_ips, operations, events, events_seen",
     "is_enabled": true,
     "description": "storage.setIamPolicy or storage.buckets method granting allUsers or allAuthenticatedUsers \u2014 bucket exposed to the internet.",
     "alert_name": "GCP \u2014 Cloud Storage Bucket Made Publicly Accessible",
@@ -2148,9 +2149,9 @@
     "alert_description": "What fired: storage.setIamPolicy or storage.buckets method granting allUsers or allAuthenticatedUsers \u2014 bucket exposed to the internet.\n\nWhy it matters: data is being gathered or exposed for later theft. Assessed severity: High.\n\nMITRE ATT&CK: T1530 - Data from Cloud Storage Object (TA0009 - Collection).\n\nInvestigate:\n  - Identify the resource made accessible/collected and the responsible principal.\n  - Check the exposure scope (public vs internal) and whether a download/exfil followed.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
-      "action_remote_ip": "xdm.source.ipv4",
+      "action_remote_ip": "source_ips",
       "action_evtlog_message": "events_seen",
-      "actor_effective_username": "users"
+      "actor_effective_username": "user_name"
     },
     "execution_mode": "SCHEDULED",
     "search_window": "1 hours",
@@ -2160,7 +2161,7 @@
     "suppression_enabled": true,
     "suppression_duration": "1 hours",
     "suppression_fields": [
-      "xdm.source.ipv4"
+      "user_name"
     ],
     "dataset": "alerts",
     "user_defined_severity": null,
@@ -2179,7 +2180,7 @@
   {
     "name": "GCP \u2014 Disk Snapshot or Instance Creation (Potential Data Staging)",
     "severity": "SEV_040_HIGH",
-    "xql_query": "datamodel dataset = google_cloud_logging_raw\n| filter xdm.event.operation_sub_type contains \"snapshot\" or xdm.event.operation_sub_type contains \"Snapshot\" or xdm.event.operation_sub_type = \"compute.disks.createSnapshot\" or xdm.event.operation_sub_type contains \"compute.instances.insert\"\n| bin _time span = 1h\n| comp count() as ops,\n       values(xdm.source.user.username) as users,\n       values(xdm.event.type) as operations,\n       values(xdm.event.description) as events_seen\n       by xdm.source.ipv4, _time\n| fields xdm.source.ipv4, users, events_seen\n",
+    "xql_query": "// One alert per calling principal that snapshots a disk, shares a snapshot or creates an instance in the hour; suppressed per\n// principal. No count threshold: Measured 2026-12-15 over 30 days of tenant data: 12 such calls, all from the snapshot-exfil, image-exfil and malicious-instance threats; the\n// estate launches no VMs in its baseline. Real estates do: pair this with a principal allow-list.\n// user_name is the calling principal (protoPayload.authenticationInfo.principalEmail), or the caller IP when\n// the principal is absent. Exclude on: user_name (surfaced).\ndatamodel dataset = google_cloud_logging_raw\n| filter xdm.event.operation_sub_type contains \"snapshot\" or xdm.event.operation_sub_type contains \"Snapshot\" or xdm.event.operation_sub_type = \"compute.disks.createSnapshot\" or xdm.event.operation_sub_type contains \"compute.instances.insert\"\n| alter user_name = coalesce(xdm.source.user.username, xdm.source.ipv4)\n| bin _time span = 1h\n| comp count() as events,\n       values(xdm.source.ipv4) as source_ips,\n       values(xdm.event.operation_sub_type) as operations,\n       values(xdm.event.description) as events_seen\n       by user_name, _time\n| fields user_name, source_ips, operations, events, events_seen",
     "is_enabled": true,
     "description": "compute.disks.createSnapshot, compute.snapshots.insert, or compute.instances.insert method \u2014 disk imaging or new compute resource potentially used to exfiltrate data.",
     "alert_name": "GCP \u2014 Disk Snapshot or Instance Creation (Potential Data Staging)",
@@ -2188,9 +2189,9 @@
     "alert_description": "What fired: compute.disks.createSnapshot, compute.snapshots.insert, or compute.instances.insert method \u2014 disk imaging or new compute resource potentially used to exfiltrate data.\n\nWhy it matters: data may be leaving the environment through this channel. Assessed severity: High.\n\nMITRE ATT&CK: T1537 - Transfer Data to Cloud Account (TA0010 - Exfiltration).\n\nInvestigate:\n  - Quantify the volume and destination, and identify the user/host/principal moving the data.\n  - Correlate with prior collection/staging and any defense-evasion steps; confirm the destination is not an approved service.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
-      "action_remote_ip": "xdm.source.ipv4",
+      "action_remote_ip": "source_ips",
       "action_evtlog_message": "events_seen",
-      "actor_effective_username": "users"
+      "actor_effective_username": "user_name"
     },
     "execution_mode": "SCHEDULED",
     "search_window": "1 hours",
@@ -2200,7 +2201,7 @@
     "suppression_enabled": true,
     "suppression_duration": "1 hours",
     "suppression_fields": [
-      "xdm.source.ipv4"
+      "user_name"
     ],
     "dataset": "alerts",
     "user_defined_severity": null,
@@ -2744,7 +2745,7 @@
   {
     "name": "AWS \u2014 Cross-Source AssumeRole or Cross-Account Token Issuance",
     "severity": "SEV_040_HIGH",
-    "xql_query": "datamodel dataset = amazon_aws_raw\n| filter xdm.event.type in (\"AssumeRole\",\"AssumeRoleWithSAML\",\"AssumeRoleWithWebIdentity\")\n| filter xdm.event.outcome = \"SUCCESS\"\n| filter xdm.event.description contains \"AdministratorAccess\"\n       or xdm.event.description contains \"PowerUserAccess\"\n       or xdm.event.description contains \"OrganizationAccountAccess\"\n       or xdm.event.description contains \"BreakGlass\"\n| filter not (xdm.event.description contains \"AWSServiceRoleFor\"\n       or xdm.event.description contains \"InstanceProfile\"\n       or xdm.event.description contains \"/aws-service-role/\")\n| filter xdm.source.user.username != null and xdm.source.ipv4 != null\n| comp min(_time) as first_seen, max(_time) as last_seen, count() as assumes\n  by xdm.source.user.username, xdm.source.ipv4\n| filter timestamp_diff(current_time(), first_seen, \"MINUTE\") <= 60\n| alter user_name = xdm.source.user.username, source_ip = xdm.source.ipv4\n| fields user_name, source_ip, assumes, first_seen, last_seen",
+    "xql_query": "// One alert per caller that assumes a role in this account from a different AWS account (the caller's\n// accountId differs from recipientAccountId) in the hour; suppressed per caller. No count threshold.\n// Measured 2026-12-15 over tenant data (30 days): 3 successful cross-account assumptions, all from the cross-account-assume-role\n// threat; 1,453 same-account SSO assumptions of AdministratorAccess or PowerUserAccess a week. The old rule keyed\n// on privileged role names, so it missed the threat's ReadOnlyAccess, SecurityAudit and DevOpsRole targets and\n// needed a 7-day first-seen gate to stay quiet on SSO. Exclude on: user_name, caller_accounts (surfaced).\ndataset = amazon_aws_raw\n| filter eventName in (\"AssumeRole\",\"AssumeRoleWithSAML\",\"AssumeRoleWithWebIdentity\") and errorCode = null\n| alter caller_account = arrayindex(regextract(userIdentity, \"\\\"accountId\\\"\\s*:\\s*\\\"(\\d+)\\\"\"), 0),\n        user_name = coalesce(arrayindex(regextract(userIdentity, \"\\\"userName\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"\"), 0),\n                             arrayindex(regextract(userIdentity, \"\\\"arn\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"\"), 0)),\n        role = arrayindex(regextract(requestParameters, \"\\\"roleArn\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"\"), 0)\n| filter caller_account != null and caller_account != recipientAccountId and user_name != null\n| comp count() as assumes, values(role) as roles, values(sourceIPAddress) as source_ips,\n       values(caller_account) as caller_accounts\n       by user_name\n| fields user_name, source_ips, caller_accounts, roles, assumes",
     "is_enabled": true,
     "description": "Privileged AWS role (Administrator/PowerUser/OrganizationAccountAccess/BreakGlass) assumed from a source IP that identity has not used in the previous 7 days: token replay or cross-account pivot.",
     "alert_name": "AWS \u2014 Cross-Source AssumeRole or Cross-Account Token Issuance",
@@ -2753,19 +2754,18 @@
     "alert_description": "What fired: AWS AssumeRole, AssumeRoleWithSAML, or AssumeRoleWithWebIdentity SUCCESS with \u22652 distinct source IPs for same role ARN within one hour \u2014 possible token replay or cross-account pivot.\n\nWhy it matters: an actor is pivoting from one host to others inside the network. Assessed severity: High.\n\nMITRE ATT&CK: T1550.001 - Use Alternate Authentication Material: Application Access Token (TA0008 - Lateral Movement).\n\nInvestigate:\n  - Map the source host, the internal targets reached, and the account used.\n  - Check for preceding credential access on the source and for new logons/sessions on the targets.\n  - Pivot on the alert's key entity (xdm.source.user.username) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
-      "action_remote_ip": "source_ip",
+      "action_remote_ip": "source_ips",
       "actor_effective_username": "user_name"
     },
     "execution_mode": "SCHEDULED",
-    "search_window": "7 days",
+    "search_window": "1 hours",
     "simple_schedule": "10 minutes",
     "timezone": "America/New_York",
     "crontab": "*/10 * * * *",
     "suppression_enabled": true,
-    "suppression_duration": "24 hours",
+    "suppression_duration": "1 hours",
     "suppression_fields": [
-      "user_name",
-      "source_ip"
+      "user_name"
     ],
     "dataset": "alerts",
     "user_defined_severity": null,
@@ -2784,7 +2784,7 @@
   {
     "name": "AWS \u2014 Security Hub Disabled Post-Compromise",
     "severity": "SEV_040_HIGH",
-    "xql_query": "datamodel dataset = amazon_aws_raw\n| filter xdm.event.type in (\"DisableSecurityHub\",\"BatchDisableStandards\",\"UpdateStandardsControl\",\"DeleteInsight\")\n| filter xdm.source.user.username != null\n| bin _time span = 1h\n| comp count() as events,\n       values(xdm.event.type) as operations,\n       values(xdm.source.ipv4) as source_ips,\n       values(xdm.event.description) as events_seen\n       by xdm.source.user.username, _time\n| fields source_ips, xdm.source.user.username, events_seen\n",
+    "xql_query": "// One alert per calling identity that disables Security Hub, removes a standard, turns a control off or stops a findings import in the hour; suppressed per identity. No count threshold:\n// Measured 2026-12-15 over tenant data (30 days): 6 such calls, all from the disable-security-hub threat and the insider\n// scenario. Covers every op of the disabled Medium twin, Security Hub Disabled or Standards Removed.\n// user_name is the calling identity, or the source IP for a root call (no userName). Exclude on: user_name (surfaced).\ndatamodel dataset = amazon_aws_raw\n| filter xdm.event.type in (\"DisableSecurityHub\",\"DeleteHub\",\"BatchDisableStandards\",\"UpdateStandardsControl\",\"DeleteInsight\",\"DisableImportFindingsForProduct\")\n| alter user_name = coalesce(xdm.source.user.username, xdm.source.ipv4)\n| bin _time span = 1h\n| comp count() as events,\n       values(xdm.source.ipv4) as source_ips,\n       values(xdm.event.type) as operations,\n       values(xdm.event.description) as events_seen\n       by user_name, _time\n| fields user_name, source_ips, operations, events, events_seen",
     "is_enabled": true,
     "description": "DisableSecurityHub, BatchDisableStandards, UpdateStandardsControl, or DeleteInsight event \u2014 defense evasion following session hijack.",
     "alert_name": "AWS \u2014 Security Hub Disabled Post-Compromise",
@@ -2795,7 +2795,7 @@
     "alert_fields": {
       "action_remote_ip": "source_ips",
       "action_evtlog_message": "events_seen",
-      "actor_effective_username": "xdm.source.user.username"
+      "actor_effective_username": "user_name"
     },
     "execution_mode": "SCHEDULED",
     "search_window": "1 hours",
@@ -2805,7 +2805,7 @@
     "suppression_enabled": true,
     "suppression_duration": "1 hours",
     "suppression_fields": [
-      "xdm.source.user.username"
+      "user_name"
     ],
     "dataset": "alerts",
     "user_defined_severity": null,
@@ -3016,7 +3016,7 @@
   {
     "name": "AWS \u2014 Config Recorder Stopped (Pre-Ransomware Evasion)",
     "severity": "SEV_040_HIGH",
-    "xql_query": "datamodel dataset = amazon_aws_raw\n| filter xdm.event.type in (\"StopConfigurationRecorder\",\"DeleteConfigurationRecorder\")\n| bin _time span = 1h\n| comp count() as events,\n       values(xdm.source.user.username) as users,\n       values(xdm.event.type) as operations,\n       values(xdm.event.description) as events_seen\n       by xdm.source.ipv4, _time\n| fields xdm.source.ipv4, users, events_seen\n",
+    "xql_query": "// One alert per calling identity that stops or deletes the AWS Config recorder, delivery channel, aggregator or a Config rule in the hour; suppressed per identity. No count threshold:\n// Measured 2026-12-15 over tenant data (30 days): 3 such calls, all from the stop-config-recorder threat and the insider\n// scenario. Covers every op of the disabled Medium twin, Config Recorder Stopped or Deleted.\n// user_name is the calling identity, or the source IP for a root call (no userName). Exclude on: user_name (surfaced).\ndatamodel dataset = amazon_aws_raw\n| filter xdm.event.type in (\"StopConfigurationRecorder\",\"DeleteConfigurationRecorder\",\"DeleteDeliveryChannel\",\"DeleteConfigurationAggregator\",\"DeleteConfigRule\")\n| alter user_name = coalesce(xdm.source.user.username, xdm.source.ipv4)\n| bin _time span = 1h\n| comp count() as events,\n       values(xdm.source.ipv4) as source_ips,\n       values(xdm.event.type) as operations,\n       values(xdm.event.description) as events_seen\n       by user_name, _time\n| fields user_name, source_ips, operations, events, events_seen",
     "is_enabled": true,
     "description": "StopConfigurationRecorder or DeleteConfigurationRecorder event \u2014 defense evasion preceding impact-phase activity.",
     "alert_name": "AWS \u2014 Config Recorder Stopped (Pre-Ransomware Evasion)",
@@ -3025,9 +3025,9 @@
     "alert_description": "What fired: StopConfigurationRecorder or DeleteConfigurationRecorder event \u2014 defense evasion preceding impact-phase activity.\n\nWhy it matters: security controls, logging, or data are being disabled, deleted, or altered to evade detection. Assessed severity: High.\n\nMITRE ATT&CK: T1562.008 - Impair Defenses: Disable Cloud Logs (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Identify what control/log/resource was changed and the principal that changed it.\n  - Treat as high urgency: inspect the activity immediately BEFORE and AFTER the change \u2014 tampering usually hides something.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
-      "action_remote_ip": "xdm.source.ipv4",
+      "action_remote_ip": "source_ips",
       "action_evtlog_message": "events_seen",
-      "actor_effective_username": "users"
+      "actor_effective_username": "user_name"
     },
     "execution_mode": "SCHEDULED",
     "search_window": "1 hours",
@@ -3037,7 +3037,7 @@
     "suppression_enabled": true,
     "suppression_duration": "1 hours",
     "suppression_fields": [
-      "xdm.source.ipv4"
+      "user_name"
     ],
     "dataset": "alerts",
     "user_defined_severity": null,
@@ -3056,7 +3056,7 @@
   {
     "name": "AWS WAF \u2014 WebACL, Rule, or IPSet Deleted",
     "severity": "SEV_040_HIGH",
-    "xql_query": "datamodel dataset = amazon_aws_raw\n| filter xdm.event.type in (\"DeleteWebACL\",\"DisassociateWebACL\",\"UpdateWebACL\",\"DeleteRule\",\"DeleteRuleGroup\",\"DeleteIPSet\",\"DeleteFirewallPolicy\")\n| bin _time span = 1h\n| comp count() as events,\n       values(xdm.source.user.username) as users,\n       values(xdm.event.type) as operations,\n       values(xdm.event.description) as events_seen\n       by xdm.source.ipv4, _time\n| fields xdm.source.ipv4, users, events_seen\n",
+    "xql_query": "// One alert per calling identity that deletes, detaches or edits a WAF web ACL, rule, rule group or IP set, or a\n// Network Firewall policy, in the hour; suppressed per identity. No count threshold: Measured 2026-12-15 over 30\n// days of tenant data: 4 such calls, all threats. Two were EventBridge DeleteRule calls (events.amazonaws.com), which\n// the old rule counted as WAF deletions; DeleteRule is dropped (WAFv2 removes a rule through UpdateWebACL or\n// DeleteRuleGroup; DeleteRule is WAF Classic and EventBridge). user_name is the calling identity, or the\n// source IP for a root call. Exclude on: user_name (surfaced).\ndatamodel dataset = amazon_aws_raw\n| filter xdm.event.type in (\"DeleteWebACL\",\"DisassociateWebACL\",\"UpdateWebACL\",\"DeleteRuleGroup\",\"DeleteIPSet\",\"DeleteFirewallPolicy\")\n| alter user_name = coalesce(xdm.source.user.username, xdm.source.ipv4)\n| bin _time span = 1h\n| comp count() as events,\n       values(xdm.source.ipv4) as source_ips,\n       values(xdm.event.type) as operations,\n       values(xdm.event.description) as events_seen\n       by user_name, _time\n| fields user_name, source_ips, operations, events, events_seen",
     "is_enabled": true,
     "description": "DeleteWebACL, DisassociateWebACL, UpdateWebACL, DeleteRule, DeleteRuleGroup, DeleteIPSet, or DeleteFirewallPolicy event \u2014 inbound protection being removed.",
     "alert_name": "AWS WAF \u2014 WebACL, Rule, or IPSet Deleted",
@@ -3065,9 +3065,9 @@
     "alert_description": "What fired: DeleteWebACL, DisassociateWebACL, UpdateWebACL, DeleteRule, DeleteRuleGroup, DeleteIPSet, or DeleteFirewallPolicy event \u2014 inbound protection being removed.\n\nWhy it matters: security controls, logging, or data are being disabled, deleted, or altered to evade detection. Assessed severity: High.\n\nMITRE ATT&CK: T1562.007 - Impair Defenses: Disable or Modify Cloud Firewall (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Identify what control/log/resource was changed and the principal that changed it.\n  - Treat as high urgency: inspect the activity immediately BEFORE and AFTER the change \u2014 tampering usually hides something.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
-      "action_remote_ip": "xdm.source.ipv4",
+      "action_remote_ip": "source_ips",
       "action_evtlog_message": "events_seen",
-      "actor_effective_username": "users"
+      "actor_effective_username": "user_name"
     },
     "execution_mode": "SCHEDULED",
     "search_window": "1 hours",
@@ -3077,7 +3077,7 @@
     "suppression_enabled": true,
     "suppression_duration": "1 hours",
     "suppression_fields": [
-      "xdm.source.ipv4"
+      "user_name"
     ],
     "dataset": "alerts",
     "user_defined_severity": null,

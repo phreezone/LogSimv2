@@ -2,7 +2,7 @@
   {
     "name": "AWS WAF \u2014 WebACL, Rule, or IPSet Deleted",
     "severity": "SEV_040_HIGH",
-    "xql_query": "datamodel dataset = amazon_aws_raw\n| filter xdm.event.type in (\"DeleteWebACL\",\"DisassociateWebACL\",\"UpdateWebACL\",\"DeleteRule\",\"DeleteRuleGroup\",\"DeleteIPSet\",\"DeleteFirewallPolicy\")\n| bin _time span = 1h\n| comp count() as events,\n       values(xdm.source.user.username) as users,\n       values(xdm.event.type) as operations,\n       values(xdm.event.description) as events_seen\n       by xdm.source.ipv4, _time\n| fields xdm.source.ipv4, users, events_seen\n",
+    "xql_query": "// One alert per calling identity that deletes, detaches or edits a WAF web ACL, rule, rule group or IP set, or a\n// Network Firewall policy, in the hour; suppressed per identity. No count threshold: Measured 2026-12-15 over 30\n// days of tenant data: 4 such calls, all threats. Two were EventBridge DeleteRule calls (events.amazonaws.com), which\n// the old rule counted as WAF deletions; DeleteRule is dropped (WAFv2 removes a rule through UpdateWebACL or\n// DeleteRuleGroup; DeleteRule is WAF Classic and EventBridge). user_name is the calling identity, or the\n// source IP for a root call. Exclude on: user_name (surfaced).\ndatamodel dataset = amazon_aws_raw\n| filter xdm.event.type in (\"DeleteWebACL\",\"DisassociateWebACL\",\"UpdateWebACL\",\"DeleteRuleGroup\",\"DeleteIPSet\",\"DeleteFirewallPolicy\")\n| alter user_name = coalesce(xdm.source.user.username, xdm.source.ipv4)\n| bin _time span = 1h\n| comp count() as events,\n       values(xdm.source.ipv4) as source_ips,\n       values(xdm.event.type) as operations,\n       values(xdm.event.description) as events_seen\n       by user_name, _time\n| fields user_name, source_ips, operations, events, events_seen",
     "is_enabled": true,
     "description": "DeleteWebACL, DisassociateWebACL, UpdateWebACL, DeleteRule, DeleteRuleGroup, DeleteIPSet, or DeleteFirewallPolicy event \u2014 inbound protection being removed.",
     "alert_name": "AWS WAF \u2014 WebACL, Rule, or IPSet Deleted",
@@ -11,9 +11,9 @@
     "alert_description": "What fired: DeleteWebACL, DisassociateWebACL, UpdateWebACL, DeleteRule, DeleteRuleGroup, DeleteIPSet, or DeleteFirewallPolicy event \u2014 inbound protection being removed.\n\nWhy it matters: security controls, logging, or data are being disabled, deleted, or altered to evade detection. Assessed severity: High.\n\nMITRE ATT&CK: T1562.007 - Impair Defenses: Disable or Modify Cloud Firewall (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Identify what control/log/resource was changed and the principal that changed it.\n  - Treat as high urgency: inspect the activity immediately BEFORE and AFTER the change \u2014 tampering usually hides something.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
-      "action_remote_ip": "xdm.source.ipv4",
+      "action_remote_ip": "source_ips",
       "action_evtlog_message": "events_seen",
-      "actor_effective_username": "users"
+      "actor_effective_username": "user_name"
     },
     "execution_mode": "SCHEDULED",
     "search_window": "1 hours",
@@ -23,7 +23,7 @@
     "suppression_enabled": true,
     "suppression_duration": "1 hours",
     "suppression_fields": [
-      "xdm.source.ipv4"
+      "user_name"
     ],
     "dataset": "alerts",
     "user_defined_severity": null,

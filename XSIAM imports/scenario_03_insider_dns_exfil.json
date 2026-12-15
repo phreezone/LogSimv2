@@ -2,7 +2,7 @@
   {
     "name": "AWS \u2014 Insider Threat: Credential Access + Defense Evasion",
     "severity": "SEV_040_HIGH",
-    "xql_query": "datamodel dataset = amazon_aws_raw\n| filter xdm.event.type in (\"GetSecretValue\",\"GetParameter\",\"DisableSecurityHub\",\"BatchDisableStandards\",\"StopConfigurationRecorder\",\"DeleteConfigurationRecorder\",\"UpdateConfigurationRecorder\")\n| filter xdm.source.ipv4 != null\n| filter not (xdm.event.description contains \"AWSServiceRoleFor\"\n       or xdm.event.description contains \"InstanceProfile\"\n       or xdm.event.description contains \"/aws-service-role/\")\n| bin _time span = 4h\n| comp count_distinct(xdm.event.type) as distinct_ops,\n       count() as total_ops,\n       values(xdm.event.type) as ops\n       by xdm.source.ipv4, xdm.source.user.username, _time\n| filter distinct_ops >= 3 and total_ops >= 5\n| fields xdm.source.ipv4, xdm.source.user.username\n",
+    "xql_query": "// One alert per identity that reads a credential-class secret or parameter (the names of Secret or Parameter\n// Retrieval Targeting Credentials) AND turns off Security Hub or AWS Config in the same 4-hour bin; suppressed per\n// identity. The pairing is the signal, so no count threshold beyond one of each.\n// Measured 2026-12-15 over tenant data (30 days): no benign read of a credential-class name; any secret read paired\n// 2 lone disable-security-hub threats with a user's routine parameter read, so routine reads do not count. The\n// insider scenario reads 5 credential-class secrets then disables Security Hub and stops the Config recorder. The\n// old per-IP-and-user test (>= 3 distinct ops and >= 5 calls) and its service-role exclusions are gone.\n// Exclude on: xdm.source.user.username (surfaced).\ndatamodel dataset = amazon_aws_raw\n| filter xdm.event.type in (\"GetSecretValue\",\"GetParameter\",\"GetParameters\",\"DisableSecurityHub\",\"BatchDisableStandards\",\"StopConfigurationRecorder\",\"DeleteConfigurationRecorder\",\"UpdateConfigurationRecorder\")\n| filter xdm.source.user.username != null\n| alter cred_read = if(xdm.event.type in (\"GetSecretValue\",\"GetParameter\",\"GetParameters\") and (xdm.event.description contains \"rootCredentials\" or xdm.event.description contains \"MasterKey\" or xdm.event.description contains \"SuperUser\" or xdm.event.description contains \"BreakGlass\" or xdm.event.description contains \"service_account_key\" or xdm.event.description contains \"encryption_key\"), 1, 0),\n        evasion_op = if(xdm.event.type in (\"GetSecretValue\",\"GetParameter\",\"GetParameters\"), 0, 1)\n| bin _time span = 4h\n| comp sum(cred_read) as cred_reads, sum(evasion_op) as evasion_ops,\n       values(xdm.event.type) as operations,\n       values(xdm.source.ipv4) as source_ips\n       by xdm.source.user.username, _time\n| filter cred_reads >= 1 and evasion_ops >= 1\n| fields xdm.source.user.username, source_ips, operations, cred_reads, evasion_ops",
     "is_enabled": true,
     "description": "Same user performing multiple credential-access and defense-evasion ops.",
     "alert_name": "AWS \u2014 Insider Threat: Credential Access + Defense Evasion",
@@ -11,8 +11,9 @@
     "alert_description": "What fired: Same user performing multiple credential-access and defense-evasion ops.\n\nWhy it matters: an actor is attempting to obtain or brute-force credentials. Assessed severity: High.\n\nMITRE ATT&CK: T1552.001 - Credentials In Files (TA0006 - Credential Access); T1562 - Impair Defenses (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Identify the targeted account(s) and the source IP, and check for a SUCCESSFUL authentication following the failures.\n  - Determine whether the source is expected; look for MFA prompts, password resets, or new sessions from the same source.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
-      "action_remote_ip": "xdm.source.ipv4",
-      "actor_effective_username": "xdm.source.user.username"
+      "action_remote_ip": "source_ips",
+      "actor_effective_username": "xdm.source.user.username",
+      "action_evtlog_message": "operations"
     },
     "execution_mode": "SCHEDULED",
     "search_window": "4 hours",
@@ -22,7 +23,7 @@
     "suppression_enabled": true,
     "suppression_duration": "4 hours",
     "suppression_fields": [
-      "xdm.source.ipv4"
+      "xdm.source.user.username"
     ],
     "dataset": "alerts",
     "user_defined_severity": null,

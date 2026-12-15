@@ -2239,9 +2239,10 @@ def run_insider_threat_scenario(modules, config):
 
         print("[STEP 2] AWS: Insider accesses cloud credentials (Secrets Manager/SSM)...")
         aws_cred_ctx = {**base_ctx, "user_identity": aws_identity, "ip_address": insider_ip}
-        # An insider harvesting credentials reads several, not one. A single read (and
-        # a rule-named secret only 55% of the time) never reached the credential-
-        # retrieval rule's >=5 reads / >=3 secrets, nor the insider rule's >=5 ops.
+        # An insider harvesting credentials reads several, not one, and every read is a
+        # rule-named (credential-class) secret: the insider rule pairs a credential-class
+        # read with the Security Hub / Config step below, and ordinary secret reads, which
+        # every identity makes, do not count toward it.
         from modules import cloud_ids
         aws_key = getattr(aws_module, 'CONFIG_KEY', 'aws_config')
         for leaf in random.sample(cloud_ids.rule_secret_names(), 5):
