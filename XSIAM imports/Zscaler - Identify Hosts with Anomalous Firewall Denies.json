@@ -3,10 +3,10 @@
     "rule_id": 80,
     "name": "Zscaler - Identify Hosts with Anomalous Firewall Denies",
     "severity": "SEV_030_MEDIUM",
-    "xql_query": "dataset = zscaler_nssfwlog_raw\r\n| filter act not in (\"Allow\", \"Allowed\")\r\n// One row per external source: an attack is a burst from one address (brute force\r\n// sends 20-60), while routine denies (inbound probes, VPN auth typos) come from a\r\n// different address each time or a user's own home IP a few times a day.\r\n| comp count() as total_denies, count_distinct(dpt) as distinct_ports,\r\n       values(dst) as destination_ips, values(dpt) as destination_ports,\r\n       values(reason) as rule_labels, values(cs6) as threat_names,\r\n       values(destCountry) as destination_countries, min(rt) as first_deny, max(rt) as last_deny\r\n       by src, suser, deviceHostName\r\n| filter total_denies >= 15\r\n| alter source_ip = src, threat_name = arrayindex(threat_names, 0),\r\n        destination_port = arrayindex(destination_ports, 0),\r\n        destination_ip = arrayindex(destination_ips, 0)\r\n| fields source_ip, suser, deviceHostName, total_denies, distinct_ports, destination_ip,\r\n         destination_port, destination_ips, rule_labels, threat_name, threat_names,\r\n         destination_countries, first_deny, last_deny\r\n| sort desc total_denies",
+    "xql_query": "// One alert per source with >= 10 Zscaler firewall denies in the hour; suppressed per source for 6 hours.\n// Measured 2026-12-15 over 30 days (133,412 source-hours with denies): routine denies (inbound probes, VPN auth\n// typos, MFA timeouts, expired certs) max 5 per source-hour. Threat bursts: brute force 29-56, VPN brute force\n// up to 49, port sweeps 33-53, port scans 114-186. A burst split across the hour boundary still clears 10.\n// The old filter (act not in Allow/Allowed) let 755 unparsed rows (null act, null src) through, and they\n// grouped into a null-source row of up to 213 per hour. Exclude on: source_ip or rule_labels (surfaced).\ndataset = zscaler_nssfwlog_raw\n| filter act in (\"Block\", \"Blocked\") and src != null\n| comp count() as total_denies, count_distinct(dpt) as distinct_ports,\n       values(dst) as destination_ips, values(dpt) as destination_ports,\n       values(reason) as rule_label_arr, values(cs6) as threat_names, values(suser) as users,\n       values(destCountry) as destination_countries, min(rt) as first_deny, max(rt) as last_deny\n       by src, deviceHostName\n| filter total_denies >= 10\n| alter source_ip = src, threat_name = arrayindex(threat_names, 0), suser = arrayindex(users, 0),\n        destination_port = arrayindex(destination_ports, 0), destination_ip = arrayindex(destination_ips, 0),\n        rule_labels = arraystring(rule_label_arr, \", \"), threat_list = arraystring(threat_names, \", \")\n| fields source_ip, suser, deviceHostName, total_denies, distinct_ports, destination_ip,\n         destination_port, rule_labels, threat_name, threat_list, first_deny, last_deny",
     "is_enabled": true,
     "description": "15 or more Zscaler cloud-firewall denies from one source address in an hour: a brute-force or scan burst against the user's host or the VPN gateway.",
-    "alert_name": "Zscaler \u2014 anomalous firewall denies from $source_ip ($suser)",
+    "alert_name": "Zscaler \u2014 anomalous firewall denies from $source_ip ($threat_name)",
     "alert_category": "EXECUTION",
     "alert_type": null,
     "alert_description": "What fired: One source produced a high volume of denied firewall connections through Zscaler across many distinct destination ports within the window.\n\nWhy it matters: A burst of denies from one source fanning out across ports is network scanning or repeated attempts to reach a blocked service \u2014 reconnaissance or a probe for a way through. Assessed severity: Medium.\n\nMITRE ATT&CK: T1046 - Network Service Discovery (TA0007 - Discovery).\n\nInvestigate:\n  - Look at total_denies and distinct_ports for source_ip/suser: a wide port fan-out is scanning; a single repeated port is a blocked service probe.\n  - Check destination_ips and rule_labels to see what was targeted and why it was denied.\n  - Decide whether source_ip is an internal misconfiguration, a scanner, or hostile.\n\nProvenance: Corroborated \u2014 High-volume-denies-from-one-source is a recognised scan/recon detection; Zscaler NSS firewall logs the action, source and ports. Observed \u2014 Modelled on a host sweeping ports and being denied at the firewall.",
@@ -23,12 +23,11 @@
     "search_window": "1 hours",
     "simple_schedule": "1 hour",
     "timezone": "America/New_York",
-    "crontab": "0 * * * *",
+    "crontab": "*/10 * * * *",
     "suppression_enabled": true,
     "suppression_duration": "6 hours",
     "suppression_fields": [
-      "source_ip",
-      "suser"
+      "source_ip"
     ],
     "dataset": "alerts",
     "user_defined_severity": null,
