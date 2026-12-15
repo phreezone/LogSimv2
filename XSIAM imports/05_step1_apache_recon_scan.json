@@ -2,7 +2,7 @@
   {
     "name": "Apache \u2014 High-Volume 4xx Recon Scanning From Single Client",
     "severity": "SEV_030_MEDIUM",
-    "xql_query": "datamodel dataset = apache_httpd_raw\n| alter status = to_integer(xdm.network.http.response_code),\n        uri = xdm.network.http.url,\n        ua = xdm.source.user_agent,\n        method = xdm.network.http.method\n| filter xdm.source.ipv4 != null and status >= 400\n| filter uri contains \"/admin\"\n       or uri contains \"/login\"\n       or uri contains \"/wp-\"\n       or uri contains \"/phpmyadmin\"\n       or uri contains \"/.env\"\n       or uri contains \"/.git\"\n       or uri contains \"/config\"\n       or uri contains \"/backup\"\n       or uri contains \"/console\"\n       or uri contains \"/.aws\"\n       or uri contains \"/actuator\"\n| bin _time span = 30m\n| comp count() as recon_4xx,\n       count_distinct(uri) as distinct_paths,\n       values(uri) as scanned_paths,\n       values(ua) as user_agents,\n       values(method) as methods,\n       values(status) as response_codes,\n       values(xdm.target.ipv4) as tgt_ips\n       by xdm.source.ipv4, _time\n| filter recon_4xx >= 30 and distinct_paths >= 10\n| fields xdm.source.ipv4, tgt_ips, scanned_paths, user_agents, response_codes\n",
+    "xql_query": "// One alert per client getting 4xx on >= 8 distinct well-known sensitive paths (admin panels, VCS and env files,\n// backups, actuator/console, server-status) in a 30-minute bin; suppressed per client.\n// Measured 2026-12-15 over 30 days of tenant data: recon-scan bursts hit 8-14 distinct paths (15-25 requests); the\n// traversal and basic-auth brute-force threats hit 4-6, and no other client reached 4. The old bar (>= 30 requests)\n// was above every burst the generator sends, so the rule never fired. Exclude on: xdm.source.ipv4 (surfaced) for\n// an authorised scanner.\ndatamodel dataset = apache_httpd_raw\n| alter status = to_integer(xdm.network.http.response_code),\n        uri = xdm.network.http.url,\n        ua = xdm.source.user_agent,\n        method = xdm.network.http.method\n| filter xdm.source.ipv4 != null and status >= 400 and status < 500\n| filter uri ~= \"/admin|/login|/wp-|/phpmyadmin|/\\.env|/\\.git|/\\.svn|/\\.aws|/config|/backup|/console|/actuator|/phpinfo|/server-status|\\.bak$|\\.sql\"\n| bin _time span = 30m\n| comp count() as recon_4xx,\n       count_distinct(uri) as distinct_paths,\n       values(uri) as scanned_paths,\n       values(ua) as user_agents,\n       values(method) as methods,\n       values(status) as response_codes,\n       values(xdm.target.ipv4) as tgt_ips\n       by xdm.source.ipv4, _time\n| filter distinct_paths >= 8\n| fields xdm.source.ipv4, tgt_ips, scanned_paths, distinct_paths, recon_4xx, user_agents, response_codes",
     "is_enabled": true,
     "description": "Apache httpd showing \u226520 HTTP 4xx responses from a single client IP within one hour \u2014 vulnerability scanning or directory traversal recon.",
     "alert_name": "Apache \u2014 High-Volume 4xx Recon Scanning From Single Client",
@@ -13,7 +13,6 @@
     "alert_fields": {
       "xdm_url": "scanned_paths",
       "user_agent": "user_agents",
-      "fw_url_domain": "scanned_paths",
       "action_local_ip": "tgt_ips",
       "action_remote_ip": "xdm.source.ipv4",
       "action_evtlog_message": "response_codes"

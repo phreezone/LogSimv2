@@ -2,7 +2,7 @@
   {
     "name": "Infoblox \u2014 Device Joined Network Without a Hostname",
     "severity": "SEV_020_LOW",
-    "xql_query": "datamodel dataset = infoblox_infoblox_raw\n| filter xdm.event.type = \"DHCP\"\n| alter mac = lowercase(arrayindex(regextract(xdm.event.description, \"([0-9a-fA-F]{2}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2})\"), 0)),\n        ip  = arrayindex(regextract(xdm.event.description, \"(?:DHCPACK|DHCPOFFER) on (\\d+\\.\\d+\\.\\d+\\.\\d+)\"), 0),\n        hostname = arrayindex(regextract(xdm.event.description, \"\\((\\S+?)\\) via\"), 0),\n        relay = arrayindex(regextract(xdm.event.description, \" via (\\d+\\.\\d+\\.\\d+\\.\\d+)\"), 0)\n| filter mac != null and ip != null\n| filter xdm.event.description contains \"DHCPACK\" and hostname = null and not (mac ~= \"^.[26ae]:\")\n| comp values(ip) as ip_list, values(relay) as relays, min(_time) as first_seen, max(_time) as last_seen by mac\n| fields mac, ip_list, relays, first_seen, last_seen",
+    "xql_query": "// One alert per vendor-MAC device that sends no hostname in any DHCP message and whose MAC is first seen in the last\n// 75 minutes of the 7-day window (a device the grid has never leased to); suppressed per MAC for 24 hours.\n// Randomized MACs are left to the starvation rule. No count threshold: one new device is the event.\n// Measured 2026-12-15 over 30 days of tenant data: 0 of 33,469 ACKs lacked a hostname, so the rule could never fire.\n// The generator now runs a stable headless fleet (14 cameras and badge readers on 192.168.2.200+, renewing daily):\n// they are known MACs after their first day, so only a new box (the rogue-device threat) alerts. Runs hourly over\n// 7 days, the longest window a correlation rule allows. Exclude on: mac (surfaced) or its vendor prefix.\ndatamodel dataset = infoblox_infoblox_raw\n| filter xdm.event.type = \"DHCP\"\n| alter mac = lowercase(arrayindex(regextract(xdm.event.description, \"([0-9a-fA-F]{2}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2})\"), 0)),\n        ip  = arrayindex(regextract(xdm.event.description, \"(?:DHCPACK|DHCPOFFER) on (\\d+\\.\\d+\\.\\d+\\.\\d+)\"), 0),\n        hostname = arrayindex(regextract(xdm.event.description, \"\\((\\S+?)\\) via\"), 0),\n        relay = arrayindex(regextract(xdm.event.description, \" via (\\d+\\.\\d+\\.\\d+\\.\\d+)\"), 0)\n| filter mac != null and not (mac ~= \"^.[26ae]:\")\n| alter headless_ack = if(xdm.event.description contains \"DHCPACK\" and hostname = null, 1, 0),\n        named = if(hostname != null, 1, 0)\n| comp min(_time) as first_seen, max(_time) as last_seen, sum(headless_ack) as headless_acks,\n       sum(named) as named_events, values(ip) as ip_list, values(relay) as relays by mac\n| filter headless_acks >= 1 and named_events = 0\n| filter timestamp_diff(current_time(), first_seen, \"MINUTE\") <= 75\n| fields mac, ip_list, relays, first_seen, last_seen, headless_acks",
     "is_enabled": true,
     "description": "A device with a burned-in MAC was leased an address without presenting a hostname: an unmanaged or unenrolled device joined the network. Managed hosts always send one.",
     "alert_name": "Infoblox \u2014 Device Joined Network Without a Hostname",
@@ -14,10 +14,10 @@
       "action_local_ip": "ip_list"
     },
     "execution_mode": "SCHEDULED",
-    "search_window": "1 hours",
+    "search_window": "7 days",
     "simple_schedule": "10 minutes",
     "timezone": "America/New_York",
-    "crontab": "*/10 * * * *",
+    "crontab": "0 * * * *",
     "suppression_enabled": true,
     "suppression_duration": "24 hours",
     "suppression_fields": [

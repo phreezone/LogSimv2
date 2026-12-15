@@ -2,7 +2,7 @@
   {
     "name": "Ransomware Precursor \u2014 SMB Enumeration + Large Outbound Egress",
     "severity": "SEV_050_CRITICAL",
-    "xql_query": "datamodel dataset = cisco_asa_raw\n| filter cisco_asa_raw._raw_log contains \"302013\" and xdm.target.port = 445\n| alter scanner = xdm.source.ipv4\n| bin _time span = 30m\n| comp count_distinct(xdm.target.ipv4) as smb_hosts by scanner, _time\n| filter smb_hosts >= 10\n| join type = inner (\n    dataset = cisco_asa_raw\n    | filter _raw_log contains \"302014\"\n    | alter src_host = _json -> generalCiscoLog.src_ip,\n            dst_host = _json -> generalCiscoLog.dst_ip,\n            src_port = to_integer(_json -> generalCiscoLog.src_port),\n            dst_port = to_integer(_json -> generalCiscoLog.dst_port),\n            src_if   = _json -> generalCiscoLog.src_interface,\n            dst_if   = _json -> generalCiscoLog.dst_interface,\n            proto    = _json -> generalCiscoLog.protocol,\n            bytes_n  = to_integer(_json -> generalCiscoLog.transferred_bytes)\n    | filter src_if = \"inside\" and dst_if = \"outside\"\n    | comp sum(bytes_n) as exfil_bytes, values(dst_host) as ext_hosts by src_host\n    | filter exfil_bytes >= 50000000\n  ) as fw scanner = fw.src_host\n| fields scanner, smb_hosts, ext_hosts, exfil_bytes\n",
+    "xql_query": "// One alert per internal host that opens SMB to >= 10 internal hosts and sends >= 50 MB out to the internet in the\n// same hour; suppressed per host.\n// Measured 2026-12-15 over 30 days of tenant data: benign SMB reaches at most 1 host per bin (enumeration threat 15-40);\n// benign egress tops out at 36 MB per host per hour (staging/exfil threats 60 MB - 1 GB). The old rule joined\n// the scan to egress anywhere in the window with no time link. Exclude on: src_host (surfaced) for a scanner or\n// backup host.\ndataset = cisco_asa_raw\n| filter _raw_log contains \"%ASA-6-302013:\" or _raw_log contains \"%ASA-6-302014:\"\n| alter src_host = _json -> generalCiscoLog.src_ip,\n        dst_host = _json -> generalCiscoLog.dst_ip,\n        dst_port = to_integer(_json -> generalCiscoLog.dst_port),\n        src_if   = _json -> generalCiscoLog.src_interface,\n        dst_if   = _json -> generalCiscoLog.dst_interface,\n        bytes_n  = to_integer(_json -> generalCiscoLog.transferred_bytes)\n| alter is_smb = if(_raw_log contains \"%ASA-6-302013:\" and dst_port = 445 and src_if = \"inside\" and dst_if = \"inside\", 1, 0),\n        is_egress = if(_raw_log contains \"%ASA-6-302014:\" and src_if = \"inside\" and dst_if = \"outside\", 1, 0)\n| filter is_smb = 1 or is_egress = 1\n| alter smb_target = if(is_smb = 1, dst_host),\n        egress_bytes = if(is_egress = 1, bytes_n, 0),\n        ext_host = if(is_egress = 1, dst_host)\n| bin _time span = 1h\n| comp count_distinct(smb_target) as smb_hosts,\n       sum(egress_bytes) as exfil_bytes,\n       values(ext_host) as ext_hosts\n       by src_host, _time\n| filter smb_hosts >= 10 and exfil_bytes >= 50000000\n| fields src_host, smb_hosts, ext_hosts, exfil_bytes",
     "is_enabled": true,
     "description": "Same host enumerating SMB shares and uploading large outbound volume.",
     "alert_name": "Ransomware Precursor \u2014 SMB Enumeration + Large Outbound Egress",
@@ -11,18 +11,18 @@
     "alert_description": "What fired: Same host enumerating SMB shares and uploading large outbound volume.\n\nWhy it matters: activity may degrade, deny, or destroy systems or data. Assessed severity: Critical.\n\nMITRE ATT&CK: T1486 - Data Encrypted for Impact (TA0040 - Impact); T1041 - Exfiltration Over C2 Channel (TA0010 - Exfiltration).\n\nInvestigate:\n  - Identify the affected systems and the source/principal driving the volume.\n  - Assess blast radius and whether service degradation, encryption, or deletion is actively occurring.\n  - Pivot on the alert's key entity (scanner) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
-      "action_local_ip": "scanner",
+      "action_local_ip": "src_host",
       "action_remote_ip": "ext_hosts"
     },
     "execution_mode": "SCHEDULED",
-    "search_window": "30 minutes",
+    "search_window": "1 hours",
     "simple_schedule": "10 minutes",
     "timezone": "America/New_York",
     "crontab": "*/10 * * * *",
     "suppression_enabled": true,
     "suppression_duration": "1 hours",
     "suppression_fields": [
-      "scanner"
+      "src_host"
     ],
     "dataset": "alerts",
     "user_defined_severity": null,

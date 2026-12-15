@@ -2,7 +2,7 @@
   {
     "name": "VPN Compromise Confirmed \u2014 Brute Force + Successful Login Same User",
     "severity": "SEV_050_CRITICAL",
-    "xql_query": "dataset = cisco_asa_raw\n| filter _raw_log contains \"109006\"\n| alter src_ip    = arrayindex(regextract(_raw_log, \"from (\\d+\\.\\d+\\.\\d+\\.\\d+)/\"), 0),\n        raw_user  = arrayindex(regextract(_raw_log, \"for user '(.+?)' from \"), 0)\n| alter user_name = arrayindex(regextract(raw_user, \"([A-Za-z0-9._@'-]+)$\"), 0)\n| filter src_ip != null\n| filter user_name != null\n| bin _time span = 30m\n| comp count() as vpn_fails,\n       values(src_ip) as source_ips\n       by user_name, _time\n| filter vpn_fails >= 3\n| join type = inner (\n    dataset = cisco_asa_raw\n    | filter _raw_log contains \"113039\"\n    | alter ok_user = arrayindex(regextract(_raw_log, \"User <([^>]+)>\"), 0)\n    | filter ok_user != null\n    | comp count() as vpn_logins by ok_user\n  ) as ok user_name = ok.ok_user\n| fields source_ips, user_name, vpn_fails, vpn_logins\n",
+    "xql_query": "// One alert per user with >= 3 VPN authentication failures (%ASA-6-109006) and an AnyConnect session start\n// (%ASA-6-113039) in the same hour; suppressed per user.\n// Measured 2026-12-15 over 30 days of tenant data: no benign 109006 failures (every one came from the VPN brute-force threat,\n// 2-5 per targeted user, the scenario victim 3-5). The old rule joined the failures to any 113039 login in the\n// whole search window, with no time link. Raw text on purpose: neither message is parsed into XDM.\n// Exclude on: user_name (surfaced).\ndataset = cisco_asa_raw\n| filter _raw_log contains \"%ASA-6-109006:\" or _raw_log contains \"%ASA-6-113039:\"\n| alter raw_user  = arrayindex(regextract(_raw_log, \"for user '(.+?)' from \"), 0),\n        ok_user   = arrayindex(regextract(_raw_log, \"User <([^>]+)>\"), 0),\n        src_ip    = coalesce(arrayindex(regextract(_raw_log, \"from (\\d+\\.\\d+\\.\\d+\\.\\d+)/\"), 0),\n                             arrayindex(regextract(_raw_log, \"IP <(\\d+\\.\\d+\\.\\d+\\.\\d+)>\"), 0)),\n        is_fail   = if(_raw_log contains \"%ASA-6-109006:\", 1, 0),\n        is_login  = if(_raw_log contains \"%ASA-6-113039:\", 1, 0)\n| alter user_name = lowercase(coalesce(arrayindex(regextract(raw_user, \"([A-Za-z0-9._@'-]+)$\"), 0), ok_user))\n| filter user_name != null\n| bin _time span = 1h\n| comp sum(is_fail) as vpn_fails,\n       sum(is_login) as vpn_logins,\n       values(src_ip) as source_ips\n       by user_name, _time\n| filter vpn_fails >= 3 and vpn_logins >= 1\n| fields user_name, source_ips, vpn_fails, vpn_logins",
     "is_enabled": true,
     "description": "Same user has VPN auth failures AND successful AnyConnect login.",
     "alert_name": "VPN Compromise Confirmed \u2014 Brute Force + Successful Login Same User",
@@ -15,7 +15,7 @@
       "actor_effective_username": "user_name"
     },
     "execution_mode": "SCHEDULED",
-    "search_window": "30 minutes",
+    "search_window": "1 hours",
     "simple_schedule": "10 minutes",
     "timezone": "America/New_York",
     "crontab": "*/10 * * * *",

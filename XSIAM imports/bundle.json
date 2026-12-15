@@ -695,7 +695,7 @@
     "name": "Web Application Reconnaissance \u2014 High Volume of 4xx Responses",
     "severity": "SEV_040_HIGH",
     "xql_query": "datamodel dataset = apache_httpd_raw\n| alter status = to_integer(xdm.network.http.response_code),\n        uri = xdm.network.http.url,\n        ua = xdm.source.user_agent,\n        method = xdm.network.http.method\n| filter xdm.source.ipv4 != null and status >= 400\n| filter uri contains \"/admin\"\n       or uri contains \"/login\"\n       or uri contains \"/wp-\"\n       or uri contains \"/phpmyadmin\"\n       or uri contains \"/.env\"\n       or uri contains \"/.git\"\n       or uri contains \"/config\"\n       or uri contains \"/backup\"\n       or uri contains \"/console\"\n       or uri contains \"/.aws\"\n       or uri contains \"/actuator\"\n| bin _time span = 30m\n| comp count() as recon_4xx,\n       count_distinct(uri) as distinct_paths,\n       values(uri) as scanned_paths,\n       values(ua) as user_agents,\n       values(xdm.target.ipv4) as tgt_ips\n       by xdm.source.ipv4, _time\n| filter recon_4xx >= 30 and distinct_paths >= 10\n| fields xdm.source.ipv4, tgt_ips, scanned_paths, user_agents\n",
-    "is_enabled": true,
+    "is_enabled": false,
     "description": "External IP scanning Apache for vulnerabilities \u2014 many 4xx errors.",
     "alert_name": "Web Application Reconnaissance \u2014 High Volume of 4xx Responses",
     "alert_category": "INFILTRATION",
@@ -736,7 +736,7 @@
   {
     "name": "VPN Compromise Confirmed \u2014 Brute Force + Successful Login Same User",
     "severity": "SEV_050_CRITICAL",
-    "xql_query": "dataset = cisco_asa_raw\n| filter _raw_log contains \"109006\"\n| alter src_ip    = arrayindex(regextract(_raw_log, \"from (\\d+\\.\\d+\\.\\d+\\.\\d+)/\"), 0),\n        raw_user  = arrayindex(regextract(_raw_log, \"for user '(.+?)' from \"), 0)\n| alter user_name = arrayindex(regextract(raw_user, \"([A-Za-z0-9._@'-]+)$\"), 0)\n| filter src_ip != null\n| filter user_name != null\n| bin _time span = 30m\n| comp count() as vpn_fails,\n       values(src_ip) as source_ips\n       by user_name, _time\n| filter vpn_fails >= 3\n| join type = inner (\n    dataset = cisco_asa_raw\n    | filter _raw_log contains \"113039\"\n    | alter ok_user = arrayindex(regextract(_raw_log, \"User <([^>]+)>\"), 0)\n    | filter ok_user != null\n    | comp count() as vpn_logins by ok_user\n  ) as ok user_name = ok.ok_user\n| fields source_ips, user_name, vpn_fails, vpn_logins\n",
+    "xql_query": "// One alert per user with >= 3 VPN authentication failures (%ASA-6-109006) and an AnyConnect session start\n// (%ASA-6-113039) in the same hour; suppressed per user.\n// Measured 2026-12-15 over 30 days of tenant data: no benign 109006 failures (every one came from the VPN brute-force threat,\n// 2-5 per targeted user, the scenario victim 3-5). The old rule joined the failures to any 113039 login in the\n// whole search window, with no time link. Raw text on purpose: neither message is parsed into XDM.\n// Exclude on: user_name (surfaced).\ndataset = cisco_asa_raw\n| filter _raw_log contains \"%ASA-6-109006:\" or _raw_log contains \"%ASA-6-113039:\"\n| alter raw_user  = arrayindex(regextract(_raw_log, \"for user '(.+?)' from \"), 0),\n        ok_user   = arrayindex(regextract(_raw_log, \"User <([^>]+)>\"), 0),\n        src_ip    = coalesce(arrayindex(regextract(_raw_log, \"from (\\d+\\.\\d+\\.\\d+\\.\\d+)/\"), 0),\n                             arrayindex(regextract(_raw_log, \"IP <(\\d+\\.\\d+\\.\\d+\\.\\d+)>\"), 0)),\n        is_fail   = if(_raw_log contains \"%ASA-6-109006:\", 1, 0),\n        is_login  = if(_raw_log contains \"%ASA-6-113039:\", 1, 0)\n| alter user_name = lowercase(coalesce(arrayindex(regextract(raw_user, \"([A-Za-z0-9._@'-]+)$\"), 0), ok_user))\n| filter user_name != null\n| bin _time span = 1h\n| comp sum(is_fail) as vpn_fails,\n       sum(is_login) as vpn_logins,\n       values(src_ip) as source_ips\n       by user_name, _time\n| filter vpn_fails >= 3 and vpn_logins >= 1\n| fields user_name, source_ips, vpn_fails, vpn_logins",
     "is_enabled": true,
     "description": "Same user has VPN auth failures AND successful AnyConnect login.",
     "alert_name": "VPN Compromise Confirmed \u2014 Brute Force + Successful Login Same User",
@@ -749,7 +749,7 @@
       "actor_effective_username": "user_name"
     },
     "execution_mode": "SCHEDULED",
-    "search_window": "30 minutes",
+    "search_window": "1 hours",
     "simple_schedule": "10 minutes",
     "timezone": "America/New_York",
     "crontab": "*/10 * * * *",
@@ -778,7 +778,7 @@
   {
     "name": "Ransomware Precursor \u2014 SMB Enumeration + Large Outbound Egress",
     "severity": "SEV_050_CRITICAL",
-    "xql_query": "datamodel dataset = cisco_asa_raw\n| filter cisco_asa_raw._raw_log contains \"302013\" and xdm.target.port = 445\n| alter scanner = xdm.source.ipv4\n| bin _time span = 30m\n| comp count_distinct(xdm.target.ipv4) as smb_hosts by scanner, _time\n| filter smb_hosts >= 10\n| join type = inner (\n    dataset = cisco_asa_raw\n    | filter _raw_log contains \"302014\"\n    | alter src_host = _json -> generalCiscoLog.src_ip,\n            dst_host = _json -> generalCiscoLog.dst_ip,\n            src_port = to_integer(_json -> generalCiscoLog.src_port),\n            dst_port = to_integer(_json -> generalCiscoLog.dst_port),\n            src_if   = _json -> generalCiscoLog.src_interface,\n            dst_if   = _json -> generalCiscoLog.dst_interface,\n            proto    = _json -> generalCiscoLog.protocol,\n            bytes_n  = to_integer(_json -> generalCiscoLog.transferred_bytes)\n    | filter src_if = \"inside\" and dst_if = \"outside\"\n    | comp sum(bytes_n) as exfil_bytes, values(dst_host) as ext_hosts by src_host\n    | filter exfil_bytes >= 50000000\n  ) as fw scanner = fw.src_host\n| fields scanner, smb_hosts, ext_hosts, exfil_bytes\n",
+    "xql_query": "// One alert per internal host that opens SMB to >= 10 internal hosts and sends >= 50 MB out to the internet in the\n// same hour; suppressed per host.\n// Measured 2026-12-15 over 30 days of tenant data: benign SMB reaches at most 1 host per bin (enumeration threat 15-40);\n// benign egress tops out at 36 MB per host per hour (staging/exfil threats 60 MB - 1 GB). The old rule joined\n// the scan to egress anywhere in the window with no time link. Exclude on: src_host (surfaced) for a scanner or\n// backup host.\ndataset = cisco_asa_raw\n| filter _raw_log contains \"%ASA-6-302013:\" or _raw_log contains \"%ASA-6-302014:\"\n| alter src_host = _json -> generalCiscoLog.src_ip,\n        dst_host = _json -> generalCiscoLog.dst_ip,\n        dst_port = to_integer(_json -> generalCiscoLog.dst_port),\n        src_if   = _json -> generalCiscoLog.src_interface,\n        dst_if   = _json -> generalCiscoLog.dst_interface,\n        bytes_n  = to_integer(_json -> generalCiscoLog.transferred_bytes)\n| alter is_smb = if(_raw_log contains \"%ASA-6-302013:\" and dst_port = 445 and src_if = \"inside\" and dst_if = \"inside\", 1, 0),\n        is_egress = if(_raw_log contains \"%ASA-6-302014:\" and src_if = \"inside\" and dst_if = \"outside\", 1, 0)\n| filter is_smb = 1 or is_egress = 1\n| alter smb_target = if(is_smb = 1, dst_host),\n        egress_bytes = if(is_egress = 1, bytes_n, 0),\n        ext_host = if(is_egress = 1, dst_host)\n| bin _time span = 1h\n| comp count_distinct(smb_target) as smb_hosts,\n       sum(egress_bytes) as exfil_bytes,\n       values(ext_host) as ext_hosts\n       by src_host, _time\n| filter smb_hosts >= 10 and exfil_bytes >= 50000000\n| fields src_host, smb_hosts, ext_hosts, exfil_bytes",
     "is_enabled": true,
     "description": "Same host enumerating SMB shares and uploading large outbound volume.",
     "alert_name": "Ransomware Precursor \u2014 SMB Enumeration + Large Outbound Egress",
@@ -787,18 +787,18 @@
     "alert_description": "What fired: Same host enumerating SMB shares and uploading large outbound volume.\n\nWhy it matters: activity may degrade, deny, or destroy systems or data. Assessed severity: Critical.\n\nMITRE ATT&CK: T1486 - Data Encrypted for Impact (TA0040 - Impact); T1041 - Exfiltration Over C2 Channel (TA0010 - Exfiltration).\n\nInvestigate:\n  - Identify the affected systems and the source/principal driving the volume.\n  - Assess blast radius and whether service degradation, encryption, or deletion is actively occurring.\n  - Pivot on the alert's key entity (scanner) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
-      "action_local_ip": "scanner",
+      "action_local_ip": "src_host",
       "action_remote_ip": "ext_hosts"
     },
     "execution_mode": "SCHEDULED",
-    "search_window": "30 minutes",
+    "search_window": "1 hours",
     "simple_schedule": "10 minutes",
     "timezone": "America/New_York",
     "crontab": "*/10 * * * *",
     "suppression_enabled": true,
     "suppression_duration": "1 hours",
     "suppression_fields": [
-      "scanner"
+      "src_host"
     ],
     "dataset": "alerts",
     "user_defined_severity": null,
@@ -859,7 +859,7 @@
   {
     "name": "Device Compromise Lifecycle \u2014 RPZ Block + Threat-Protect DROP Same IP",
     "severity": "SEV_050_CRITICAL",
-    "xql_query": "datamodel dataset = infoblox_infoblox_raw\n| filter xdm.event.type = \"Threat\"\n| filter infoblox_infoblox_raw._raw_log contains \"RPZ-QNAME\" or infoblox_infoblox_raw._raw_log contains \"rpz QNAME\"\n| alter src_ip = arrayindex(regextract(infoblox_infoblox_raw._raw_log, \"src=(\\d+\\.\\d+\\.\\d+\\.\\d+)\"), 0)\n| filter src_ip != null\n| bin _time span = 60m\n| comp count() as rpz_blocks by src_ip, _time\n| filter rpz_blocks >= 1\n| join (\n    datamodel dataset = infoblox_infoblox_raw\n    | filter xdm.event.type = \"Threat\"\n    | filter _raw_log contains \"threat-protect-log\"\n    | alter src_ip = arrayindex(regextract(_raw_log, \"src=(\\d+\\.\\d+\\.\\d+\\.\\d+)\"), 0)\n    | filter src_ip != null\n    | comp count() as tp_drops by src_ip\n    | filter tp_drops >= 1\n  ) as tp src_ip = tp.src_ip\n| fields src_ip\n",
+    "xql_query": "// One alert per client that hits a DNS RPZ block and a Threat Protect drop in the same hour; suppressed per client.\n// Measured 2026-12-15 over 30 days of tenant data: no client had both (each came from a separate RPZ or Threat Protect threat\n// fire); the device-compromise scenario sends both from the victim. Every RPZ trigger type counts (CAT=RPZ), not\n// only QNAME. The old rule joined to drops anywhere in the window. Exclude on: src_ip (surfaced).\ndatamodel dataset = infoblox_infoblox_raw\n| filter xdm.event.type = \"Threat\"\n| alter is_rpz = if(infoblox_infoblox_raw._raw_log contains \"CAT=RPZ\", 1, 0),\n        is_tp  = if(infoblox_infoblox_raw._raw_log contains \"threat-protect-log\", 1, 0)\n| filter is_rpz = 1 or is_tp = 1\n| alter src_ip = arrayindex(regextract(infoblox_infoblox_raw._raw_log, \"src=(\\d+\\.\\d+\\.\\d+\\.\\d+)\"), 0),\n        domain = coalesce(arrayindex(regextract(infoblox_infoblox_raw._raw_log, \"rewrite (\\S+) \\[\"), 0),\n                          arrayindex(regextract(infoblox_infoblox_raw._raw_log, \"fqdn=(\\S+)\"), 0))\n| filter src_ip != null\n| bin _time span = 1h\n| comp sum(is_rpz) as rpz_blocks,\n       sum(is_tp) as tp_drops,\n       values(domain) as domains\n       by src_ip, _time\n| filter rpz_blocks >= 1 and tp_drops >= 1\n| fields src_ip, rpz_blocks, tp_drops, domains",
     "is_enabled": true,
     "description": "Same internal IP triggered both RPZ DNS block AND BloxOne Threat-Protect drop.",
     "alert_name": "Device Compromise Lifecycle \u2014 RPZ Block + Threat-Protect DROP Same IP",
@@ -2220,7 +2220,7 @@
   {
     "name": "Apache \u2014 High-Volume 4xx Recon Scanning From Single Client",
     "severity": "SEV_030_MEDIUM",
-    "xql_query": "datamodel dataset = apache_httpd_raw\n| alter status = to_integer(xdm.network.http.response_code),\n        uri = xdm.network.http.url,\n        ua = xdm.source.user_agent,\n        method = xdm.network.http.method\n| filter xdm.source.ipv4 != null and status >= 400\n| filter uri contains \"/admin\"\n       or uri contains \"/login\"\n       or uri contains \"/wp-\"\n       or uri contains \"/phpmyadmin\"\n       or uri contains \"/.env\"\n       or uri contains \"/.git\"\n       or uri contains \"/config\"\n       or uri contains \"/backup\"\n       or uri contains \"/console\"\n       or uri contains \"/.aws\"\n       or uri contains \"/actuator\"\n| bin _time span = 30m\n| comp count() as recon_4xx,\n       count_distinct(uri) as distinct_paths,\n       values(uri) as scanned_paths,\n       values(ua) as user_agents,\n       values(method) as methods,\n       values(status) as response_codes,\n       values(xdm.target.ipv4) as tgt_ips\n       by xdm.source.ipv4, _time\n| filter recon_4xx >= 30 and distinct_paths >= 10\n| fields xdm.source.ipv4, tgt_ips, scanned_paths, user_agents, response_codes\n",
+    "xql_query": "// One alert per client getting 4xx on >= 8 distinct well-known sensitive paths (admin panels, VCS and env files,\n// backups, actuator/console, server-status) in a 30-minute bin; suppressed per client.\n// Measured 2026-12-15 over 30 days of tenant data: recon-scan bursts hit 8-14 distinct paths (15-25 requests); the\n// traversal and basic-auth brute-force threats hit 4-6, and no other client reached 4. The old bar (>= 30 requests)\n// was above every burst the generator sends, so the rule never fired. Exclude on: xdm.source.ipv4 (surfaced) for\n// an authorised scanner.\ndatamodel dataset = apache_httpd_raw\n| alter status = to_integer(xdm.network.http.response_code),\n        uri = xdm.network.http.url,\n        ua = xdm.source.user_agent,\n        method = xdm.network.http.method\n| filter xdm.source.ipv4 != null and status >= 400 and status < 500\n| filter uri ~= \"/admin|/login|/wp-|/phpmyadmin|/\\.env|/\\.git|/\\.svn|/\\.aws|/config|/backup|/console|/actuator|/phpinfo|/server-status|\\.bak$|\\.sql\"\n| bin _time span = 30m\n| comp count() as recon_4xx,\n       count_distinct(uri) as distinct_paths,\n       values(uri) as scanned_paths,\n       values(ua) as user_agents,\n       values(method) as methods,\n       values(status) as response_codes,\n       values(xdm.target.ipv4) as tgt_ips\n       by xdm.source.ipv4, _time\n| filter distinct_paths >= 8\n| fields xdm.source.ipv4, tgt_ips, scanned_paths, distinct_paths, recon_4xx, user_agents, response_codes",
     "is_enabled": true,
     "description": "Apache httpd showing \u226520 HTTP 4xx responses from a single client IP within one hour \u2014 vulnerability scanning or directory traversal recon.",
     "alert_name": "Apache \u2014 High-Volume 4xx Recon Scanning From Single Client",
@@ -2231,7 +2231,6 @@
     "alert_fields": {
       "xdm_url": "scanned_paths",
       "user_agent": "user_agents",
-      "fw_url_domain": "scanned_paths",
       "action_local_ip": "tgt_ips",
       "action_remote_ip": "xdm.source.ipv4",
       "action_evtlog_message": "response_codes"
@@ -2263,7 +2262,7 @@
   {
     "name": "Apache \u2014 Suspicious POST to Server-Side Script Path",
     "severity": "SEV_030_MEDIUM",
-    "xql_query": "datamodel dataset = apache_httpd_raw\n| alter method = xdm.network.http.method,\n        status = to_integer(xdm.network.http.response_code),\n        url = xdm.network.http.url,\n        ua = xdm.source.user_agent\n| filter method = \"POST\" and status in (200, 201, 302)\n| filter url contains \"/uploads/\" and (url contains \".php\" or url contains \".jsp\" or url contains \".aspx\")\n       or url contains \"shell.php\"\n       or url contains \"cmd.php\"\n       or url contains \"c99.php\"\n       or url contains \"r57.php\"\n       or url contains \"webshell\"\n       or url contains \".php?cmd=\"\n       or url contains \"eval(\"\n| bin _time span = 30m\n| comp count() as posts,\n       count_distinct(url) as distinct_paths,\n       values(url) as posted_paths,\n       values(ua) as user_agents,\n       values(status) as response_codes,\n       values(xdm.target.ipv4) as tgt_ips\n       by xdm.source.ipv4, _time\n| filter posts >= 3 and distinct_paths >= 2\n| fields xdm.source.ipv4, tgt_ips, posted_paths, user_agents, response_codes\n",
+    "xql_query": "// One alert per client that successfully POSTs to a server-side script inside a static-content directory\n// (uploads, images, assets, static, media, files) or to a known web-shell name, in the hour; suppressed per client.\n// No count threshold: Measured 2026-12-15 over 30 days of tenant data: the only benign script POST is /contact.php\n// (73,285 from 3,302 clients); every static-directory script POST came from the web-shell threat. The old rule\n// only knew /uploads/ and missed the shell's /images/ and /assets/ paths. Exclude on: xdm.source.ipv4 (surfaced).\ndatamodel dataset = apache_httpd_raw\n| alter method = xdm.network.http.method,\n        status = to_integer(xdm.network.http.response_code),\n        url = xdm.network.http.url,\n        ua = xdm.source.user_agent\n| filter method = \"POST\" and status in (200, 201, 302)\n| filter url ~= \"/(uploads|images|assets|static|media|files)/.*\\.(php|phtml|jsp|jspx|aspx|asp|cgi)\"\n      or url ~= \"(shell|cmd|c99|r57|webshell)\\.php\"\n      or url contains \".php?cmd=\"\n      or url contains \"eval(\"\n| bin _time span = 1h\n| comp count() as posts,\n       count_distinct(url) as distinct_paths,\n       values(url) as posted_paths,\n       values(ua) as user_agents,\n       values(status) as response_codes,\n       values(xdm.target.ipv4) as tgt_ips\n       by xdm.source.ipv4, _time\n| fields xdm.source.ipv4, tgt_ips, posted_paths, posts, user_agents, response_codes",
     "is_enabled": true,
     "description": "Apache HTTP POST with 200/201/302 response to a path containing 'upload', 'shell', 'cmd', '.php?cmd', '/admin', or 'eval' \u2014 possible web shell installation.",
     "alert_name": "Apache \u2014 Suspicious POST to Server-Side Script Path",
@@ -2274,7 +2273,6 @@
     "alert_fields": {
       "xdm_url": "posted_paths",
       "user_agent": "user_agents",
-      "fw_url_domain": "posted_paths",
       "action_local_ip": "tgt_ips",
       "action_remote_ip": "xdm.source.ipv4",
       "action_evtlog_message": "response_codes"
@@ -2309,7 +2307,7 @@
   {
     "name": "Apache \u2014 Command Injection Pattern in HTTP Request",
     "severity": "SEV_030_MEDIUM",
-    "xql_query": "datamodel dataset = apache_httpd_raw\n| alter url = xdm.network.http.url,\n        status = to_integer(xdm.network.http.response_code),\n        method = xdm.network.http.method,\n        ua = xdm.source.user_agent\n| filter url contains \"cmd=\" and (url contains \"wget\" or url contains \"curl\" or url contains \"bash\" or url contains \"/etc/passwd\")\n       or url contains \"exec=\" and (url contains \"wget\" or url contains \"curl\" or url contains \"bash\")\n       or url contains \"shell_exec\"\n       or url contains \"passthru(\"\n       or url contains \"system(\"\n       or url contains \"..%2f..%2f\"\n       or url contains \"/etc/passwd\"\n       or url contains \"/etc/shadow\"\n| filter status in (200, 201, 500)\n| bin _time span = 30m\n| comp count() as hits,\n       count_distinct(url) as distinct_payloads,\n       values(url) as payload_urls,\n       values(method) as methods,\n       values(ua) as user_agents,\n       values(xdm.target.ipv4) as tgt_ips\n       by xdm.source.ipv4, _time\n| filter hits >= 2\n| fields xdm.source.ipv4, tgt_ips, payload_urls, methods, user_agents\n",
+    "xql_query": "// One alert per client whose request carrying an OS-command or sensitive-file payload got a 200/201/500 (reached the\n// application) in the hour; suppressed per client. Blocked (403) traversal attempts are left to the recon rule.\n// No count threshold: Measured 2026-12-15 over 30 days of tenant data: every matching request came from the\n// malicious-payload threat (cmd= with wget/curl/bash, /etc/passwd, /etc/shadow); no benign URL matches. The old\n// bar of 2 hits missed a burst that drew one command payload among its SQL and XSS ones. Exclude on:\n// xdm.source.ipv4 (surfaced).\ndatamodel dataset = apache_httpd_raw\n| alter url = xdm.network.http.url,\n        status = to_integer(xdm.network.http.response_code),\n        method = xdm.network.http.method,\n        ua = xdm.source.user_agent\n| filter url contains \"cmd=\" and (url contains \"wget\" or url contains \"curl\" or url contains \"bash\" or url contains \"/etc/passwd\")\n       or url contains \"exec=\" and (url contains \"wget\" or url contains \"curl\" or url contains \"bash\")\n       or url contains \"shell_exec\"\n       or url contains \"passthru(\"\n       or url contains \"system(\"\n       or url contains \"..%2f..%2f\"\n       or url contains \"/etc/passwd\"\n       or url contains \"/etc/shadow\"\n| filter status in (200, 201, 500)\n| bin _time span = 1h\n| comp count() as hits,\n       count_distinct(url) as distinct_payloads,\n       values(url) as payload_urls,\n       values(method) as methods,\n       values(ua) as user_agents,\n       values(xdm.target.ipv4) as tgt_ips\n       by xdm.source.ipv4, _time\n| fields xdm.source.ipv4, tgt_ips, payload_urls, hits, methods, user_agents",
     "is_enabled": true,
     "description": "Apache request URL containing 'cmd=', 'exec=', 'shell_exec', 'passthru', 'system(', '/etc/passwd', 'wget', or 'curl' \u2014 command injection or LFI exploitation attempt.",
     "alert_name": "Apache \u2014 Command Injection Pattern in HTTP Request",
@@ -2320,7 +2318,6 @@
     "alert_fields": {
       "xdm_url": "payload_urls",
       "user_agent": "user_agents",
-      "fw_url_domain": "payload_urls",
       "action_local_ip": "tgt_ips",
       "action_remote_ip": "xdm.source.ipv4",
       "action_evtlog_message": "methods"
@@ -3138,7 +3135,7 @@
   {
     "name": "Infoblox \u2014 DHCP Address Offered to Randomized (Locally Administered) MAC",
     "severity": "SEV_030_MEDIUM",
-    "xql_query": "datamodel dataset = infoblox_infoblox_raw\n| filter xdm.event.type = \"DHCP\"\n| alter mac = lowercase(arrayindex(regextract(xdm.event.description, \"([0-9a-fA-F]{2}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2})\"), 0)),\n        ip  = arrayindex(regextract(xdm.event.description, \"(?:DHCPACK|DHCPOFFER) on (\\d+\\.\\d+\\.\\d+\\.\\d+)\"), 0),\n        hostname = arrayindex(regextract(xdm.event.description, \"\\((\\S+?)\\) via\"), 0),\n        relay = arrayindex(regextract(xdm.event.description, \" via (\\d+\\.\\d+\\.\\d+\\.\\d+)\"), 0)\n| filter mac != null and ip != null\n| filter mac ~= \"^.[26ae]:\"\n| comp count_distinct(mac) as random_macs, values(ip) as ip_list, values(relay) as relays,\n       min(_time) as first_seen, max(_time) as last_seen by relay\n| fields relay, random_macs, ip_list, first_seen, last_seen",
+    "xql_query": "// One alert per DHCP relay offering leases to >= 20 distinct randomized (locally administered) MACs in a\n// 10-minute bin (DHCP starvation); suppressed per relay.\n// Measured 2026-12-15 over 30 days of tenant data: the estate's own devices all use vendor MACs, so no benign randomized\n// MAC was seen; the 12 starvation floods offered to 77-117 random MACs per relay in 10 minutes. A real guest\n// Wi-Fi segment sees phones with private MACs, a few at a time: the bar sits well above that and well below the\n// flood. The old rule had no threshold and aggregated the whole window. Exclude on: relay (surfaced) for a\n// guest segment.\ndatamodel dataset = infoblox_infoblox_raw\n| filter xdm.event.type = \"DHCP\"\n| alter mac = lowercase(arrayindex(regextract(xdm.event.description, \"([0-9a-fA-F]{2}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2})\"), 0)),\n        ip  = arrayindex(regextract(xdm.event.description, \"(?:DHCPACK|DHCPOFFER) on (\\d+\\.\\d+\\.\\d+\\.\\d+)\"), 0),\n        relay = arrayindex(regextract(xdm.event.description, \" via (\\d+\\.\\d+\\.\\d+\\.\\d+)\"), 0)\n| filter mac != null and ip != null\n| filter mac ~= \"^.[26ae]:\"\n| bin _time span = 10m\n| comp count_distinct(mac) as random_macs, values(ip) as ip_list,\n       min(_time) as first_seen, max(_time) as last_seen by relay, _time\n| filter random_macs >= 20\n| fields relay, random_macs, ip_list, first_seen, last_seen",
     "is_enabled": true,
     "description": "DHCP offered or leased an address to a locally-administered (randomized) MAC. Managed hosts use burned-in MACs; random ones come from unmanaged devices, MAC-spoofing or DHCP-starvation tools (many per relay).",
     "alert_name": "Infoblox \u2014 DHCP Address Offered to Randomized (Locally Administered) MAC",
@@ -3376,7 +3373,7 @@
   {
     "name": "Infoblox \u2014 Device Joined Network Without a Hostname",
     "severity": "SEV_020_LOW",
-    "xql_query": "datamodel dataset = infoblox_infoblox_raw\n| filter xdm.event.type = \"DHCP\"\n| alter mac = lowercase(arrayindex(regextract(xdm.event.description, \"([0-9a-fA-F]{2}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2})\"), 0)),\n        ip  = arrayindex(regextract(xdm.event.description, \"(?:DHCPACK|DHCPOFFER) on (\\d+\\.\\d+\\.\\d+\\.\\d+)\"), 0),\n        hostname = arrayindex(regextract(xdm.event.description, \"\\((\\S+?)\\) via\"), 0),\n        relay = arrayindex(regextract(xdm.event.description, \" via (\\d+\\.\\d+\\.\\d+\\.\\d+)\"), 0)\n| filter mac != null and ip != null\n| filter xdm.event.description contains \"DHCPACK\" and hostname = null and not (mac ~= \"^.[26ae]:\")\n| comp values(ip) as ip_list, values(relay) as relays, min(_time) as first_seen, max(_time) as last_seen by mac\n| fields mac, ip_list, relays, first_seen, last_seen",
+    "xql_query": "// One alert per vendor-MAC device that sends no hostname in any DHCP message and whose MAC is first seen in the last\n// 75 minutes of the 7-day window (a device the grid has never leased to); suppressed per MAC for 24 hours.\n// Randomized MACs are left to the starvation rule. No count threshold: one new device is the event.\n// Measured 2026-12-15 over 30 days of tenant data: 0 of 33,469 ACKs lacked a hostname, so the rule could never fire.\n// The generator now runs a stable headless fleet (14 cameras and badge readers on 192.168.2.200+, renewing daily):\n// they are known MACs after their first day, so only a new box (the rogue-device threat) alerts. Runs hourly over\n// 7 days, the longest window a correlation rule allows. Exclude on: mac (surfaced) or its vendor prefix.\ndatamodel dataset = infoblox_infoblox_raw\n| filter xdm.event.type = \"DHCP\"\n| alter mac = lowercase(arrayindex(regextract(xdm.event.description, \"([0-9a-fA-F]{2}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2})\"), 0)),\n        ip  = arrayindex(regextract(xdm.event.description, \"(?:DHCPACK|DHCPOFFER) on (\\d+\\.\\d+\\.\\d+\\.\\d+)\"), 0),\n        hostname = arrayindex(regextract(xdm.event.description, \"\\((\\S+?)\\) via\"), 0),\n        relay = arrayindex(regextract(xdm.event.description, \" via (\\d+\\.\\d+\\.\\d+\\.\\d+)\"), 0)\n| filter mac != null and not (mac ~= \"^.[26ae]:\")\n| alter headless_ack = if(xdm.event.description contains \"DHCPACK\" and hostname = null, 1, 0),\n        named = if(hostname != null, 1, 0)\n| comp min(_time) as first_seen, max(_time) as last_seen, sum(headless_ack) as headless_acks,\n       sum(named) as named_events, values(ip) as ip_list, values(relay) as relays by mac\n| filter headless_acks >= 1 and named_events = 0\n| filter timestamp_diff(current_time(), first_seen, \"MINUTE\") <= 75\n| fields mac, ip_list, relays, first_seen, last_seen, headless_acks",
     "is_enabled": true,
     "description": "A device with a burned-in MAC was leased an address without presenting a hostname: an unmanaged or unenrolled device joined the network. Managed hosts always send one.",
     "alert_name": "Infoblox \u2014 Device Joined Network Without a Hostname",
@@ -3388,10 +3385,10 @@
       "action_local_ip": "ip_list"
     },
     "execution_mode": "SCHEDULED",
-    "search_window": "1 hours",
+    "search_window": "7 days",
     "simple_schedule": "10 minutes",
     "timezone": "America/New_York",
-    "crontab": "*/10 * * * *",
+    "crontab": "0 * * * *",
     "suppression_enabled": true,
     "suppression_duration": "24 hours",
     "suppression_fields": [
