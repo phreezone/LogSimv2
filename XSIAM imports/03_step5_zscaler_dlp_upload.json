@@ -2,7 +2,7 @@
   {
     "name": "Zscaler \u2014 DLP Block on Upload to Cloud Storage (Insider Exfil)",
     "severity": "SEV_030_MEDIUM",
-    "xql_query": "dataset = zscaler_nssweblog_raw\n| filter act = \"Blocked\"\n| filter reason = \"DLP Block\"\n| filter src != null and suser != null\n| alter src_ip = src, user_name = suser, url = request, dlp_engine = cs6, upload_file = flexString2, dst_ip = dst\n",
+    "xql_query": "// One alert per user and host whose upload Zscaler DLP blocked in the hour; suppressed per host.\n// No threshold: a DLP block is the decision. Measured 2026-12-14, 7 days: 3 matches, all threat fires (3 users);\n// no benign DLP blocks in the baseline. Exclude on: dlp_engines (surfaced) for an engine known to over-trigger.\ndataset = zscaler_nssweblog_raw\n| filter act = \"Blocked\"\n| filter reason = \"DLP Block\"\n| filter src != null and suser != null\n| comp count() as blocked_uploads, values(request) as urls, values(flexString2) as upload_files,\n       values(cs6) as dlp_engines, values(dst) as dst_ips by src, suser\n| alter src_ip = src, user_name = suser, url = arrayindex(urls, 0), dst_ip = arrayindex(dst_ips, 0)\n| fields src_ip, user_name, url, dst_ip, blocked_uploads, urls, upload_files, dlp_engines",
     "is_enabled": true,
     "description": "Zscaler NSS web log Blocked action with reason=DLP Block \u2014 insider uploading sensitive data (Source Code / PII) to external cloud storage (Online Storage category, e.g. mega.nz). Correlated to the insider by src and suser.",
     "alert_name": "Zscaler \u2014 DLP Block on Upload to Cloud Storage (Insider Exfil)",
@@ -13,8 +13,8 @@
     "alert_fields": {
       "xdm_url": "url",
       "fw_url_domain": "url",
-      "action_local_ip": "dst_ip",
-      "action_remote_ip": "src_ip",
+      "action_local_ip": "src_ip",
+      "action_remote_ip": "dst_ip",
       "actor_effective_username": "user_name"
     },
     "execution_mode": "SCHEDULED",
@@ -24,7 +24,9 @@
     "crontab": "*/10 * * * *",
     "suppression_enabled": true,
     "suppression_duration": "1 hours",
-    "suppression_fields": null,
+    "suppression_fields": [
+      "src_ip"
+    ],
     "dataset": "alerts",
     "user_defined_severity": null,
     "user_defined_category": null,
