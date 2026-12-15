@@ -1,14 +1,14 @@
 [
   {
     "name": "Infoblox \u2014 RPZ Threat-Intel DNS Blocks",
-    "severity": "SEV_030_MEDIUM",
+    "severity": "SEV_040_HIGH",
     "xql_query": "datamodel dataset = infoblox_infoblox_raw\n| filter xdm.event.type = \"Threat\"\n| filter infoblox_infoblox_raw._raw_log contains \"RPZ-QNAME\" or infoblox_infoblox_raw._raw_log contains \"rpz QNAME\"\n| alter src_ip = arrayindex(regextract(infoblox_infoblox_raw._raw_log, \"src=(\\d+\\.\\d+\\.\\d+\\.\\d+)\"), 0),\n        blocked_domain = arrayindex(regextract(infoblox_infoblox_raw._raw_log, \"rewrite (\\S+) \\[\"), 0)\n| filter src_ip != null\n| bin _time span = 10m\n| comp count() as blocks,\n       count_distinct(blocked_domain) as distinct_domains,\n       values(blocked_domain) as blocked_domains\n       by src_ip, _time\n| filter blocks >= 30 and distinct_domains >= 5\n| fields src_ip, blocked_domains\n",
     "is_enabled": true,
     "description": "Sustained RPZ blocks for one client \u2014 implant cycling through C2 candidates.",
     "alert_name": "Infoblox \u2014 RPZ Threat-Intel DNS Blocks",
     "alert_category": "INFILTRATION",
     "alert_type": null,
-    "alert_description": "What fired: Sustained RPZ blocks for one client \u2014 implant cycling through C2 candidates.\n\nWhy it matters: a host is communicating with known-bad or anomalous infrastructure (C2 / malicious domain). Assessed severity: Medium.\n\nMITRE ATT&CK: T1071.004 - Application Layer Protocol: DNS (TA0011 - Command and Control).\n\nInvestigate:\n  - Identify the internal client and the domain/IP contacted, and check reputation + resolution history.\n  - Look for the initial delivery vector (email/web/download) and any beaconing cadence or follow-on payloads from the same host.\n  - Pivot on the alert's key entity (src_ip) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
+    "alert_description": "What fired: Sustained RPZ blocks for one client \u2014 implant cycling through C2 candidates.\n\nWhy it matters: a host is communicating with known-bad or anomalous infrastructure (C2 / malicious domain). Assessed severity: High.\n\nMITRE ATT&CK: T1071.004 - Application Layer Protocol: DNS (TA0011 - Command and Control).\n\nInvestigate:\n  - Identify the internal client and the domain/IP contacted, and check reputation + resolution history.\n  - Look for the initial delivery vector (email/web/download) and any beaconing cadence or follow-on payloads from the same host.\n  - Pivot on the alert's key entity (src_ip) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "xdm_url": "blocked_domains",
