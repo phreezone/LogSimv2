@@ -2,7 +2,7 @@
   {
     "name": "Infoblox \u2014 NXDOMAIN Storm (DGA Indicator)",
     "severity": "SEV_040_HIGH",
-    "xql_query": "datamodel dataset = infoblox_infoblox_raw\n| filter xdm.event.type = \"DNS Response\" and xdm.event.outcome_reason = \"NXDOMAIN\"\n| filter xdm.source.ipv4 != null\n| alter domain = arrayindex(regextract(xdm.event.description, \"query: (\\S+) IN\"), 0)\n| bin _time span = 10m\n| comp count() as nxd,\n       count_distinct(xdm.event.description) as distinct_nxd_queries,\n       values(domain) as failed_domains\n       by xdm.source.ipv4, _time\n| filter nxd >= 80 and distinct_nxd_queries >= 30\n| fields xdm.source.ipv4, failed_domains\n",
+    "xql_query": "// One alert per client with >= 80 NXDOMAINs over >= 30 names in a 10-minute bin; suppressed per client.\n// The 20-79 tier is the DGA NXDOMAIN Storm rule (Medium); a client lands in one of the two.\n// Measured 2026-12-14 over 7 days of tenant data: threat fires 96-125; PTR sweep 42; benign max 10.\ndatamodel dataset = infoblox_infoblox_raw\n| filter xdm.event.type = \"DNS Response\" and xdm.event.outcome_reason = \"NXDOMAIN\"\n| filter xdm.source.ipv4 != null\n| alter domain = arrayindex(regextract(xdm.event.description, \"query: (\\S+) IN\"), 0)\n| bin _time span = 10m\n| comp count() as nxd,\n       count_distinct(xdm.event.description) as distinct_nxd_queries,\n       values(domain) as failed_domains\n       by xdm.source.ipv4, _time\n| filter nxd >= 80 and distinct_nxd_queries >= 30\n| fields xdm.source.ipv4, failed_domains\n",
     "is_enabled": true,
     "description": "High volume of NXDOMAIN responses for one client \u2014 DGA / typosquat probing.",
     "alert_name": "Infoblox \u2014 NXDOMAIN Storm (DGA Indicator)",

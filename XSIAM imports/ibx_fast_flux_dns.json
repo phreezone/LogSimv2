@@ -2,7 +2,7 @@
   {
     "name": "Infoblox \u2014 Fast Flux DNS",
     "severity": "SEV_040_HIGH",
-    "xql_query": "datamodel dataset = infoblox_infoblox_raw\n| filter xdm.event.type = \"DNS Response\" and xdm.event.outcome = \"SUCCESS\"\n| alter domain    = arrayindex(regextract(xdm.event.description, \"query: (\\S+) IN A\"), 0),\n        answer_ip = arrayindex(regextract(xdm.event.description, \" IN A (\\d+\\.\\d+\\.\\d+\\.\\d+)\"), 0)\n| filter domain != null and answer_ip != null\n| bin _time span = 15m\n| comp count_distinct(answer_ip) as flux_ips,\n       values(answer_ip) as answer_ips\n       by domain, _time\n| filter flux_ips >= 50\n| fields answer_ips, domain\n",
+    "xql_query": "// One alert per domain answering >= 6 distinct A addresses in 15 minutes; suppressed per domain.\n// Measured 2026-12-14 over 7 days of tenant data: benign max 3 (CDN round-robin); generator 8-16 rotations, TTL 0 (was 3-6, overlapping benign). Was >= 50, which nothing reached.\n// Exclude on: domain (surfaced) for a CDN that rotates widely.\ndatamodel dataset = infoblox_infoblox_raw\n| filter xdm.event.type = \"DNS Response\" and xdm.event.outcome = \"SUCCESS\"\n| alter domain    = arrayindex(regextract(xdm.event.description, \"query: (\\S+) IN A\"), 0),\n        answer_ip = arrayindex(regextract(xdm.event.description, \" IN A (\\d+\\.\\d+\\.\\d+\\.\\d+)\"), 0)\n| filter domain != null and answer_ip != null\n| bin _time span = 15m\n| comp count_distinct(answer_ip) as flux_ips,\n       values(answer_ip) as answer_ips\n       by domain, _time\n| filter flux_ips >= 6\n| fields answer_ips, domain\n",
     "is_enabled": true,
     "description": "One domain resolving to many distinct A-record IPs in short window.",
     "alert_name": "Infoblox \u2014 Fast Flux DNS",

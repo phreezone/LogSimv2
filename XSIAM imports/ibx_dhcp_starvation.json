@@ -2,7 +2,7 @@
   {
     "name": "Infoblox \u2014 DHCP Starvation",
     "severity": "SEV_030_MEDIUM",
-    "xql_query": "datamodel dataset = infoblox_infoblox_raw\n| filter xdm.event.type = \"DHCP\"\n| filter xdm.event.description contains \"DHCPDISCOVER\"\n| bin _time span = 5m\n| comp count() as discovers by _time\n| filter discovers >= 150\n",
+    "xql_query": "// One alert per DHCP relay whose segment sees >= 150 DHCPDISCOVERs in a 5-minute bin; suppressed per relay.\n// Measured 2026-12-14 over 7 days of tenant data: benign max 6 per 5 min; threat fires 163-170 (generator 161-197). Exclude on: relay (surfaced).\ndatamodel dataset = infoblox_infoblox_raw\n| filter xdm.event.type = \"DHCP\"\n| filter xdm.event.description contains \"DHCPDISCOVER\"\n| alter relay = arrayindex(regextract(xdm.event.description, \" via (\\d+\\.\\d+\\.\\d+\\.\\d+)\"), 0),\n        mac = lowercase(arrayindex(regextract(xdm.event.description, \"from ([0-9a-fA-F:]{17})\"), 0))\n| filter relay != null\n| bin _time span = 5m\n| comp count() as discovers, count_distinct(mac) as distinct_macs by relay, _time\n| filter discovers >= 150\n| fields relay, discovers, distinct_macs",
     "is_enabled": true,
     "description": "High volume of DHCPDISCOVER events \u2014 DHCP pool exhaustion attempt.",
     "alert_name": "Infoblox \u2014 DHCP Starvation",
@@ -19,7 +19,7 @@
     "suppression_enabled": true,
     "suppression_duration": "1 hours",
     "suppression_fields": [
-      "_time"
+      "relay"
     ],
     "dataset": "alerts",
     "user_defined_severity": null,

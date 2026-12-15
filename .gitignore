@@ -95,3 +95,6 @@ terraform/**/*-key.json
 
 # XDR orchestration run ledger (local, durable, not source)
 xdr_runs/
+
+# XTI domains cached by integrations/threat_intel_lookup.py (tenant-derived)
+threat_intel_cache.json

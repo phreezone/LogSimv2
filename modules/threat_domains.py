@@ -40,6 +40,8 @@ DGA -- that is what dga_domain() below is for, and conflating the two would make
 every threat domain look algorithmic.
 """
 
+import json
+import os
 import random
 import string
 
@@ -185,6 +187,57 @@ def family_of(domain):
     return None
 
 
+# --- Real indicators from the tenant's XTI (Extended Threat Intelligence) ------------
+#
+# integrations/threat_intel_lookup.py copies XTI's malicious domains into the lookup
+# dataset `logsim_threat_intel` and caches a per-category sample here. When the cache
+# exists, the families below draw REAL malicious domains of the matching XTI category,
+# and the correlation rules that used to match a word in the name (command-control,
+# c2-infra, phishing-kit ...) join that lookup instead -- detection by indicator match,
+# as in a real SOC. Without the cache everything falls back to generated names, so a
+# tenant without XTI still runs.
+_XTI_CACHE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                          "threat_intel_cache.json")
+_XTI_FAMILY_CATEGORIES = {
+    "c2": ("c2", "c2_malware_profiling"), "c2_infra": ("c2",), "new_c2": ("c2",),
+    "credential_stealer": ("malware",), "exploit_kit": ("malware",),
+    "malware_distro": ("malware",), "trojan": ("malware",), "driveby": ("malware",),
+    "backdoor": ("malware",), "info_stealer": ("malware",), "keylogger": ("malware",),
+    "form_grabber": ("malware",), "mobile_malware": ("malware",),
+    "ransomware": ("malware_ransomware", "malware"),
+    "phishing_login": ("phishing",), "phishing_kit": ("phishing",),
+    "smishing": ("phishing",), "fake_invoice": ("phishing",),
+}
+_XTI = globals().get("_XTI")
+
+
+def _xti():
+    """The cached XTI domains by category, or {} when no sync has run."""
+    global _XTI
+    if _XTI is None:
+        try:
+            with open(_XTI_CACHE, encoding="utf-8") as f:
+                _XTI = {k: v for k, v in (json.load(f).get("domains") or {}).items() if v}
+        except (OSError, ValueError):
+            _XTI = {}
+    return _XTI
+
+
+def xti_active():
+    """True when threat domains come from the tenant's XTI indicators."""
+    return bool(_xti())
+
+
+def _xti_domain(family):
+    """A real XTI domain for this family's category, or None (unmapped / no cache)."""
+    pools = [_xti().get(c) for c in _XTI_FAMILY_CATEGORIES.get(family, ()) if _xti().get(c)]
+    if not pools:
+        return None
+    domain = random.choice(random.choice(pools))
+    _ISSUED.add(domain)
+    return domain
+
+
 def _discriminator():
     """A short campaign-ish suffix: 3 lowercase/digit chars, or a 2-3 digit number."""
     if random.random() < 0.5:
@@ -200,6 +253,9 @@ def threat_domain(family=None):
     """
     if family is None or family not in _FAMILIES:
         family = random.choice(tuple(_FAMILIES))
+    real = _xti_domain(family)
+    if real:
+        return real
     token, _ = _FAMILIES[family]
 
     label = f"{token}-{random.choice(_ROLES)}"
@@ -256,6 +312,10 @@ def pick(config=None, family=None, pool_key="malicious_domains",
     pool = ()
     if config:
         pool = (config.get(section, {}) or {}).get(pool_key) or ()
+    # With XTI active the curated names are skipped for non-DGA pools: they are not in
+    # the lookup, so the indicator-match rules would silently miss a quarter of fires.
+    if xti_active() and "dga" not in pool_key:
+        pool = ()
     if pool and random.random() >= generated_share(config):
         return random.choice(pool)
     # DGA pools hold algorithmic labels, which carry no token to preserve.

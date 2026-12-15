@@ -6,8 +6,9 @@
 
 import hashlib
 import random
+import re
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from ipaddress import ip_network, IPv4Address
 
 try:
@@ -129,6 +130,10 @@ _SRV_SERVICES = [
 
 
 # Timestamp helpers
+
+# The RFC 3164 stamp right after the <PRI> of a line this module built, for restamping.
+_SYSLOG_TS_RE = re.compile(r"^(<\d+>)[A-Z][a-z]{2} [ \d]\d \d\d:\d\d:\d\d")
+
 
 def _get_syslog_timestamp():
     """RFC 3164 syslog timestamp: 'Oct 11 22:14:15'"""
@@ -1200,20 +1205,30 @@ def _generate_c2_beacon(config, client_ip=None, session_context=None, domain=Non
     # family "c2" guarantees the "command-control" substring the DNS C2 Beacon
     # correlation rule matches.
     domain  = domain or threat_domains.pick(config, family="c2")
-    beacons = random.randint(12, 18)   # rule fires on >=10 queries to one domain from one IP
+    beacons = random.randint(12, 18)   # rule fires on >=10 queries over >=6 five-minute slots
+    # A beacon is periodic: one check-in every `interval` seconds (+-20% jitter), the
+    # last one now, so the run spans ~35-55 min and ends by now. Emitting all of them
+    # in the same second made it indistinguishable from a busy user's burst.
+    interval = random.randint(150, 210)
+    when, t = [], datetime.now(timezone.utc)
+    for _ in range(beacons):
+        when.append(t)
+        t -= timedelta(seconds=interval * random.uniform(0.8, 1.2))
+    when.reverse()
     # answer_ip: the beacon RESOLVES (the implant reaches its C2) and every query
     # answers with the address the firewall session goes to. Without it the beacon
     # is a blocked lookup (NXDOMAIN), which is the RPZ story, not the C2 one.
     if answer_ip:
-        logs = []
-        for _ in range(beacons):
-            logs += _build_dns_pair(config, client_ip, domain, "A", "NOERROR",
-                                    [f"{domain}. 60 IN A {answer_ip}"])
-        return logs
-    print(f"    - Infoblox Module simulating: C2 Beacon ({beacons} queries to {domain}) from {client_ip}")
+        rcode, records = "NOERROR", [f"{domain}. 60 IN A {answer_ip}"]
+    else:
+        rcode, records = "NXDOMAIN", None
+        print(f"    - Infoblox Module simulating: C2 Beacon ({beacons} queries to {domain}, "
+              f"every ~{interval}s) from {client_ip}")
     logs = []
-    for _ in range(beacons):
-        logs.extend(_build_dns_pair(config, client_ip, domain, "A", "NXDOMAIN"))
+    for ts in when:
+        stamp = ts.strftime('%b %d %H:%M:%S')
+        logs += [_SYSLOG_TS_RE.sub(lambda m: m.group(1) + stamp, l, count=1)
+                 for l in _build_dns_pair(config, client_ip, domain, "A", rcode, records)]
     return logs
 
 
@@ -1491,7 +1506,9 @@ def _generate_fast_flux_dns(config, client_ip=None, session_context=None):
         client_ip    = rand_ip_from_network(ip_network(internal_net))
 
     domain = threat_domains.pick(config, family="c2_infra")
-    count  = random.randint(3, 6)
+    # 8-16 rotations: real fast-flux answers from a wide, changing pool. 3-6 overlapped
+    # benign CDN round-robin (3 addresses), so the rule could not tell them apart.
+    count  = random.randint(8, 16)
 
     print(f"    - Infoblox Module simulating: Fast-Flux DNS ({count} rotations) for {domain} from {client_ip}")
     logs = []

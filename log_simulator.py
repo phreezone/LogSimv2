@@ -2474,6 +2474,15 @@ def _send_to_all_fw(fw_modules, scenario_event, config, context, step_label):
             process_and_send(log_content, fw_module, config, event_name)
 
 
+def _threat_domains():
+    """modules.threat_domains, imported lazily like the other in-function module imports.
+
+    Scenario C2 names come from it so they are real XTI indicators when the threat-intel
+    cache exists (integrations/threat_intel_lookup.py), which the lookup-join rules match."""
+    from modules import threat_domains
+    return threat_domains
+
+
 def run_dns_c2_killchain_scenario(all_modules, config):
     """
     DNS C2 Kill Chain — 7-step scenario across Infoblox DNS/DHCP + network firewall.
@@ -2512,7 +2521,7 @@ def run_dns_c2_killchain_scenario(all_modules, config):
         victim_mac  = host_mac(victim_host)
 
     c2_domain_1 = random.choice(config.get('infoblox_threats', {}).get('malicious_domains', ['blocked-c2.ru']))
-    c2_domain_3 = f"new-c2-{random.randint(1000,9999)}.com"  # new infra, not yet blocked
+    c2_domain_3 = _threat_domains().pick(config, family="new_c2")  # new infra, not yet blocked at DNS
 
     base_ctx = {"session_context": session_context}
     fw_names = ", ".join(m.NAME for m in fw_modules) if fw_modules else "none"
@@ -2679,7 +2688,7 @@ def run_device_compromise_scenario(all_modules, config):
         print("[STEP 6] Infoblox DNS: Third C2 domain resolves (NOERROR — new infra)...")
         # The step is "resolves (NOERROR)". Without an answer the resolver does not know
         # this fresh name and returns NXDOMAIN; pin one as the DNS C2 scenario does.
-        c2_domain, c2_ip = _scenario_target(config, f"c2-infra-{random.randint(1000,9999)}.net")
+        c2_domain, c2_ip = _scenario_target(config, _threat_domains().pick(config, family="c2_infra"))
         dns_logs, dns_name = infoblox_module.generate_dns_pair(config, victim_ip, c2_domain,
                                                                answer_ip=c2_ip)
         process_and_send(dns_logs, infoblox_module, config, dns_name)
