@@ -15742,7 +15742,7 @@
           "weight": 4
         },
         {
-          "event": "wip_rogue_device_join",
+          "event": "rogue_device_join",
           "weight": 3
         }
       ]

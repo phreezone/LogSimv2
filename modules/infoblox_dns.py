@@ -1699,7 +1699,7 @@ _SCENARIO_FUNCTIONS = {
     "FAST_FLUX_DNS":   _generate_fast_flux_dns,
     "DNS_REBINDING":   _generate_dns_rebinding,
     "PTR_SWEEP":       _generate_ptr_sweep,
-    "WIP_ROGUE_DEVICE_JOIN": _generate_rogue_device_join,
+    "ROGUE_DEVICE_JOIN": _generate_rogue_device_join,
 }
 
 
@@ -1743,7 +1743,7 @@ def _generate_threat_log(config, session_context=None, forced_event=None):
             {"event": "fast_flux_dns",     "weight": 7},
             {"event": "dns_rebinding",     "weight": 5},
             {"event": "ptr_sweep",         "weight": 4},
-            {"event": "wip_rogue_device_join", "weight": 3},
+            {"event": "rogue_device_join", "weight": 3},
         ]
 
     threat_type = random.choices(
@@ -1774,7 +1774,7 @@ def _generate_threat_log(config, session_context=None, forced_event=None):
         content = _generate_dns_rebinding(config, client_ip, session_context)
     elif threat_type == "ptr_sweep":
         content = _generate_ptr_sweep(config, client_ip, session_context)
-    elif threat_type == "wip_rogue_device_join":
+    elif threat_type == "rogue_device_join":
         content = _generate_rogue_device_join(config, client_ip, session_context)
     else:
         return None
