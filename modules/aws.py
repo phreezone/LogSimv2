@@ -2377,20 +2377,51 @@ def _generate_iam_get_role(config, context=None):
     })
     return [event]
     
+# Creating an EC2 key pair is rare, ops-only work, and XSIAM raises "Potential creation of
+# persistent cloud credentials" (Low BIOC) on nearly every one, users and roles alike. Measured
+# 2026-12-16 over 7 days: 378 baseline CreateKeyPair calls by 338 different identities -> 322
+# alerts (~46/day). A real ~500-person estate creates a few a week. Weight 1 is already the
+# floor share of the benign pool (weights clamp at 0.1), so the rate is gated here: most draws
+# are an engineer listing key pairs, 1 in _KEY_PAIR_CREATE_ODDS creates one (~3/week at the
+# AWS module's 1 event/sec: benign share 1/350 x 86400 / 500), and only through DevOpsAdminRole.
+# EC2FullAccessRole is left out: it is assumed by instances (i-... sessions), and an instance
+# minting key pairs reads as a compromised host.
+_KEY_PAIR_CREATE_ODDS = 500
+_KEY_PAIR_OPS_ROLES = ("DevOpsAdminRole",)
+
+
+def _key_pair_operator(config):
+    """An assumed-role session of one of the ops roles that manage EC2 key pairs."""
+    aws_conf = config.get(CONFIG_KEY, {})
+    ops = [u for u in aws_conf.get('users_and_roles', [])
+           if u.get('type') == 'Role' and u.get('name') in _KEY_PAIR_OPS_ROLES]
+    if not ops:
+        return _get_random_user(config)
+    return _get_random_user(dict(config, **{CONFIG_KEY: dict(aws_conf, users_and_roles=ops)}))
+
+
 def _generate_ec2_create_key_pair(config, context=None):
-    """(Benign) Simulates creating a new EC2 Key Pair."""
+    """(Benign) Simulates creating a new EC2 Key Pair -- rarely, by an ops role; otherwise the
+    common case, an engineer listing the account's key pairs."""
     user_identity = None
     ip_address = None
     if context:
         user_identity = context.get('user_identity')
         ip_address = context.get('ip_address')
-    
-    if not user_identity: user_identity = _get_random_user(config)
     if not ip_address: ip_address = _get_random_ip(config)
 
     aws_conf = config.get(CONFIG_KEY, {})
     region = aws_conf.get('aws_region', 'us-east-1')
-    
+
+    if random.randrange(_KEY_PAIR_CREATE_ODDS):
+        if not user_identity: user_identity = _get_random_user(config)
+        event = _get_base_event(config, user_identity, ip_address, region, "DescribeKeyPairs",
+                                "ec2.amazonaws.com", api_version="2016-11-15", read_only=True)
+        event.update({"requestParameters": {"keySet": {}, "filterSet": {}, "includePublicKey": False},
+                      "responseElements": None, "resources": []})
+        return [event]
+
+    user_identity = _key_pair_operator(config)
     key_name = f"new-key-{random.randint(1000,9999)}"
     key_fingerprint = ":".join(random.choices("0123456789abcdef", k=20))
     key_pair_id = f"key-{''.join(random.choices('0123456789abcdef', k=17))}"
