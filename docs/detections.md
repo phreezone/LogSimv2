@@ -27,7 +27,7 @@ Which firewall analytics each vendor's logs can reach, and why the rest cannot, 
 | Okta | 42 | [okta.md](modules/okta.md) |
 | Entra ID sign-ins | 34 | [microsoft-entra.md](modules/microsoft-entra.md) |
 | Entra ID audit | 37 | [microsoft-entra.md](modules/microsoft-entra.md) |
-| Entra Identity Protection | 5 | [azure-activity.md](modules/azure-activity.md) |
+| Entra Identity Protection | 30 | [azure-activity.md](modules/azure-activity.md) |
 | Windows | 36 | [windows.md](modules/windows.md) |
 | AWS CloudTrail | 115 | [aws.md](modules/aws.md) |
 | Google Cloud | 60 | [gcp.md](modules/gcp.md) |
@@ -192,7 +192,7 @@ Which firewall analytics each vendor's logs can reach, and why the rest cannot, 
 | Azure AD sign-in from an anonymized IP address | Entra Identity Protection: `wip_anonymous_ip_signin` |
 | Azure application removed | Entra ID audit: `wip_application_removed` |
 | Azure conditional access policy creation or modification | Entra ID audit: `wip_conditional_access_change`, `wip_ca_policy_created` |
-| Azure domain federation settings modification | Entra ID audit: `wip_domain_authentication_change` |
+| Azure domain federation settings modification | Entra ID audit: `domain_authentication_change` |
 | Azure domain federation settings modification attempt | Entra ID audit: `failed_federation_change` |
 | Azure enumeration activity using Microsoft Graph API | Entra ID sign-ins: `wip_graph_enumeration_activity` |
 | Azure group creation/deletion | Entra ID audit: `wip_azure_group_create_delete` |
@@ -280,6 +280,31 @@ Which firewall analytics each vendor's logs can reach, and why the rest cannot, 
 | User added to the SMS Admins group and removed | Windows: `sms_admins_add_remove` |
 | User added to the SMS Admins local group | Windows: `sms_admins_addition` |
 | User attempted to connect from a suspicious country | Okta: `sso_suspicious_country` |
+| Azure AD sign-in from a new country | Entra Identity Protection: `wip_new_country_risk` |
+| Azure AD sign-in from a malware-linked IP address | Entra Identity Protection: `wip_malware_ip_risk` |
+| Azure AD token issuer anomaly | Entra Identity Protection: `wip_token_issuer_anomaly_risk` |
+| Azure AD suspicious browser risk detection | Entra Identity Protection: `wip_suspicious_browser_risk` |
+| Azure AD suspicious inbox manipulation rules | Entra Identity Protection: `wip_inbox_manipulation_risk` |
+| Azure AD threat intelligence risk detection | Entra Identity Protection: `wip_threat_intel_risk` |
+| Azure AD anomalous token risk detection | Entra Identity Protection: `wip_anomalous_token_risk` |
+| Azure AD unfamiliar sign-in properties | Entra Identity Protection: `wip_unfamiliar_features_risk` |
+| Azure AD admin confirmed user compromised | Entra Identity Protection: `wip_admin_confirmed_compromised_risk` |
+| Azure AD impossible travel (Defender for Cloud Apps) | Entra Identity Protection: `wip_mcas_impossible_travel_risk` |
+| Azure AD anomalous user activity | Entra Identity Protection: `wip_anomalous_user_activity_risk` |
+| Azure AD adversary-in-the-middle token theft | Entra Identity Protection: `wip_aitm_token_theft_risk` |
+| Azure AD suspicious inbox forwarding | Entra Identity Protection: `wip_suspicious_inbox_forwarding_risk` |
+| Azure AD sign-in from a risky IP address | Entra Identity Protection: `wip_risky_ip_risk` |
+| Azure AD user-reported suspicious activity | Entra Identity Protection: `wip_user_reported_suspicious_risk` |
+| Azure AD suspicious API traffic | Entra Identity Protection: `wip_suspicious_api_traffic_risk` |
+| Azure AD suspicious sending patterns | Entra Identity Protection: `wip_suspicious_sending_patterns_risk` |
+| Azure AD suspicious inbox manipulation rules (legacy) | Entra Identity Protection: `wip_inbox_manipulation_rules_risk` |
+| Azure AD generic risk detection | Entra Identity Protection: `wip_generic_risk` |
+| Azure AD workload identity leaked credentials | Entra Identity Protection: `wip_sp_leaked_credentials` |
+| Azure AD malicious application detected | Entra Identity Protection: `wip_sp_malicious_application` |
+| Azure AD workload identity suspicious sign-ins | Entra Identity Protection: `wip_sp_suspicious_signins` |
+| Azure AD anomalous service principal activity | Entra Identity Protection: `wip_sp_anomalous_activity` |
+| Azure AD admin confirmed service principal compromised | Entra Identity Protection: `wip_sp_admin_confirmed_compromised` |
+| Azure AD workload identity threat intelligence risk | Entra Identity Protection: `wip_sp_threat_intel` |
 
 ## Cloud
 

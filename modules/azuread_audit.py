@@ -1488,7 +1488,7 @@ SCENARIOS.update({
     "wip_application_removed": scenario_sp_removed,
     "wip_service_principal_application_created": scenario_sp_created,
     "wip_azure_domain_verification": scenario_unverified_domain_added,
-    "wip_domain_authentication_change": scenario_domain_authentication_change,
+    "domain_authentication_change": scenario_domain_authentication_change,
     "wip_account_disabled": scenario_account_disabled,
     "wip_mfa_state_disabled": scenario_mfa_state_disabled,
     "wip_delegated_permission_grant": scenario_delegated_permission_grant,
@@ -1543,7 +1543,7 @@ ANALYTIC_ALERTS = {
     "wip_service_principal_application_created": "Azure Service principal/Application creation",
     "wip_azure_domain_verification": "A new Azure email domain verification was requested",
     # Ported from feature/batched-sends; alert names from the scenarios' docstrings.
-    "wip_domain_authentication_change": "Azure domain federation settings modification",
+    "domain_authentication_change": "Azure domain federation settings modification",
     "wip_account_disabled": "Azure AD account disabled",
     "wip_mfa_state_disabled": "Azure AD per-user MFA state change",
     "wip_delegated_permission_grant": "Azure AD delegated permission grant",
