@@ -16,8 +16,6 @@ The cache is a subset of the lookup taken in the same run, so every cached domai
 lookup. Re-run after XTI updates; indicators that expire drop out of both.
 """
 import argparse
-import contextlib
-import io
 import json
 import os
 import sys
@@ -50,7 +48,7 @@ def _sample(c, category):
                    if r.get("value")})
 
 
-def sync():
+def sync(out=print):
     c = XsiamClient()
     c.xql_query(SYNC_QUERY, minutes_back=60, limit=1)
     counts = c.xql_query(f"dataset = {LOOKUP} | comp count() as n by type, verdict, category"
@@ -63,10 +61,10 @@ def sync():
     cache = {"lookup": LOOKUP, "domains": {cat: _sample(c, cat) for cat in cats}, "ips": ips}
     with open(CACHE, "w", encoding="utf-8") as f:
         json.dump(cache, f, indent=1)
-    print(f"lookup {LOOKUP}: {sum(r['n'] for r in counts)} indicators")
+    out(f"lookup {LOOKUP}: {sum(r['n'] for r in counts)} indicators")
     for r in counts[:12]:
-        print(f"  {r['n']:7d}  {r.get('type')}/{r.get('verdict')}/{r.get('category')}")
-    print(f"cache {os.path.basename(CACHE)}: " +
+        out(f"  {r['n']:7d}  {r.get('type')}/{r.get('verdict')}/{r.get('category')}")
+    out(f"cache {os.path.basename(CACHE)}: " +
           ", ".join(f"{k} {len(v)}" for k, v in cache["domains"].items()) + f", malicious IPs {len(ips)}")
 
 
@@ -104,12 +102,14 @@ def start_background_sync(log=print):
                 log(f"[threat-intel] XTI lookup sync off: {e}")
                 return
             try:
-                buf = io.StringIO()
-                with contextlib.redirect_stdout(buf):
-                    sync()
+                # Collect sync()'s lines rather than redirect_stdout: that swaps sys.stdout for the
+                # whole process, so while this thread synced, the simulator's own start-up output
+                # and menu went into the buffer and the console looked hung (2026-12-15).
+                lines = []
+                sync(out=lines.append)
                 from modules import threat_domains
                 threat_domains.reload_xti()
-                log("[threat-intel] " + buf.getvalue().strip().splitlines()[-1])
+                log("[threat-intel] " + (lines[-1] if lines else "XTI lookup synced"))
             except Exception as e:
                 log(f"[threat-intel] XTI lookup sync failed (keeping the existing cache): {e}")
             time.sleep(hours * 3600)
