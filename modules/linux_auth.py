@@ -104,7 +104,7 @@ _THREATS = [
     {"event": "path_hijack",       "weight": 4},
     {"event": "selinux_permissive", "weight": 4},
     {"event": "clock_change",      "weight": 3},
-    {"event": "wip_sudo_group_add",    "weight": 6},
+    {"event": "sudo_group_add",    "weight": 6},
     {"event": "systemd_persistence", "weight": 6},
     {"event": "faillock_lockout",  "weight": 6},
     {"event": "privileged_container", "weight": 4},
@@ -915,7 +915,7 @@ def _admin_extra(seq, config, ctx, user, tty):
             seq.add(_AUTH, _INFO, f"usermod[{mpid}]", "add 'deploy' to shadow group 'docker'")
             _sudo_end(seq)
     elif roll < 0.18 and _dept(config, ctx, user) == "IT":
-        # A new admin added to the local admin group by IT (twin of wip_sudo_group_add).
+        # A new admin added to the local admin group by IT (twin of sudo_group_add).
         mates = [u for u in _linux_people(config, ctx)
                  if u != user and _dept(config, ctx, u) in ("IT", "DevOps")]
         if mates:
@@ -3385,7 +3385,7 @@ _THREAT_FUNCS = {
     "path_hijack":       _t_path_hijack,
     "selinux_permissive": _t_selinux_permissive,
     "clock_change":      _t_clock_change,
-    "wip_sudo_group_add":    _t_sudo_group_add,
+    "sudo_group_add":    _t_sudo_group_add,
     "systemd_persistence": _t_systemd_persistence,
     "faillock_lockout":  _t_faillock_lockout,
     "privileged_container": _t_privileged_container,

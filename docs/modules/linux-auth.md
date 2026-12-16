@@ -130,7 +130,7 @@ clock.
     sessions opened from the Ansible server's address instead of the person's computer.
     Also a single failed `su -` before the person falls back to `sudo -i` (twin of
     `su_brute`), and `usermod -aG docker deploy` adding the local service account to
-    a group once per app/CI server (twin of `wip_sudo_group_add`).
+    a group once per app/CI server (twin of `sudo_group_add`).
   - **A config-management sweep:** the Ansible control node opening a short publickey
     session on 5–10 servers within seconds (fact gather) — the false-positive neighbour of
     `internal_ssh_scan`: same many-hosts-one-source shape, but authenticated and from
@@ -241,7 +241,7 @@ on them has been seen to alert. Pacing follows `threat_generation_levels`, like 
 | `firewall_disable` | `ufw disable`, or `systemctl disable --now firewalld` on RHEL (reload, Stopping, Stopped `firewalld - dynamic firewall daemon`) |
 | `selinux_permissive` | `setenforce 0` with the `MAC_STATUS enforcing=0 old_enforcing=1` record (RHEL) |
 | `clock_change` | `date -s` or `timedatectl set-time`, then chronyd's `Backward/Forward time jump detected!` |
-| `wip_sudo_group_add` | `gpasswd -a` putting the person or a colleague outside IT/DevOps in `sudo`/`wheel` (the three shadow-utils lines) |
+| `sudo_group_add` | `gpasswd -a` putting the person or a colleague outside IT/DevOps in `sudo`/`wheel` (the three shadow-utils lines) |
 | `systemd_persistence` | a unit written with `tee /etc/systemd/system/<name>.service`, `daemon-reload`, `enable --now`, then `Started <unit>.` with no description |
 | `faillock_lockout` | repeated sssd password failures on RHEL until `pam_faillock(sshd:auth): Consecutive login failures for user … account temporarily locked`, then refused retries |
 | `privileged_container` | `docker run --rm -it --privileged -v /:/host <image> chroot /host`, the container's veth up, then down |

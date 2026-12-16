@@ -1674,7 +1674,7 @@ _WAVE3 = [
             "Treat linux_host's timestamps after the change as unreliable.",
             tune="exclude a lab host that is reset by hand on linux_host.")),
 
-    _w2("sudo_group_self_grant", "wip_sudo_group_add",
+    _w2("sudo_group_self_grant", "sudo_group_add",
         title="User Added Themselves to the Local Admin Group (sudo/wheel)",
         category="PRIVILEGE_ESCALATION", tactic="TA0004 - Privilege Escalation",
         techniques=["T1098 - Account Manipulation"],
@@ -1932,13 +1932,13 @@ _WAVE3 = [
             "Find how the command was planted (cron, unit, profile) and remove it.",
             tune="exclude an internal test listener on remote_ip.")),
 
-    # The other half of wip_sudo_group_add: the grant names a colleague who has no Linux login.
+    # The other half of sudo_group_add: the grant names a colleague who has no Linux login.
     # Logins stand in for directory data: everyone IT legitimately makes an admin already
     # signs in to Linux, so "no sshd Accepted for the member in the 7 days before" is the
     # department check the log can make.
     dict(
         event="sudo_group_grant_no_linux_login",
-        threat="wip_sudo_group_add",
+        threat="sudo_group_add",
         title="Admin Group Granted to an Account With No Linux Login (sudo/wheel)",
         category="PRIVILEGE_ESCALATION", tactic="TA0004 - Privilege Escalation",
         techniques=["T1098 - Account Manipulation"],
