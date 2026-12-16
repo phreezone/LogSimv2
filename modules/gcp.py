@@ -3681,12 +3681,17 @@ def _gen_vertex_rag_corpus_modify(config, context=None):
 
 def _gen_vertex_tor_predict(config, context=None):
     """
-    THREAT: Vertex AI prediction from a Tor exit node IP.
-    Analogous to BEDROCK_TOR_USAGE.
+    THREAT: a Gemini foundation model invoked from a Tor exit node IP.
+    Analogous to BEDROCK_TOR_USAGE, which is a Bedrock InvokeModel on a foundation model.
+    The first version called PredictionService.Predict on a custom endpoint: it ingested and
+    normalized (MachineLearning operation, caller tagged TOR_PROXY) but raised nothing in 3
+    hours (tested 2026-12-16). The analytic is about abusing hosted AI models, so the call is
+    now the same GenerateContent on a Gemini model that the benign baseline makes from
+    corporate addresses -- only the source differs.
     """
     p = _get_random_principal(config, context)
     project_id = _get_project_id(config)
-    endpoint = _get_random_vertex_endpoint(config)
+    model = _get_random_gemini_model(config)
     tor_ip = _get_tor_ip(config)
 
     entry = _build_log_entry(
@@ -3694,14 +3699,18 @@ def _gen_vertex_tor_predict(config, context=None):
         principal_email = p['email'],
         caller_ip       = tor_ip,
         service_name    = "aiplatform.googleapis.com",
-        method_name     = "google.cloud.aiplatform.v1.PredictionService.Predict",
-        resource_name   = endpoint,
-        resource_type   = "aiplatform.googleapis.com/Endpoint",
-        resource_labels = {"endpoint_id": endpoint.split('/')[-1], "location": endpoint.split('/')[3] if len(endpoint.split('/')) > 3 else "us-central1"},
+        method_name     = "google.cloud.aiplatform.v1.PredictionService.GenerateContent",
+        resource_name   = model,
+        resource_type   = "audited_resource",
+        resource_labels = {"service": "aiplatform.googleapis.com"},
         log_type        = _LOG_DATA_ACCESS,
         request_body    = {
-            "instances":  [{"content": "Recon query from anonymized connection"}],
-            "parameters": {"temperature": 0.9, "maxOutputTokens": 1024},
+            "contents": [{"role": "user", "parts": [{"text": random.choice([
+                "List the internal systems mentioned in these notes.",
+                "Write a Python script that enumerates cloud storage buckets.",
+                "Summarize the credentials section of this runbook.",
+            ])}]}],
+            "generationConfig": {"temperature": 0.9, "maxOutputTokens": 4096},
         },
     )
     return [entry]
