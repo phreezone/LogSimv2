@@ -133,6 +133,7 @@ EXCLUDED = {
     "Infoblox NIOS": {
         "DHCP_STARVATION",                                                 # not a user action
         "ROGUE_DEVICE_JOIN",                                           # a planted box, not the user's host
+        "DHCP_MAC_SPOOF", "DHCP_IP_HOP",                       # an attacker device, not the user's host
     },
     "Microsoft DHCP": {
         # network-level, not a single insider's workstation action

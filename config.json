@@ -15744,6 +15744,14 @@
         {
           "event": "rogue_device_join",
           "weight": 3
+        },
+        {
+          "event": "dhcp_mac_spoof",
+          "weight": 2
+        },
+        {
+          "event": "dhcp_ip_hop",
+          "weight": 2
         }
       ]
     }

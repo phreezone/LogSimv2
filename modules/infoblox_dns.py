@@ -844,6 +844,55 @@ def _generate_rogue_device_join(config, client_ip=None, session_context=None):
     return _headless_join(config, ip, mac)
 
 
+def _dora(config, ip, mac, hostname, relay):
+    """A full DISCOVER/OFFER/REQUEST/ACK exchange for a client that sends a hostname."""
+    txid = hex(random.randint(0, 2**32))
+    return [_build_dhcp_log(config, s, "255.255.255.255" if s == "DHCPDISCOVER" else ip,
+                            mac, hostname, txid, relay)
+            for s in ("DHCPDISCOVER", "DHCPOFFER", "DHCPREQUEST", "DHCPACK")]
+
+
+def _generate_dhcp_mac_spoof(config, client_ip=None, session_context=None):
+    """
+    Hostname impersonation: an attacker's box claims a real workstation's name
+    (option 12) to blend into DHCP/DDNS records and inventory. The genuine host
+    renews its lease from its own stable MAC; minutes later a laptop with a
+    different, randomised (locally administered) MAC takes a free address on the
+    same scope under the same hostname. Hunt: one hostname behind two MACs.
+    """
+    ip, mac, host, txid, relay = _get_random_dhcp_client_details(config, session_context)
+    base = ip.rsplit(".", 1)[0]
+    rogue_ip  = f"{base}.{random.randint(220, 250)}"
+    rogue_mac = ":".join([f"{(random.randint(0, 255) & 0xFE) | 0x02:02x}"]
+                         + [f"{random.randint(0, 255):02x}" for _ in range(5)])
+    print(f"    - Infoblox Module simulating: DHCP hostname spoof ({host}: {mac} and {rogue_mac})")
+    genuine = [_build_dhcp_log(config, "DHCPREQUEST", ip, mac, host, txid, relay, renewal=True),
+               _build_dhcp_log(config, "DHCPACK", ip, mac, host, txid, relay)]
+    return genuine + _dora(config, rogue_ip, rogue_mac, host, relay)
+
+
+def _generate_dhcp_ip_hop(config, client_ip=None, session_context=None):
+    """
+    Scope hopping: one attacker laptop (default Windows name, randomised MAC)
+    moves across VLANs -- a trunked wall port or VLAN-hopping -- and takes a
+    lease on three different user scopes within minutes. Hunt: one MAC behind
+    several IPs on different relays.
+    """
+    # User scopes only: server VLANs (10.x) hand out no dynamic leases.
+    nets = [n for n in config.get('internal_networks', ['192.168.1.0/24'])
+            if n.endswith('/24') and n.startswith('192.168.')] or ['192.168.1.0/24']
+    scopes = random.sample(nets, k=min(3, len(nets)))
+    mac  = ":".join([f"{(random.randint(0, 255) & 0xFE) | 0x02:02x}"]
+                    + [f"{random.randint(0, 255):02x}" for _ in range(5)])
+    host = "DESKTOP-" + "".join(random.choices("ABCDEFGHJKLMNPQRSTUVWXYZ0123456789", k=7))
+    print(f"    - Infoblox Module simulating: DHCP scope hop ({mac} across {len(scopes)} scopes)")
+    logs = []
+    for net in scopes:
+        base = str(ip_network(net, strict=False).network_address).rsplit('.', 1)[0]
+        logs += _dora(config, f"{base}.{random.randint(220, 250)}", mac, host, f"{base}.1")
+    return logs
+
+
 def _dhcp_server_ip(config, key=None):
     """The appliance serving DHCP for `key` -- the same member that serves its DNS."""
     return _appliance(config, key)[1]
@@ -1700,6 +1749,8 @@ _SCENARIO_FUNCTIONS = {
     "DNS_REBINDING":   _generate_dns_rebinding,
     "PTR_SWEEP":       _generate_ptr_sweep,
     "ROGUE_DEVICE_JOIN": _generate_rogue_device_join,
+    "DHCP_MAC_SPOOF": _generate_dhcp_mac_spoof,
+    "DHCP_IP_HOP":    _generate_dhcp_ip_hop,
 }
 
 
@@ -1744,6 +1795,8 @@ def _generate_threat_log(config, session_context=None, forced_event=None):
             {"event": "dns_rebinding",     "weight": 5},
             {"event": "ptr_sweep",         "weight": 4},
             {"event": "rogue_device_join", "weight": 3},
+            {"event": "dhcp_mac_spoof", "weight": 2},
+            {"event": "dhcp_ip_hop",    "weight": 2},
         ]
 
     threat_type = random.choices(
@@ -1776,6 +1829,10 @@ def _generate_threat_log(config, session_context=None, forced_event=None):
         content = _generate_ptr_sweep(config, client_ip, session_context)
     elif threat_type == "rogue_device_join":
         content = _generate_rogue_device_join(config, client_ip, session_context)
+    elif threat_type == "dhcp_mac_spoof":
+        content = _generate_dhcp_mac_spoof(config, client_ip, session_context)
+    elif threat_type == "dhcp_ip_hop":
+        content = _generate_dhcp_ip_hop(config, client_ip, session_context)
     else:
         return None
     return (content, threat_type.upper())
