@@ -19,6 +19,7 @@ import sys
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _ROOT)
+from integrations.rule_generator_common import flatten_alert_host, merge_into_bundle, report, verify  # noqa: E402
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 _IMPORTS = os.path.join(_ROOT, "XSIAM imports")
@@ -476,7 +477,7 @@ def _key(r):
     return ["esxi_host"] + [b.strip() for b in r.get("by", "").split(",") if b.strip()]
 
 
-def build(r):
+def _build_rule(r):
     name = _PREFIX + r["title"]
     key = _key(r)
     mitre = "; ".join(r["techniques"])
@@ -524,6 +525,19 @@ def build(r):
     }
 
 
+def build(r):
+    return flatten_alert_host(_build_rule(r))
+
+
+def _file_name(r):
+    return f"esxi_{r['event']}.json"
+
+
+def verify_generated():
+    """Differences between this generator's output and the committed JSON."""
+    return verify([build(r) for r in RULES], _IMPORTS, [_file_name(r) for r in RULES])
+
+
 def _bundle_path():
     return os.path.join(_IMPORTS, "bundle.json")
 
@@ -531,17 +545,11 @@ def _bundle_path():
 def write():
     rules = [build(r) for r in RULES]
     for r, rule in zip(RULES, rules):
-        with open(os.path.join(_IMPORTS, f"esxi_{r['event']}.json"), "w", encoding="utf-8") as f:
+        with open(os.path.join(_IMPORTS, _file_name(r)), "w", encoding="utf-8") as f:
             json.dump([rule], f, indent=2)
             f.write("\n")
-    with open(_bundle_path(), encoding="utf-8") as f:
-        bundle = json.load(f)
-    names = {r["name"] for r in rules}
-    bundle = [b for b in bundle if b.get("name") not in names] + rules
-    with open(_bundle_path(), "w", encoding="utf-8") as f:
-        json.dump(bundle, f, indent=2)
-        f.write("\n")
-    print(f"wrote {len(rules)} rule files + bundle.json ({len(bundle)} rules)")
+    total = merge_into_bundle(_bundle_path(), rules)
+    print(f"wrote {len(rules)} rule files + bundle.json ({total} rules)")
 
 
 def check(minutes):
@@ -561,6 +569,11 @@ def check(minutes):
 
 
 def apply():
+    diffs = verify_generated()
+    if diffs:   # pushing now would deploy rules the committed JSON does not hold
+        report("ESXi rules", diffs)
+        print("Refusing to apply: bring the generator and the JSON back in sync first.")
+        return 2
     from integrations.xsiam_client import XsiamClient
     c = XsiamClient()
     live = {r["name"]: r for r in c.get_correlation_rules()}
@@ -595,7 +608,11 @@ def main():
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--minutes", type=int, default=7 * 1440, help="--check window (default 7 days)")
     ap.add_argument("--apply", action="store_true")
+    ap.add_argument("--verify", action="store_true",
+                    help="exit 1 if the committed JSON differs from this generator's output")
     args = ap.parse_args()
+    if args.verify:
+        return report("ESXi rules", verify_generated())
     if args.check:
         return check(args.minutes)
     if args.apply:

@@ -21,6 +21,7 @@ import sys
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _ROOT)
+from integrations.rule_generator_common import flatten_alert_host, merge_into_bundle, report, verify  # noqa: E402
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 _IMPORTS = os.path.join(_ROOT, "XSIAM imports")
@@ -1697,9 +1698,9 @@ _WAVE3 = [
                          "SignalBench T1098.",
             observed="IT adds colleagues to sudo/wheel by hand now and then (51 benign grants in 14 "
                      "simulated days), always someone else; nobody legitimately grants themselves "
-                     "root. A grant to a colleague from a department without Linux access is the "
-                     "other half of the threat, and needs directory data the log does not carry.",
-            measured="Benign 14 simulated days (878,173 lines, every hour at peak): 51 admin-group grants by IT, all to a colleague, so 0 self-grants. The threat grants itself 40% of the time (the rest name a colleague without Linux access, which needs directory data). >= 1: 0 benign windows, 40% of 300 fires (every self-grant)."),
+                     "root. A grant to a colleague without Linux access is the other half of the "
+                     "threat, covered by 'Admin Group Granted to an Account With No Linux Login'.",
+            measured="Benign 14 simulated days (878,173 lines, every hour at peak): 51 admin-group grants by IT, all to a colleague, so 0 self-grants. The threat grants itself 40% of the time (the rest name a colleague without Linux access, caught by the no-Linux-login rule). >= 1: 0 benign windows, 40% of 300 fires (every self-grant)."),
         what="A person used sudo to add their own account to the local admin group (sudo, wheel or "
              "admin) on a Linux host.",
         why="Admin group membership is permanent root through sudo; granting it to yourself turns "
@@ -1930,6 +1931,78 @@ _WAVE3 = [
             "Read remote_ip and check firewall and DNS logs for the session and domain.",
             "Find how the command was planted (cron, unit, profile) and remove it.",
             tune="exclude an internal test listener on remote_ip.")),
+
+    # The other half of wip_sudo_group_add: the grant names a colleague who has no Linux login.
+    # Logins stand in for directory data: everyone IT legitimately makes an admin already
+    # signs in to Linux, so "no sshd Accepted for the member in the 7 days before" is the
+    # department check the log can make.
+    dict(
+        event="sudo_group_grant_no_linux_login",
+        threat="wip_sudo_group_add",
+        title="Admin Group Granted to an Account With No Linux Login (sudo/wheel)",
+        category="PRIVILEGE_ESCALATION", tactic="TA0004 - Privilege Escalation",
+        techniques=["T1098 - Account Manipulation"],
+        severity="SEV_030_MEDIUM",
+        keys=["member"], span="7d",
+        search_window="7 days", crontab="0 * * * *", suppression_duration="24 hours",
+        raw_query=(
+            "// One alert per member added to sudo/wheel/admin in the last 70 minutes who had no\n"
+            "// successful SSH login to any Linux host in the 7 days before the grant; suppressed per\n"
+            "// member for 24 hours. No count threshold: one such grant is the event.\n"
+            "// Measured 2026-12-16 over 30 days: 151 grants to a colleague; all 149 by IT to IT/DevOps\n"
+            "// staff went to people with a Linux login at most 1 day earlier, and both threat grants\n"
+            "// (to Support staff) went to accounts with no Linux login in 30 days. 7-day pre-flight: 1\n"
+            "// threat, 0 benign. Exclude on: member (a new hire made admin before their first login).\n"
+            f"dataset = {_DATASET}\n"
+            f'| filter _raw_log ~= "{_SUDO_LINE}\\S*(?:gpasswd -a \\S+ (?:sudo|wheel|admin)$|'
+            r'usermod -a?G (?:sudo|wheel|admin) \S+$)" or _raw_log ~= "sshd\[\d+\]: Accepted \S+ for \S+ from"' "\n"
+            r'| alter granted = coalesce(arrayindex(regextract(_raw_log, "gpasswd -a (\S+) (?:sudo|wheel|admin)$"), 0), '
+            r'arrayindex(regextract(_raw_log, "usermod -a?G (?:sudo|wheel|admin) (\S+)$"), 0)),' "\n"
+            r'        login_user = arrayindex(regextract(_raw_log, "sshd\[\d+\]: Accepted \S+ for (\S+) from"), 0)' "\n"
+            "| alter member = coalesce(granted, login_user),\n"
+            "        grant_time = if(granted != null, _time, null),\n"
+            "        login_time = if(login_user != null, _time, null),\n"
+            f"        grant_host = if(granted != null, {_HOST}, null),\n"
+            r'        actor_user = if(granted != null, arrayindex(regextract(_raw_log, "sudo:\s+(\S+)\s+:\s"), 0), null),' "\n"
+            r'        sudo_command = if(granted != null, arrayindex(regextract(_raw_log, "COMMAND=(.*)$"), 0), null),' "\n"
+            r'        admin_group = if(granted != null, coalesce(arrayindex(regextract(_raw_log, "gpasswd -a \S+ (sudo|wheel|admin)$"), 0), '
+            r'arrayindex(regextract(_raw_log, "usermod -a?G (sudo|wheel|admin) "), 0)), null),' "\n"
+            "        grant_log = if(granted != null, _raw_log, null)\n"
+            "| filter member != null\n"
+            "| comp max(grant_time) as last_grant,\n"
+            "       min(login_time) as first_login,\n"
+            "       count(login_time) as linux_logins_7d,\n"
+            "       values(grant_host) as linux_host,\n"
+            "       values(actor_user) as actors,\n"
+            "       values(admin_group) as groups,\n"
+            "       values(sudo_command) as commands,\n"
+            "       values(grant_log) as events_seen\n"
+            "       by member\n"
+            '| filter last_grant != null and timestamp_diff(current_time(), last_grant, "MINUTE") <= 70\n'
+            "         and (first_login = null or first_login > last_grant)\n"
+            '| alter linux_host = arraystring(linux_host, ", "), actors = arraystring(actors, ", "),\n'
+            '        groups = arraystring(groups, ", "), commands = arraystring(commands, "\\n"),\n'
+            '        events_seen = arraystring(events_seen, "\\n")\n'),
+        alert_fields={"agent_hostname": "linux_host", "actor_effective_username": "actors",
+                      "user_name": "member",
+                      "action_process_image_command_line": "commands", "action_evtlog_message": "events_seen"},
+        provenance=dict(
+            corroborated="Admin rights granted to an account that never uses the system is the "
+                         "'privileged group change for an unexpected member' detection (Elastic "
+                         "'user added to privileged group', MS Defender for Identity); SignalBench T1098.",
+            observed="IT adds IT/DevOps colleagues to sudo/wheel, and those people sign in to Linux "
+                     "daily. The threat adds someone from a department that holds no Linux login, "
+                     "so the member's own SSH history is the directory check."),
+        what="Someone used sudo to add an account to the local admin group (sudo, wheel or admin) "
+             "on a Linux host, and that account had not logged in to any Linux host in the "
+             "previous 7 days.",
+        why="Admins are granted to people who already work on the servers. Root rights for an "
+            "account that never signs in to Linux point to a planted backdoor account or a "
+            "colleague's credentials being set up for later use.",
+        investigate=_inv(
+            "Read actors and commands for who made the grant, and check for an access request.",
+            "Ask member's manager whether they need Linux admin rights; remove the membership if not.",
+            tune="exclude a new hire made admin before their first login on member.")),
 ]
 RULES += _WAVE3
 
@@ -1976,7 +2049,7 @@ _SEV_LABEL = {"SEV_010_INFO": "Informational", "SEV_020_LOW": "Low",
               "SEV_030_MEDIUM": "Medium", "SEV_040_HIGH": "High", "SEV_050_CRITICAL": "Critical"}
 
 
-def build(r):
+def _build_rule(r):
     name = r.get("prefix", _PREFIX) + r["title"]
     keys = r["keys"]
     mitre = "; ".join(r["techniques"])
@@ -2008,12 +2081,12 @@ def build(r):
         "alert_domain": "DOMAIN_SECURITY",
         "alert_fields": dict(r["alert_fields"]),
         "execution_mode": "SCHEDULED",
-        "search_window": "1 hours",
+        "search_window": r.get("search_window", "1 hours"),
         "simple_schedule": "10 minutes",
         "timezone": "America/New_York",
-        "crontab": "*/10 * * * *",
+        "crontab": r.get("crontab", "*/10 * * * *"),
         "suppression_enabled": True,
-        "suppression_duration": "1 hours",
+        "suppression_duration": r.get("suppression_duration", "1 hours"),
         "suppression_fields": list(keys),
         "dataset": "alerts",
         "user_defined_severity": None,
@@ -2027,6 +2100,19 @@ def build(r):
     }
 
 
+def build(r):
+    return flatten_alert_host(_build_rule(r))
+
+
+def _file_name(r):
+    return f"linux_{r['event']}.json"
+
+
+def verify_generated():
+    """Differences between this generator's output and the committed JSON."""
+    return verify([build(r) for r in RULES], _IMPORTS, [_file_name(r) for r in RULES])
+
+
 def _bundle_path():
     return os.path.join(_IMPORTS, "bundle.json")
 
@@ -2034,17 +2120,11 @@ def _bundle_path():
 def write():
     rules = [build(r) for r in RULES]
     for r, rule in zip(RULES, rules):
-        with open(os.path.join(_IMPORTS, f"linux_{r['event']}.json"), "w", encoding="utf-8") as f:
+        with open(os.path.join(_IMPORTS, _file_name(r)), "w", encoding="utf-8") as f:
             json.dump([rule], f, indent=2)
             f.write("\n")
-    with open(_bundle_path(), encoding="utf-8") as f:
-        bundle = json.load(f)
-    names = {r["name"] for r in rules}
-    bundle = [b for b in bundle if b.get("name") not in names] + rules
-    with open(_bundle_path(), "w", encoding="utf-8") as f:
-        json.dump(bundle, f, indent=2)
-        f.write("\n")
-    print(f"wrote {len(rules)} rule files + bundle.json ({len(bundle)} rules)")
+    total = merge_into_bundle(_bundle_path(), rules)
+    print(f"wrote {len(rules)} rule files + bundle.json ({total} rules)")
 
 
 def check(minutes):
@@ -2064,6 +2144,11 @@ def check(minutes):
 
 
 def apply():
+    diffs = verify_generated()
+    if diffs:   # pushing now would deploy rules the committed JSON does not hold
+        report("Linux rules", diffs)
+        print("Refusing to apply: bring the generator and the JSON back in sync first.")
+        return 2
     from integrations.xsiam_client import XsiamClient
     c = XsiamClient()
     live = {r["name"]: r for r in c.get_correlation_rules()}
@@ -2098,7 +2183,11 @@ def main():
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--minutes", type=int, default=7 * 1440)
     ap.add_argument("--apply", action="store_true")
+    ap.add_argument("--verify", action="store_true",
+                    help="exit 1 if the committed JSON differs from this generator's output")
     args = ap.parse_args()
+    if args.verify:
+        return report("Linux rules", verify_generated())
     if args.check:
         return check(args.minutes)
     if args.apply:

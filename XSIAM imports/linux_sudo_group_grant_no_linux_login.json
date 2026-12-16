@@ -1,0 +1,44 @@
+[
+  {
+    "name": "Linux \u2014 Admin Group Granted to an Account With No Linux Login (sudo/wheel)",
+    "severity": "SEV_030_MEDIUM",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: Admin rights granted to an account that never uses the system is the 'privileged group change for an unexpected member' detection (Elastic 'user added to privileged group', MS Defender for Identity); SignalBench T1098.\n//   Observed: IT adds IT/DevOps colleagues to sudo/wheel, and those people sign in to Linux daily. The threat adds someone from a department that holds no Linux login, so the member's own SSH history is the directory check.\n//   Source linux_linux_raw is raw-body (unmodelled): fields are regex-extracted from\n//   _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\n// One alert per member added to sudo/wheel/admin in the last 70 minutes who had no\n// successful SSH login to any Linux host in the 7 days before the grant; suppressed per\n// member for 24 hours. No count threshold: one such grant is the event.\n// Measured 2026-12-16 over 30 days: 151 grants to a colleague; all 149 by IT to IT/DevOps\n// staff went to people with a Linux login at most 1 day earlier, and both threat grants\n// (to Support staff) went to accounts with no Linux login in 30 days. 7-day pre-flight: 1\n// threat, 0 benign. Exclude on: member (a new hire made admin before their first login).\ndataset = linux_linux_raw\n| filter _raw_log ~= \"sudo:\\s+\\S+ : (?:user NOT in sudoers ; )?TTY=\\S+ ; PWD=\\S+ ; USER=root ; COMMAND=\\S*(?:gpasswd -a \\S+ (?:sudo|wheel|admin)$|usermod -a?G (?:sudo|wheel|admin) \\S+$)\" or _raw_log ~= \"sshd\\[\\d+\\]: Accepted \\S+ for \\S+ from\"\n| alter granted = coalesce(arrayindex(regextract(_raw_log, \"gpasswd -a (\\S+) (?:sudo|wheel|admin)$\"), 0), arrayindex(regextract(_raw_log, \"usermod -a?G (?:sudo|wheel|admin) (\\S+)$\"), 0)),\n        login_user = arrayindex(regextract(_raw_log, \"sshd\\[\\d+\\]: Accepted \\S+ for (\\S+) from\"), 0)\n| alter member = coalesce(granted, login_user),\n        grant_time = if(granted != null, _time, null),\n        login_time = if(login_user != null, _time, null),\n        grant_host = if(granted != null, arrayindex(regextract(_raw_log, \"^<\\d+>\\S+\\s+(\\S+)\\s\"), 0), null),\n        actor_user = if(granted != null, arrayindex(regextract(_raw_log, \"sudo:\\s+(\\S+)\\s+:\\s\"), 0), null),\n        sudo_command = if(granted != null, arrayindex(regextract(_raw_log, \"COMMAND=(.*)$\"), 0), null),\n        admin_group = if(granted != null, coalesce(arrayindex(regextract(_raw_log, \"gpasswd -a \\S+ (sudo|wheel|admin)$\"), 0), arrayindex(regextract(_raw_log, \"usermod -a?G (sudo|wheel|admin) \"), 0)), null),\n        grant_log = if(granted != null, _raw_log, null)\n| filter member != null\n| comp max(grant_time) as last_grant,\n       min(login_time) as first_login,\n       count(login_time) as linux_logins_7d,\n       values(grant_host) as linux_host,\n       values(actor_user) as actors,\n       values(admin_group) as groups,\n       values(sudo_command) as commands,\n       values(grant_log) as events_seen\n       by member\n| filter last_grant != null and timestamp_diff(current_time(), last_grant, \"MINUTE\") <= 70\n         and (first_login = null or first_login > last_grant)\n| alter linux_host = arraystring(linux_host, \", \"), actors = arraystring(actors, \", \"),\n        groups = arraystring(groups, \", \"), commands = arraystring(commands, \"\\n\"),\n        events_seen = arraystring(events_seen, \"\\n\")\n",
+    "is_enabled": true,
+    "description": "Someone used sudo to add an account to the local admin group (sudo, wheel or admin) on a Linux host, and that account had not logged in to any Linux host in the previous 7 days.",
+    "alert_name": "Linux \u2014 Admin Group Granted to an Account With No Linux Login (sudo/wheel) on $member",
+    "alert_category": "PRIVILEGE_ESCALATION",
+    "alert_type": null,
+    "alert_description": "What fired: Someone used sudo to add an account to the local admin group (sudo, wheel or admin) on a Linux host, and that account had not logged in to any Linux host in the previous 7 days.\n\nWhy it matters: Admins are granted to people who already work on the servers. Root rights for an account that never signs in to Linux point to a planted backdoor account or a colleague's credentials being set up for later use. Assessed severity: Medium.\n\nMITRE ATT&CK: T1098 - Account Manipulation (TA0004 - Privilege Escalation).\n\nInvestigate:\n  - Read actors and commands for who made the grant, and check for an access request.\n  - Ask member's manager whether they need Linux admin rights; remove the membership if not.\n  - Tune: exclude a new hire made admin before their first login on member.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "agent_hostname": "linux_host",
+      "actor_effective_username": "actors",
+      "user_name": "member",
+      "action_process_image_command_line": "commands",
+      "action_evtlog_message": "events_seen"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "7 days",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "0 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "24 hours",
+    "suppression_fields": [
+      "member"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0004 - Privilege Escalation": [
+        "T1098 - Account Manipulation"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  }
+]
