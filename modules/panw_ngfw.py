@@ -1092,6 +1092,17 @@ _THREAT_SIGS = {
     "moxa_tn5900": (97630, "Moxa TN-5900 Firmware Command Injection Vulnerability", "critical", "code-execution", "vulnerability"),
     "trendnet_tew432brp": (97650, "TRENDnet TEW-432BRP Firmware Command Injection Vulnerability", "critical", "code-execution", "vulnerability"),
     "php_memcorrupt": (543004, "PHP Memory Corruption Vulnerability",         "critical", "code-execution", "vulnerability"),
+    # From Threat Vault signature details (screenshots of each signature's page): ID, name, severity, category and
+    # default action (alert) as shown there. The subtype is assumed spyware (anti-spyware C2 / scanning signatures);
+    # the Evasive ones are Advanced Threat Prevention inline-cloud-c2 signatures. App-ID, port and direction are
+    # assumed: an infected internal host over cleartext HTTP (Sliver: TLS 1.3 -> ssl/443).
+    "evasive_cs_89955": (89955, "Evasive Cobalt Strike C2 Traffic Detection", "high", "inline-cloud-c2", "spyware"),
+    "evasive_cs_89956": (89956, "Evasive Cobalt Strike C2 Traffic Detection", "high", "inline-cloud-c2", "spyware"),
+    "evasive_cs_xs_89957": (89957, "Evasive Cobalt Strike C2 Cross Session Traffic Detection", "high", "inline-cloud-c2", "spyware"),
+    "evasive_empire_89958": (89958, "Evasive Empire C2 Traffic Detection", "high", "inline-cloud-c2", "spyware"),
+    "evasive_sliver_89961": (89961, "Evasive Sliver C2 Traffic Detection", "high", "inline-cloud-c2", "spyware"),
+    "androxghost_86759": (86759, "AndroxGh0st Scanning Traffic Detection", "medium", "spyware", "spyware"),
+    "androxghost_86760": (86760, "AndroxGh0st Scanning Traffic Detection", "medium", "spyware", "spyware"),
 }
 # Signatures read from the tenant's pa440 feed (read-only query): (id, name, severity, category, subtype,
 # action, app, file_name/$misc). Every field is as the tenant row carries it; the action/app/$misc
@@ -1325,6 +1336,60 @@ for _r in _TENANT_SIGS:
     _THREAT_SIGS["t%d" % _r[0]] = _r[:5]
 _TENANT_PROFILE = {"t%d" % _r[0]: (_r[5], _r[6], _r[7]) for _r in _TENANT_SIGS}
 # Actions that end the session: the matching traffic log ends with session_end_reason=threat.
+# Spyware signatures read from Threat Vault signature details (current content, first released 2020 or later): ID, name,
+# severity, category and default action are as shown there. The subtype is assumed spyware. App-ID, port and the
+# infected-host-to-external-server shape are assumed from the signature name (HTTP -> web-browsing/80, TLS C2 -> ssl/443,
+# RAT/PlugX/miners -> unknown-tcp on their usual ports). Each signature gets one on-demand event (weight 0, never drawn in the
+# background) and the four families below carry them in the background pool.
+# (id, name, severity, category, action, kind, App-ID, ports, family)
+_SPY_CATALOG = [
+    (89950, 'Evasive HTTP C2 Traffic Detection', 'high', 'inline-cloud-c2', 'alert', 'c2', 'web-browsing', [80], 'inline'),
+    (89951, 'Inline Cloud Analyzed HTTP2 Command and Control Traffic Detection', 'high', 'inline-cloud-c2', 'alert', 'c2', 'ssl', [443], 'inline'),
+    (89952, 'Inline Cloud Analyzed SSL Command and Control Traffic Detection', 'high', 'inline-cloud-c2', 'alert', 'c2', 'ssl', [443], 'inline'),
+    (89953, 'Inline Cloud Analyzed Unknown-TCP Command and Control Traffic Detection', 'high', 'inline-cloud-c2', 'alert', 'c2', 'unknown-tcp', [4444, 8443, 9001], 'inline'),
+    (89954, 'Inline Cloud Analyzed Unknown-UDP Command and Control Traffic Detection', 'high', 'inline-cloud-c2', 'alert', 'c2', 'unknown-udp', [4444, 5000, 31337], 'inline'),
+    (89959, 'HTTP Data Exfiltration via FQDN Using Suspicious Domain', 'high', 'inline-cloud-c2', 'alert', 'exfil', 'web-browsing', [80], 'inline'),
+    (89960, 'HTTP2 Data Exfiltration via FQDN Using Suspicious Domain', 'high', 'inline-cloud-c2', 'alert', 'exfil', 'ssl', [443], 'inline'),
+    (86674, 'Possible Sliver Framework Command and Control Traffic Detection', 'low', 'command-and-control', 'alert', 'c2', 'ssl', [443], 'fw'),
+    (86680, 'Sliver Framework Command and Control Traffic Detection', 'critical', 'command-and-control', 'reset-both', 'c2', 'ssl', [443], 'fw'),
+    (86713, 'Havoc Framework Command and Control Traffic Detection', 'critical', 'hacktool', 'reset-both', 'c2', 'ssl', [443], 'fw'),
+    (86714, 'Havoc Framework Command and Control Traffic Detection', 'critical', 'hacktool', 'reset-both', 'c2', 'ssl', [443], 'fw'),
+    (86737, 'Havoc Framework Command and Control Traffic Detection', 'critical', 'hacktool', 'reset-both', 'c2', 'ssl', [443], 'fw'),
+    (87059, 'Possible Havoc Framework Command and Control Traffic Detection', 'medium', 'command-and-control', 'alert', 'c2', 'ssl', [443], 'fw'),
+    (86647, 'Brute Ratel C4 Tool Command and Control Traffic Detections', 'critical', 'hacktool', 'reset-both', 'c2', 'ssl', [443], 'fw'),
+    (86682, 'Possible Brute Ratel C4 Command and Control Traffic Detection', 'critical', 'command-and-control', 'reset-both', 'c2', 'ssl', [443], 'fw'),
+    (86687, 'Brute Ratel C4 Tool Payload Detections', 'critical', 'command-and-control', 'reset-both', 'c2', 'web-browsing', [80], 'fw'),
+    (86697, 'Brute Ratel C4 Command and Control Traffic Detection', 'low', 'command-and-control', 'alert', 'c2', 'ssl', [443], 'fw'),
+    (86710, 'Brute Ratel C4 Command and Control Traffic Detection', 'critical', 'command-and-control', 'reset-both', 'c2', 'ssl', [443], 'fw'),
+    (86746, 'Mythic Agent Apfell Command and Control Traffic Detection', 'critical', 'hacktool', 'reset-both', 'c2', 'web-browsing', [80], 'fw'),
+    (86747, 'Mythic Agent Apfell Command and Control Traffic Detection', 'critical', 'hacktool', 'reset-both', 'c2', 'web-browsing', [80], 'fw'),
+    (86750, 'Mythic Agent Apollo Command and Control Traffic Detection', 'critical', 'hacktool', 'reset-both', 'c2', 'web-browsing', [80], 'fw'),
+    (86761, 'Mythic Agent Poseidon Command and Control Traffic Detection', 'critical', 'hacktool', 'reset-both', 'c2', 'web-browsing', [80], 'fw'),
+    (86766, 'Mythic Agent Thanatos Command and Control Traffic Detection', 'critical', 'hacktool', 'reset-both', 'c2', 'web-browsing', [80], 'fw'),
+    (86767, 'Mythic Agent Medusa Command and Control Traffic Detection', 'critical', 'hacktool', 'reset-both', 'c2', 'web-browsing', [80], 'fw'),
+    (86830, 'Possible Mythic Agent Apollo Command and Control Traffic Detection', 'low', 'command-and-control', 'alert', 'c2', 'web-browsing', [80], 'fw'),
+    (86012, 'PlugX Command and Control Traffic Detection', 'critical', 'command-and-control', 'reset-both', 'c2', 'unknown-tcp', [80, 443], 'malware'),
+    (86690, 'AsyncRAT Command and Control Traffic Detection', 'critical', 'command-and-control', 'reset-both', 'c2', 'unknown-tcp', [6606, 7707, 8808], 'malware'),
+    (87112, 'Possible AsyncRAT Command and Control Traffic Detection', 'low', 'hacktool', 'alert', 'c2', 'unknown-tcp', [6606, 7707, 8808], 'malware'),
+    (85568, 'IcedID Command and Control Traffic Detection', 'critical', 'spyware', 'reset-both', 'c2', 'ssl', [443], 'malware'),
+    (86702, 'IcedID Command and Control Traffic Detection', 'critical', 'command-and-control', 'reset-both', 'c2', 'ssl', [443], 'malware'),
+    (87149, 'IcedID Command and Control Traffic Detection', 'critical', 'command-and-control', 'reset-both', 'c2', 'ssl', [443], 'malware'),
+    (86051, 'IcedID Downloader Traffic Detection', 'critical', 'downloader', 'reset-both', 'dl', 'web-browsing', [80], 'dlminer'),
+    (86673, 'IcedID Cobalt Strike Stager Download Detection', 'critical', 'spyware', 'reset-both', 'dl', 'web-browsing', [80], 'dlminer'),
+    (86876, 'Lumma Stealer Downloader Traffic Detection', 'critical', 'downloader', 'reset-both', 'dl', 'web-browsing', [80], 'dlminer'),
+    (85872, 'Possible Mirai Botnet Downloader Traffic Detection', 'low', 'downloader', 'alert', 'dl', 'web-browsing', [80], 'dlminer'),
+    (86666, 'Mirai ELF File Detection', 'critical', 'downloader', 'reset-both', 'dl', 'web-browsing', [80], 'dlminer'),
+    (21372, 'Mirai Downloader Traffic Detection', 'medium', 'downloader', 'alert', 'dl', 'web-browsing', [80], 'dlminer'),
+    (21193, 'XMRig Cryptominer Traffic Detection', 'critical', 'cryptominer', 'reset-both', 'miner', 'unknown-tcp', [3333, 4444, 5555, 7777, 14444], 'dlminer'),
+    (21379, 'XMRig Coinminer Traffic Detection', 'critical', 'cryptominer', 'reset-both', 'miner', 'unknown-tcp', [3333, 4444, 5555, 7777, 14444], 'dlminer'),
+]
+for _r in _SPY_CATALOG:
+    _THREAT_SIGS["sp%d" % _r[0]] = (_r[0], _r[1], _r[2], _r[3], "spyware")
+_SPY_BY_KEY = {"sp%d" % _r[0]: _r for _r in _SPY_CATALOG}
+_SPY_FAMILY_KEYS = {}
+for _r in _SPY_CATALOG:
+    _SPY_FAMILY_KEYS.setdefault(_r[8], []).append("sp%d" % _r[0])
+
 _SESSION_ENDING_ACTIONS = ("drop", "reset-server", "reset-client", "reset-both", "block-ip")
 
 
@@ -1679,8 +1744,17 @@ _DEFAULT_THREAT_EVENTS = [
     {"event": "threat_iax2_dos",       "weight": 1, "analytic": True, "xsiam_alert": "Digium Asterisk IAX2 Call Number Denial Of Service Vulnerability(40020)"},
     {"event": "threat_bot_backdoor_beacon", "weight": 2, "analytic": True, "xsiam_alert": "Bot: Backdoor_Win32_Agent_qxx(19900)"},
     {"event": "threat_bot_agobot_backdoor", "weight": 2, "analytic": True, "xsiam_alert": "Bot: Backdoor_Win32_Agobot_pnd_pnj(19999)"},
-    {"event": "threat_pastebin_c2",    "weight": 2, "analytic": True, "xsiam_alert": "Pastebin Command and Control Traffic Detection(21975) / Pastebin Command and Control Traffic Detection(21976) / Pastebin Command and Control Traffic Detection(21980)"},
+    {"event": "threat_pastebin_c2_21975", "weight": 1, "analytic": True, "xsiam_alert": "Pastebin Command and Control Traffic Detection(21975)"},
+    {"event": "threat_pastebin_c2_21976", "weight": 1, "analytic": True, "xsiam_alert": "Pastebin Command and Control Traffic Detection(21976)"},
+    {"event": "threat_pastebin_c2_21980", "weight": 1, "analytic": True, "xsiam_alert": "Pastebin Command and Control Traffic Detection(21980)"},
     {"event": "threat_schoolboy_downloader", "weight": 2, "analytic": True, "xsiam_alert": "Schoolboy Downloader Traffic Detection(21985)"},
+    {"event": "threat_evasive_cobalt_strike_c2_89955", "weight": 1, "analytic": True, "xsiam_alert": "Evasive Cobalt Strike C2 Traffic Detection(89955)"},
+    {"event": "threat_evasive_cobalt_strike_c2_89956", "weight": 1, "analytic": True, "xsiam_alert": "Evasive Cobalt Strike C2 Traffic Detection(89956)"},
+    {"event": "threat_evasive_cobalt_strike_cross_session_c2_89957", "weight": 1, "analytic": True, "xsiam_alert": "Evasive Cobalt Strike C2 Cross Session Traffic Detection(89957)"},
+    {"event": "threat_evasive_empire_c2_89958", "weight": 1, "analytic": True, "xsiam_alert": "Evasive Empire C2 Traffic Detection(89958)"},
+    {"event": "threat_evasive_sliver_c2_89961", "weight": 1, "analytic": True, "xsiam_alert": "Evasive Sliver C2 Traffic Detection(89961)"},
+    {"event": "threat_androxghost_scan_86759", "weight": 1, "analytic": True, "xsiam_alert": "AndroxGh0st Scanning Traffic Detection(86759)"},
+    {"event": "threat_androxghost_scan_86760", "weight": 1, "analytic": True, "xsiam_alert": "AndroxGh0st Scanning Traffic Detection(86760)"},
     {"event": "threat_php_rce",        "weight": 3, "analytic": True, "xsiam_alert": "PHP Remote Code Execution Vulnerability(97622) / PHP Remote Code Execution Vulnerability(97623) / PHP Remote Code Execution Vulnerability(97625)"},
     {"event": "threat_moxa_tn5900_injection", "weight": 1, "analytic": True, "xsiam_alert": "Moxa TN-5900 Firmware Command Injection Vulnerability(97630)"},
     {"event": "threat_trendnet_tew432brp_injection", "weight": 1, "analytic": True, "xsiam_alert": "TRENDnet TEW-432BRP Firmware Command Injection Vulnerability(97650)"},
@@ -1718,6 +1792,18 @@ _DEFAULT_THREAT_EVENTS = [
     {"event": "file_data_internal",   "weight": 3,  "analytic": False, "xsiam_alert": None},
     {"event": "file_data_ocsp",       "weight": 2,  "analytic": False, "xsiam_alert": None},
 ]
+
+# Spyware catalogue (see _SPY_CATALOG): four family events ride the pool; every signature is also its own on-demand
+# event (weight 0: never drawn in the background, listed in the dropdown).
+_DEFAULT_THREAT_EVENTS.extend([
+    {"event": "threat_c2_framework", "weight": 2, "analytic": True, "xsiam_alert": "Name(ID) of the signature hit: C2-framework signature (Sliver, Havoc, Brute Ratel, Mythic)"},
+    {"event": "threat_malware_c2", "weight": 2, "analytic": True, "xsiam_alert": "Name(ID) of the signature hit: malware C2 signature (PlugX, AsyncRAT, IcedID)"},
+    {"event": "threat_downloader_miner", "weight": 2, "analytic": True, "xsiam_alert": "Name(ID) of the signature hit: downloader or cryptominer signature"},
+    {"event": "threat_inline_cloud_c2", "weight": 1, "analytic": True, "xsiam_alert": "Name(ID) of the signature hit: inline-cloud C2 / exfiltration signature"},
+])
+_DEFAULT_THREAT_EVENTS.extend({"event": "threat_sig_%d" % _r[0], "weight": 0, "analytic": True,
+                               "xsiam_alert": "%s(%d)%s" % (_r[1], _r[0], " [low severity: may raise no alert]" if _r[2] == "low" else "")}
+                              for _r in _SPY_CATALOG)
 
 _EVENT_DISPLAY_NAMES = {e["event"]: e["event"] for e in _DEFAULT_THREAT_EVENTS}
 _DISPLAY_TO_EVENT = {}
@@ -3329,7 +3415,7 @@ def _sim_threat_bot_backdoor_beacon(config, session_context):
     return out
 
 
-def _threat_only_outbound(config, session_context, key, dst, dom, dpt, app, action, *, count, gap):
+def _threat_only_outbound(config, session_context, key, dst, dom, dpt, app, action, *, count, gap, proto=None):
     """Threat logs only (no traffic log): an infected internal host trips signature `key` `count`
     times against one external server, `gap` seconds apart, the last no later than now."""
     src, user, shost = _threat_actor(config, session_context)
@@ -3341,7 +3427,7 @@ def _threat_only_outbound(config, session_context, key, dst, dom, dpt, app, acti
         t = min(t + gap + random.randint(-5, 5), now)
         out += _threat_session(config, key, src, dst, dpt, app, action=action, end=t, suser=user,
                                shost=shost, dhost=dom, from_zone="trust", to_zone="untrust",
-                               threat_only=True)
+                               threat_only=True, proto=proto)
     return out
 
 
@@ -3352,11 +3438,12 @@ def _sim_threat_bot_agobot_backdoor(config, session_context):
                                  "reset-both", count=random.randint(2, 5), gap=random.randint(45, 90))
 
 
-def _sim_threat_pastebin_c2(config, session_context):
+def _sim_threat_pastebin_c2(config, session_context, key=None):
     """Critical spyware signature: C2 that hides in Pastebin traffic, reset-both. Threat log only.
-    One of the three signature IDs per event. The destination is the real pastebin.com (a
-    well-known site, so the resolver answer is the same everywhere); the App-ID is assumed ssl."""
-    key = random.choice(["pastebin_c2_a", "pastebin_c2_b", "pastebin_c2_c"])
+    One of the three signature IDs (random unless `key` pins one; the pool and the dropdown carry one
+    event per ID). The destination is the real pastebin.com (a well-known site, so the resolver answer
+    is the same everywhere); the App-ID is assumed ssl."""
+    key = key or random.choice(["pastebin_c2_a", "pastebin_c2_b", "pastebin_c2_c"])
     return _threat_only_outbound(config, session_context, key, resolver.answer_for("pastebin.com", config),
                                  "pastebin.com", 443, "ssl", "reset-both", count=random.randint(1, 3),
                                  gap=random.randint(60, 180))
@@ -3380,6 +3467,75 @@ def _sim_threat_schoolboy_downloader(config, session_context):
     dom, dst = _rare_ext(config, f"schoolboy|{random.random()}")
     return _threat_only_outbound(config, session_context, "schoolboy", dst, dom, 80, "web-browsing",
                                  "reset-both", count=random.randint(1, 3), gap=random.randint(60, 150))
+
+
+_C2_ALERT_PORT = {"evasive_sliver_89961": (443, "ssl")}      # TLS 1.3 C2; the rest are HTTP-based
+
+
+def _sim_threat_c2_alert(config, session_context, key):
+    """Evasive C2 detections (Cobalt Strike, Empire, Sliver; Advanced Threat Prevention inline cloud C2),
+    action alert, threat logs only: one internal host beaconing 3-6 times to one rare external host.
+    The default action is alert, so the session is not reset. App-ID/port assumed (HTTP: web-browsing/80)."""
+    dpt, app = _C2_ALERT_PORT.get(key, (80, "web-browsing"))
+    dom, dst = _rare_ext(config, f"{key}|{random.random()}")
+    return _threat_only_outbound(config, session_context, key, dst, dom, dpt, app, "alert",
+                                 count=random.randint(3, 6), gap=random.randint(45, 90))
+
+
+def _sim_threat_androxghost_scan(config, session_context, key):
+    """AndroxGh0st scanning traffic (spyware, medium, alert): an infected internal host probes several
+    external web servers over cleartext HTTP, one threat log per target. App-ID/port assumed."""
+    src, user, shost = _threat_actor(config, session_context)
+    now = time.time()
+    n = random.randint(4, 8)
+    print(f"    - PAN NGFW simulating: AndroxGh0st scan {src} -> {n} external hosts")
+    out = []
+    t = now - n * 12
+    for i in range(n):
+        dom, dst = _rare_ext(config, f"androx|{src}|{i}|{random.random()}")
+        t = min(t + random.randint(6, 18), now)
+        out += _threat_session(config, key, src, dst, 80, "web-browsing", action="alert", end=t,
+                               suser=user, shost=shost, dhost=dom, from_zone="trust", to_zone="untrust",
+                               threat_only=True)
+    return out
+
+
+def spy_catalog_event(config, session_context, key):
+    """One infected internal host tripping the catalogue signature `key` ("sp<id>") against a rare external server,
+    threat logs only, with the signature's own action, category and severity: C2 beacons 3-6 times, a downloader
+    1-3 times, exfiltration 2-4 times, a miner 3-6 times. App-ID and port are assumed (see _SPY_CATALOG)."""
+    sid, name, sev, cat, act, kind, app, ports, fam = _SPY_BY_KEY[key]
+    dom, dst = _rare_ext(config, f"{key}|{random.random()}")
+    count, gap = {"c2": (random.randint(3, 6), random.randint(45, 90)),
+                  "exfil": (random.randint(2, 4), random.randint(30, 60)),
+                  "dl": (random.randint(1, 3), random.randint(60, 150)),
+                  "miner": (random.randint(3, 6), random.randint(45, 90))}[kind]
+    return _threat_only_outbound(config, session_context, key, dst, dom, random.choice(ports), app, act,
+                                 count=count, gap=gap, proto=("udp" if app == "unknown-udp" else None))
+
+
+def _spy_family_event(config, session_context, fam):
+    return spy_catalog_event(config, session_context, random.choice(_SPY_FAMILY_KEYS[fam]))
+
+
+def _sim_threat_c2_framework(config, session_context):
+    """C2-framework detections (Sliver, Havoc, Brute Ratel, Mythic agents): one signature of the family."""
+    return _spy_family_event(config, session_context, "fw")
+
+
+def _sim_threat_malware_c2(config, session_context):
+    """Malware C2 detections (PlugX, AsyncRAT, IcedID): one signature of the family."""
+    return _spy_family_event(config, session_context, "malware")
+
+
+def _sim_threat_downloader_miner(config, session_context):
+    """Downloader and cryptominer detections (IcedID, Lumma, Mirai, XMRig): one signature of the family."""
+    return _spy_family_event(config, session_context, "dlminer")
+
+
+def _sim_threat_inline_cloud_c2(config, session_context):
+    """Advanced Threat Prevention inline-cloud C2 / exfiltration detections: one signature of the family."""
+    return _spy_family_event(config, session_context, "inline")
 
 
 def _sim_threat_php_rce(config, session_context):
@@ -3593,7 +3749,9 @@ _THREAT_DISPATCH = {
     "threat_nfs_export_probe": _sim_threat_nfs_export_probe,
     "threat_rpc_fragmentation_evasion": _sim_threat_rpc_fragmentation_evasion,
     "threat_ssh_bruteforce": _sim_threat_ssh_bruteforce,
-    "threat_bot_agobot_backdoor": _sim_threat_bot_agobot_backdoor, "threat_pastebin_c2": _sim_threat_pastebin_c2,
+    "threat_bot_agobot_backdoor": _sim_threat_bot_agobot_backdoor, "threat_pastebin_c2_21975": lambda c, s: _sim_threat_pastebin_c2(c, s, "pastebin_c2_a"),
+    "threat_pastebin_c2_21976": lambda c, s: _sim_threat_pastebin_c2(c, s, "pastebin_c2_b"),
+    "threat_pastebin_c2_21980": lambda c, s: _sim_threat_pastebin_c2(c, s, "pastebin_c2_c"),
     "threat_default_credentials_http": _sim_threat_default_credentials_http,
     "threat_schoolboy_downloader": _sim_threat_schoolboy_downloader, "threat_php_rce": _sim_threat_php_rce,
     "threat_moxa_tn5900_injection": _sim_threat_moxa_tn5900_injection,
@@ -3604,8 +3762,22 @@ _THREAT_DISPATCH = {
     "threat_web_sqli_overflow_dos": _sim_threat_web_sqli_overflow_dos,
     "threat_legacy_service_exploit": _sim_threat_legacy_service_exploit,
     "threat_wd_mycloud_backdoor": _sim_threat_wd_mycloud_backdoor,
+    "threat_evasive_cobalt_strike_c2_89955": lambda c, s: _sim_threat_c2_alert(c, s, "evasive_cs_89955"),
+    "threat_evasive_cobalt_strike_c2_89956": lambda c, s: _sim_threat_c2_alert(c, s, "evasive_cs_89956"),
+    "threat_evasive_cobalt_strike_cross_session_c2_89957": lambda c, s: _sim_threat_c2_alert(c, s, "evasive_cs_xs_89957"),
+    "threat_evasive_empire_c2_89958": lambda c, s: _sim_threat_c2_alert(c, s, "evasive_empire_89958"),
+    "threat_evasive_sliver_c2_89961": lambda c, s: _sim_threat_c2_alert(c, s, "evasive_sliver_89961"),
+    "threat_androxghost_scan_86759": lambda c, s: _sim_threat_androxghost_scan(c, s, "androxghost_86759"),
+    "threat_androxghost_scan_86760": lambda c, s: _sim_threat_androxghost_scan(c, s, "androxghost_86760"),
     "threat_iax2_dos": _sim_threat_iax2_dos, "threat_bot_backdoor_beacon": _sim_threat_bot_backdoor_beacon, "threat_scanner_campaign": _sim_threat_scanner_campaign,
 }
+# One on-demand event per catalogue signature (weight 0) plus the four family events that ride the background pool.
+_THREAT_DISPATCH.update({
+    "threat_c2_framework": _sim_threat_c2_framework, "threat_malware_c2": _sim_threat_malware_c2,
+    "threat_downloader_miner": _sim_threat_downloader_miner, "threat_inline_cloud_c2": _sim_threat_inline_cloud_c2,
+})
+for _r in _SPY_CATALOG:
+    _THREAT_DISPATCH["threat_sig_%d" % _r[0]] = (lambda c, s, _k="sp%d" % _r[0]: spy_catalog_event(c, s, _k))
 
 
 # ---------------------------------------------------------------------------
@@ -3692,6 +3864,8 @@ def _budgeted_threat_probs(config):
     free = []
     free_w_sum = 0.0
     for i, name in enumerate(events):
+        if weights[i] <= 0:
+            continue    # on-demand only (weight 0): never drawn in the background
         if name in _HIGH_VOLUME_EVENTS:
             free.append(i)
             free_w_sum += weights[i]

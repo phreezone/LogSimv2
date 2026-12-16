@@ -274,13 +274,37 @@ feed, so no real tenant row backs them yet); the subtype follows the documented 
 | 59995 | Manufacturer default username and password found in HTTP Basic Authentication | informational | insecure-credentials | vulnerability | alert | `web-browsing` (assumed) |
 | 21975 / 21976 / 21980 | Pastebin Command and Control Traffic Detection (three signatures, one name) | critical | spyware | spyware | reset-both | `ssl` (assumed) |
 | 21985 | Schoolboy Downloader Traffic Detection | critical | downloader | spyware | reset-both | `web-browsing` (assumed) |
+| 89955 / 89956 | Evasive Cobalt Strike C2 Traffic Detection (two signatures, one name) | high | inline-cloud-c2 | spyware (assumed) | alert | `web-browsing` (assumed) |
+| 89957 | Evasive Cobalt Strike C2 Cross Session Traffic Detection | high | inline-cloud-c2 | spyware (assumed) | alert | `web-browsing` (assumed) |
+| 89958 | Evasive Empire C2 Traffic Detection | high | inline-cloud-c2 | spyware (assumed) | alert | `web-browsing` (assumed) |
+| 89961 | Evasive Sliver C2 Traffic Detection (TLS 1.3, PAN-OS 11.2+) | high | inline-cloud-c2 | spyware (assumed) | alert | `ssl` (assumed) |
+| 86759 / 86760 | AndroxGh0st Scanning Traffic Detection (two signatures, one name) | medium | spyware | spyware | alert | `web-browsing` (assumed) |
 | 97622 / 97623 / 97625 | PHP Remote Code Execution Vulnerability (three signatures, one name; CVE pair) | critical | code-execution | vulnerability | reset-server | `web-browsing` (assumed) |
 | 97630 | Moxa TN-5900 Firmware Command Injection Vulnerability (CVE-2021-46560) | critical | code-execution | vulnerability | reset-server | `web-browsing` (assumed) |
 | 97650 | TRENDnet TEW-432BRP Firmware Command Injection Vulnerability (CVE-2026-10061) | critical | code-execution | vulnerability | reset-server | `web-browsing` (assumed) |
 | 543004 | PHP Memory Corruption Vulnerability (same CVE pair as the PHP RCE signatures) | critical | code-execution | vulnerability | reset-server | `web-browsing` (assumed) |
 
-The `voip-video` App-ID metadata (category, technology, risk) is assumed. Replace these
+The Evasive C2 signatures (89955-89958, 89961) are Advanced Threat Prevention inline-cloud signatures; their subtype (`spyware`), App-ID and port are assumed. The `voip-video` App-ID metadata (category, technology, risk) is assumed. Replace these
 as soon as a real tenant row shows them.
+
+### Spyware catalogue (Threat Vault)
+
+Thirty-nine more spyware-subtype signatures, all first released in 2020 or later, come from Palo Alto's Threat Vault
+signature details (not the tenant feed): ID, name, severity, category and default action are as shown there; the
+subtype (`spyware`), App-ID, port and shape are assumed. Each is an infected internal host reaching a rare external
+server, threat logs only, with the signature's own action and category.
+
+| Family | Signatures (Threat IDs) | Shape |
+|---|---|---|
+| Inline-cloud C2 / exfiltration (`inline-cloud-c2`, high, alert) | 89950 Evasive HTTP C2, 89951 HTTP2, 89952 SSL, 89953 Unknown-TCP, 89954 Unknown-UDP, 89959 / 89960 data exfiltration via FQDN | 3-6 beacons (2-4 for exfiltration); App-ID from the name (`web-browsing`/80, `ssl`/443, `unknown-tcp`, `unknown-udp`) |
+| C2 frameworks | Sliver 86674 / 86680; Havoc 86713 / 86714 / 86737 / 87059; Brute Ratel 86647 / 86682 / 86687 / 86697 / 86710; Mythic agents 86746 / 86747 / 86750 / 86761 / 86766 / 86767 / 86830 | 3-6 beacons, `ssl`/443 (Mythic and the Brute Ratel payload detection `web-browsing`/80); "Possible ..." signatures are low or medium with `alert`, the rest critical with `reset-both` |
+| Malware C2 | PlugX 86012; AsyncRAT 86690 / 87112; IcedID 85568 / 86702 / 87149 | 3-6 beacons; PlugX `unknown-tcp` 80/443, AsyncRAT `unknown-tcp` 6606/7707/8808, IcedID `ssl`/443 |
+| Downloaders and miners | IcedID 86051 / 86673; Lumma 86876; Mirai 85872 / 86666 / 21372; XMRig 21193 / 21379 | 1-3 downloads (`web-browsing`/80); miners 3-6 sessions to a pool port (`unknown-tcp`) |
+
+Every signature has its own on-demand event, `threat_sig_<id>`, with weight 0, so it is listed in the dropdown but is
+never drawn in the background. Four family events carry them in the background pool: `threat_c2_framework`,
+`threat_malware_c2`, `threat_downloader_miner` and `threat_inline_cloud_c2`; each picks one signature of its family.
+A weight of 0 now means on-demand only in the rarity budgeting. The five low-severity signatures (86674, 86697, 86830, 87112, 85872) carry "[low severity: may raise no alert]" in their dropdown label, because low-severity detections may not reach the alerts table.
 
 Threat IDs are never invented. Signatures whose ID is known can be added without code in
 `panw_ngfw_config.threat_signatures` (`{key: [id, name, severity, category, subtype]}`); spyware,
@@ -307,9 +331,12 @@ client's User-Agent in `user_agent`.
 | `threat_iax2_dos` | an internet host, 6–14 UDP/4569 sessions at a DMZ server (`voip-video`), alert |
 | `threat_bot_backdoor_beacon` | one internal host beaconing 3–6 times to one rare external host, spyware `reset-client` |
 | `threat_bot_agobot_backdoor` | threat logs only (no traffic log): one internal host, 2–5 reset-both hits to one rare external host |
-| `threat_pastebin_c2` | threat logs only: 1–3 reset-both hits to pastebin.com:443 from one internal host, one of the three Pastebin signature IDs |
+| `threat_pastebin_c2_21975` / `_21976` / `_21980` | threat logs only: 1–3 reset-both hits to pastebin.com:443 from one internal host; one event per Pastebin signature ID, so each can be fired on demand |
 | `threat_default_credentials_http` | threat log only, informational, **background only** (never raised on demand): an HTTP Basic login with a default credential to an internal server |
 | `threat_schoolboy_downloader` | threat logs only: one internal host, 1–3 reset-both hits to one rare external host |
+| `threat_evasive_cobalt_strike_c2_89955` / `_89956` / `_cross_session_c2_89957`, `threat_evasive_empire_c2_89958` | threat logs only: one internal host beaconing 3–6 times to one rare external host over cleartext HTTP, action alert (one event per signature ID) |
+| `threat_evasive_sliver_c2_89961` | as above over TLS (`ssl`/443), action alert |
+| `threat_androxghost_scan_86759` / `_86760` | threat logs only, action alert: one internal host probing 4–8 rare external web servers, one threat log per target |
 | `threat_php_rce` | threat logs only: an internet attacker, 2–6 crafted HTTP requests at a DMZ web server (one of the three PHP IDs), reset-server |
 | `threat_moxa_tn5900_injection` | threat logs only: an internet attacker, 1–4 command-injection requests at a DMZ web server, reset-server |
 | `threat_trendnet_tew432brp_injection` | threat logs only: an internet attacker, 1–4 command-injection requests at a DMZ web server, reset-server |
@@ -611,7 +638,7 @@ alert it targets, `Name(ID)`). The MCP `fire_event` tool and the CLI specific-th
 
 | | |
 |---|---|
-| Entries | 235, `vuln_<id>` (also accepted as a bare ID, `97710`, or `t97710`): the 219 tenant-confirmed vulnerability signatures plus the 16 hand-curated ones that have a dedicated event in the NGFW module (Log4j, Dnsmasq, Nmap NSE, OpenVAS, RPC portmapper / fragmentation, NFS export, SSH brute force, IAX2, default credentials, PHP RCE x3, Moxa, TRENDnet, PHP memory corruption). Spyware signatures (WD 18011, bot beacon, Agobot, Pastebin C2, Schoolboy) are not listed |
+| Entries | 235, `vuln_<id>` (also accepted as a bare ID, `97710`, or `t97710`): the 219 tenant-confirmed vulnerability signatures plus the 16 hand-curated ones that have a dedicated event in the NGFW module (Log4j, Dnsmasq, Nmap NSE, OpenVAS, RPC portmapper / fragmentation, NFS export, SSH brute force, IAX2, default credentials, PHP RCE x3, Moxa, TRENDnet, PHP memory corruption). Spyware signatures are not listed here: each is its own event in the NGFW module (WD 18011, Bot qxx, Agobot, Schoolboy, and one per Pastebin C2 ID), in both its dropdown and its background pool |
 | What a fire sends | what `panw_ngfw` builds for that signature. Tenant entries: an internet attacker (`untrust -> dmz`) trips it against a DMZ server, 1-4 threat-log sessions (1-3 for the legacy services), the signature's own action, App-ID, port and request path. Curated entries run their dedicated event with the ID pinned (the three PHP RCE IDs each fire only their own), so scanner and RPC signatures come from an internal host and the SSH brute force carries its preceding sessions. `threat_id` is sent as `Name(ID)` |
 | Expect | the native `PAN NGFW` alert named `Name(ID)` within minutes (default credentials, 59995, is informational and never alerts; its dropdown label says so) |
 | Background | none: in a long-running session the module generates nothing (the same signatures already ride the grouped events of the NGFW module) |
