@@ -2,28 +2,29 @@
   {
     "name": "New Active Directory User Created",
     "severity": "SEV_020_LOW",
-    "xql_query": "dataset = microsoft_windows_raw\r\n| filter event_id = \"4720\"\r\n| alter CreatedUser = json_extract_scalar(event_data, \"$.SamAccountName\"),\r\n        CreatingUser = json_extract_scalar(event_data, \"$.SubjectUserName\"),\r\n        DomainName = json_extract_scalar(event_data, \"$.SubjectDomainName\"),\r\n        DisplayUserName = json_extract_scalar(event_data, \"$.DisplayName\")\r\n| fields _time, CreatedUser, CreatingUser, DomainName, DisplayUserName, computer_name",
+    "xql_query": "// One alert per account creator on one host in the window, listing every account it created; suppressed per\n// creator+host for 1 hour. No count threshold: in this estate no benign process creates accounts (the\n// onboarding model provisions new hires without a 4720), so every creation is an event. A real estate's\n// helpdesk would: Exclude on: CreatingUser (surfaced).\n// Measured 2026-12-15 over 30 days: 19 creator-host bursts -- mass creation on DC01 (5-10 accounts in seconds,\n// many with a hidden trailing $) and single local \"DefaultAccount\" creations on endpoints. The old per-account\n// key raised up to 10 alerts per burst (42 alerts in 30 days). hidden_accounts counts $-suffixed names;\n// local_account is set when the account's domain is the machine itself.\ndataset = microsoft_windows_raw\n| filter event_id = \"4720\"\n| alter created = json_extract_scalar(event_data, \"$.TargetUserName\"),\n        CreatingUser = json_extract_scalar(event_data, \"$.SubjectUserName\"),\n        DomainName = json_extract_scalar(event_data, \"$.SubjectDomainName\"),\n        target_domain = json_extract_scalar(event_data, \"$.TargetDomainName\"),\n        host = coalesce(computer_name, \"\")\n| filter created != null and CreatingUser != null\n| alter is_hidden = if(created ~= \"\\$$\", 1, 0)\n| comp count_distinct(created) as accounts_created, values(created) as created_arr, sum(is_hidden) as hidden_accounts,\n       values(target_domain) as target_domains, min(_time) as first_created, max(_time) as last_created\n  by CreatingUser, DomainName, host\n| alter CreatedUser = arraystring(created_arr, \", \"),\n        local_account = if(arraystring(target_domains, \",\") != DomainName, \"yes\", \"no\")\n| fields CreatingUser, DomainName, host, accounts_created, CreatedUser, hidden_accounts, local_account,\n         first_created, last_created",
     "is_enabled": true,
     "description": null,
-    "alert_name": "New Active Directory account created: $CreatedUser by $CreatingUser",
+    "alert_name": "New account(s) created by $CreatingUser on $host: $CreatedUser",
     "alert_category": "OTHER",
     "alert_type": null,
     "alert_description": "What fired: A new Active Directory user account (Windows event 4720) was created on a domain controller.\n\nWhy it matters: Account creation is normal from IT but is also how attackers establish persistence or a backdoor identity; surfacing every creation lets the SOC confirm each against a change request. Low on its own, higher when the creator or timing is unusual. Assessed severity: Low.\n\nMITRE ATT&CK: T1078 - Valid Accounts; T1078.002 - Valid Accounts: Domain Accounts; T1008 - Fallback Channels; T1037.001 - Boot or Logon Initialization Scripts: Logon Script (Windows) (TA0001 - Initial Access; TA0011 - Command and Control; TA0004 - Privilege Escalation).\n\nInvestigate:\n  - Confirm CreatingUser and the DC (computer_name) match an approved provisioning path and a change ticket exists for CreatedUser.\n  - Watch the new account's first use and any group/privilege additions shortly after creation.\n  - Treat creation by a non-IT account, or off-hours, as higher risk.\n\nProvenance: Corroborated \u2014 4720 account-creation monitoring is a standard persistence/audit detection; the DC security log records creator, created account and domain. Observed \u2014 Baseline visibility rule; every new AD account surfaces for review.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "agent_device_domain": "DomainName",
-      "actor_effective_username": "CreatedUser",
-      "actor_process_image_name": "CreatingUser"
+      "actor_effective_username": "CreatingUser",
+      "agent_hostname": "host"
     },
     "execution_mode": "SCHEDULED",
-    "search_window": "10 minutes",
+    "search_window": "20 minutes",
     "simple_schedule": "10 minutes",
     "timezone": "America/New_York",
     "crontab": "*/10 * * * *",
     "suppression_enabled": true,
     "suppression_duration": "1 hours",
     "suppression_fields": [
-      "CreatedUser"
+      "CreatingUser",
+      "host"
     ],
     "dataset": "alerts",
     "user_defined_severity": null,
