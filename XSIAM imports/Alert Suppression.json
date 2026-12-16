@@ -2,8 +2,8 @@
   {
     "name": "Alert Suppression",
     "severity": "SEV_010_INFO",
-    "xql_query": "datamodel dataset = xdr_data \r\n| filter xdm.alert.name != null",
-    "is_enabled": true,
+    "xql_query": "// Disabled 2026-12-15 at the user's request: cannot fire. It alerts in real time on any xdr_data record with an\n// alert name; no such record existed in 30 days and it raised 0 alerts. Its suppression keys on _insert_time\n// (unique per record) plus a doubled _vendor/_product, so it would never have suppressed. Purpose unknown\n// (arrived with the 2026-11-02 tenant sync, no description).\ndatamodel dataset = xdr_data \r\n| filter xdm.alert.name != null",
+    "is_enabled": false,
     "description": null,
     "alert_name": "Alert Suppression",
     "alert_category": "COLLECTION",
