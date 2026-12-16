@@ -3272,8 +3272,11 @@ def _t_linux_to_ad_lateral(config, ctx):
         if len(victims) >= want:
             break
     for v in victims:
+        # kinit with each stolen password: a TGT per victim and nothing after it. SSSD's own
+        # logons validate the TGT with a host-principal ticket (4769); a replay never does.
         seq.hook(lambda ts, vv=v: xfeed_publish("kerberos_password_logon",
-                 {"username": vv, "client_ip": h["ip"], "host": h["hostname"], "ts": ts}))
+                 {"username": vv, "client_ip": h["ip"], "host": h["hostname"], "ts": ts,
+                  "tgt_only": True}))
         seq.gap(0.5, 4)
     seq.gap(10, 60)
     _ssh_close(seq, attacker, src, pid, port, sid)

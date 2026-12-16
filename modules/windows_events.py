@@ -11244,6 +11244,8 @@ def _linux_kerberos_events(config):
         u = {"username": k["username"], "ip": k["client_ip"]}
         out.append(json.dumps(_build_4768(u, config, ip_override=k["client_ip"], encryption="0x12",
                                           ts=k["ts"])))
+        if k.get("tgt_only"):       # kinit-style replay: a TGT and no validation ticket
+            continue
         out.append(json.dumps(_build_4769(u, config, service_spn=f"host/{k['host'].lower()}.{dns}",
                                           encryption="0x12", ip_override=k["client_ip"],
                                           ts=k["ts"] + 0.02)))

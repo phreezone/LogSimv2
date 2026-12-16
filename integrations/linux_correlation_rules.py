@@ -348,11 +348,19 @@ _XDUO_MITRE = {
 # --- CROSS-MODULE (Windows-side footprint): Kerberos credential-replay burst from one source ---
 # The AD leg of the Linux->AD lateral path (linux_to_ad_lateral) replays stolen creds to
 # request Kerberos TGTs for MANY distinct users from one compromised host, so the DC logs a
-# burst of 4768/4769 for many accounts all from ONE source IP. The Linux syslog never carries
+# burst of 4768 for many accounts all from ONE source IP -- TGTs only: kinit-style replay asks
+# for no service ticket afterwards. The Linux syslog never carries
 # the host's own IP (and the victims are not named on the Linux side), so there is no queryable
 # cross-dataset join key -- the detectable, high-fidelity signal is the Windows footprint:
-# one source IP requesting tickets for >=5 distinct (non-machine) accounts in 10 minutes. The
-# source IP is the pivot back to the compromised host (asset lookup / case-grouping).
+# one source IP getting TGTs for >=3 distinct (non-machine) accounts in 10 minutes that it then
+# requests NO service ticket for. The source IP is the pivot back to the compromised host.
+# Why TGT-only: an AD-joined Linux server's own SSSD password logons are a 4768 followed by a
+# 4769 for the server's host principal (krb5_validate), and a busy server legitimately sees 5+
+# people in 10 minutes -- the old count of any 4768/4769 raised ~160 alerts a week, all from
+# LogSim's 12 Linux servers. Measured 2026-12-16 over 7 days: of 6,763 source/10-minute windows
+# holding a TGT-only account, every one held a single account except one 7-account burst.
+# Also, 4769 names the account user@REALM while 4768 names it bare; the old count saw every
+# person twice. tgt_user drops the realm.
 # microsoft_windows_raw is PARSED (event_id native column, event_data a JSON column) -- fields
 # via json_extract_scalar, exactly like the shipped "New Active Directory User Created" rule.
 # Machine accounts (HOST$) legitimately request many tickets, so they are excluded by shape.
@@ -360,17 +368,23 @@ _XAD_QUERY = (
     'dataset = microsoft_windows_raw\n'
     '| filter event_id in ("4768", "4769")\n'
     '| alter src_ip = json_extract_scalar(event_data, "$.IpAddress"),\n'
-    '        tgt_user = lowercase(json_extract_scalar(event_data, "$.TargetUserName")),\n'
+    '        tgt_user = arrayindex(split(lowercase(json_extract_scalar(event_data, "$.TargetUserName")), "@"), 0),\n'
+    '        is_tgt = if(event_id = "4768", 1, 0),\n'
+    '        is_tgs = if(event_id = "4769", 1, 0),\n'
     '        dc_host = computer_name\n'
     '| filter src_ip != null and src_ip != "" and src_ip != "-" and tgt_user != null\n'
     '        and tgt_user != "" and not (tgt_user ~= "\\$$")\n'
     '| bin _time span = 10m\n'
+    '| comp sum(is_tgt) as tgts, sum(is_tgs) as tgss, values(dc_host) as dcs\n'
+    '       by _time, src_ip, tgt_user\n'
+    '| filter tgts > 0 and tgss = 0\n'
+    '| alter dcs = arraystring(dcs, ", ")\n'
     '| comp count_distinct(tgt_user) as distinct_accounts,\n'
-    '       count() as ticket_requests,\n'
+    '       sum(tgts) as ticket_requests,\n'
     '       values(tgt_user) as accounts,\n'
-    '       values(dc_host) as domain_controllers\n'
+    '       values(dcs) as domain_controllers\n'
     '       by _time, src_ip\n'
-    '| filter distinct_accounts >= 5\n'
+    '| filter distinct_accounts >= 3\n'
 )
 _XAD_ALERTS = {"agent_hostname": "domain_controllers", "actor_effective_username": "accounts",
                "action_evtlog_message": "accounts"}
@@ -1459,13 +1473,19 @@ RULES = [
                          "Analytics, AD monitoring); gocortexio SignalBench models Kerberos abuse.",
             observed="LogSim attack path linux_to_ad_lateral (modules/linux_auth.py -> "
                      "kerberos_password_logon bus -> windows_events): a compromised Linux host "
-                     "replays stolen creds, so the DC logs 4768/4769 for 5-7 victims from one IP."),
-        what="One source IP requested Kerberos tickets (4768/4769) for five or more distinct "
-             "non-machine accounts within 10 minutes — a credential-replay / spray burst from a "
-             "single host against Active Directory.",
-        why="A normal workstation requests tickets for its own user; one address requesting them "
-            "for many distinct accounts is credential replay from a compromised host (e.g. a "
-            "Linux server replaying stolen passwords). The source IP is the pivot to that host.",
+                     "replays stolen creds, so the DC logs TGT-only 4768s for 5-7 victims from "
+                     "one IP.",
+            measured="2026-12-16, 7 days: 6,763 source/10-minute windows held a TGT-only account; "
+                     "all but one held exactly one (the other: 7, a workstation). Benign SSSD "
+                     "logons always pair 4768 with a 4769 and never count."),
+        what="One source IP obtained Kerberos TGTs (4768) for three or more distinct non-machine "
+             "accounts within 10 minutes without requesting a service ticket (4769) for any of "
+             "them — kinit-style credential replay / validation from a single host against "
+             "Active Directory.",
+        why="A real logon gets a TGT and then uses it (a 4769 for the machine or a service). TGTs "
+            "for several accounts that are never used are passwords being tested or replayed "
+            "from a compromised host (e.g. a Linux server replaying stolen passwords). The "
+            "source IP is the pivot to that host.",
         investigate=(
             "  - Read accounts for the distinct identities targeted and domain_controllers for "
             "which DC logged the burst.\n"
