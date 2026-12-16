@@ -260,7 +260,7 @@ _NON_ANALYTIC_EVENTS = {
 # Names are as the tenant raises them where observed. Feeds get_threat_info(), which
 # modules/threat_catalog.py reads to build the on-demand threat list.
 _ANALYTIC_ALERTS = {
-    "port_scan":               "Port Scan",
+    "port_scan":               "Suspicious port scan",
     "port_sweep":              "Port Sweep",
     "unusual_ssh_session":     "Uncommon SSH session was established",
     "unusual_rdp_session":     "Rare RDP session to a remote host",

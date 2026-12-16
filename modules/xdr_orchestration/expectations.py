@@ -89,7 +89,13 @@ def expected_for_event(module_name: str, event: str) -> List[str]:
     out = []
     native = native_alerts(module_name).get(event)
     if native:
-        out.append(native)
+        # Some PAN signature events declare their family as "A / B / C" (the generator
+        # picks one signature ID per event, e.g. Pastebin 21975/21976/21980); each
+        # alternate is one needle of the same detection.
+        for name in native.split(" / "):
+            name = name.strip()
+            if name and name not in out:
+                out.append(name)
     vendor = RULE_PREFIX.get(module_name, module_name)
     for key in ((module_name, event), ("*", event)):
         for name in CORRELATION_ALERTS.get(key, []):

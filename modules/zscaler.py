@@ -2576,7 +2576,7 @@ _DEFAULT_THREAT_EVENTS = [
     {"event": "fw_threat",            "weight": 8,  "analytic": False,
      "xsiam_alert": None},
     {"event": "port_scan",            "weight": 10, "analytic": True,
-     "xsiam_alert": "Port Scan"},
+     "xsiam_alert": "Suspicious port scan"},
     {"event": "brute_force",          "weight": 8,  "analytic": False,
      "xsiam_alert": None},
     {"event": "tor_connection",       "weight": 6,  "analytic": True,

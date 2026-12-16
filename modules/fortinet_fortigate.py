@@ -117,7 +117,7 @@ _DEFAULT_THREAT_EVENTS = [
     {"event": "large_upload_nonstd_port", "weight": 2, "analytic": True,
      "xsiam_alert": "Large Upload (HTTPS)"},
     {"event": "port_scan",             "weight": 8,  "analytic": True,
-     "xsiam_alert": "Port Scan"},
+     "xsiam_alert": "Suspicious port scan"},
     {"event": "waf_attack",            "weight": 6,  "analytic": False,
      "xsiam_alert": None},
     {"event": "dos_anomaly",           "weight": 4,  "analytic": False,

@@ -58,7 +58,7 @@ _DEFAULT_THREAT_EVENTS = [
     {"event": "ips",                   "weight": 18, "analytic": False,
      "xsiam_alert": None},
     {"event": "port_scan",             "weight": 14, "analytic": True,
-     "xsiam_alert": "Port Scan"},
+     "xsiam_alert": "Suspicious port scan"},
     {"event": "auth_brute_force",      "weight": 11, "analytic": False,
      "xsiam_alert": None},
     {"event": "lateral_movement",      "weight": 11, "analytic": True,
@@ -70,9 +70,9 @@ _DEFAULT_THREAT_EVENTS = [
     {"event": "large_upload",          "weight": 5,  "analytic": True,
      "xsiam_alert": "Large Upload (HTTPS)"},
     # Same exfil to an HTTPS service on a non-standard port -> the Low-severity
-    # "Large Upload (HTTPS) to non-standard port" variation.
+    # "Large Upload (HTTPS) to non-standard port" variation (observed in the tenant).
     {"event": "large_upload_nonstd_port", "weight": 2, "analytic": True,
-     "xsiam_alert": "Large Upload (HTTPS)"},
+     "xsiam_alert": "Large Upload (HTTPS) to non-standard port"},
     {"event": "rare_ssh",              "weight": 3,  "analytic": True,
      "xsiam_alert": "Uncommon SSH session was established"},
     {"event": "tor_connection",        "weight": 3,  "analytic": True,

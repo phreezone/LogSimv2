@@ -106,7 +106,7 @@ _DEFAULT_THREAT_EVENTS = [
     {"event": "security_intel",        "weight": 8,  "analytic": False,
      "xsiam_alert": None},
     {"event": "port_scan",             "weight": 10, "analytic": True,
-     "xsiam_alert": "Port Scan"},
+     "xsiam_alert": "Suspicious port scan"},
     {"event": "brute_force",           "weight": 8,  "analytic": False,
      "xsiam_alert": None},
     {"event": "large_file_upload",     "weight": 6,  "analytic": True,
