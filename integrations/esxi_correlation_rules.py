@@ -460,8 +460,77 @@ RULES = [
 ]
 
 
+
+# Measured basis for each rule's threshold, written into the query as its provenance header
+# (Correlation Rule Author method): 30 days of tenant vmware_esxi_raw, 2026-12-16, each query
+# run without its threshold. (measured, exclusions to surface)
+_MEASURED = {
+    "uncommon_host_command": ("40 matching host-hours, 41 alerts; no benign shell runs these playbook "
+                              "commands, so there is no count threshold (one command is the event).",
+                              "esxi_host for a lab host rebuilt by hand"),
+    "ssh_brute_force": ("benign failures from public sources peak at 5 per source-hour (10,551 windows); "
+                        "attacks ran 12-25 (25 windows). >= 10 sits between them.",
+                        "src_ip of an external vulnerability scanner"),
+    "vuln_scan": ("benign public sources reach at most 2 probe types per hour (10,550 windows, up to 43 "
+                  "probes); scans used 3-4 types and 17-33 probes (13 windows). >= 3 types and >= 10 probes.",
+                  "src_ip of an authorised external scanner"),
+    "root_login_rare_source": ("46 public-source root logins in 46 host-hours, all alerted; admins log in "
+                               "from the admin LAN only, so there is no count threshold.",
+                               "src_ip of a management jump host with a public address"),
+    "ssh_service_enabled": ("3,782 host-hours had an enable or an external session alone; 21 had both. "
+                            "No count threshold: the pairing is the signal.",
+                            "esxi_host during a vendor support session"),
+    "local_account_created": ("3,004 windows had a creation or an Admin grant alone (up to 3 creations); 11 "
+                              "had both for one account. No count threshold: the pairing is the signal.",
+                              "actor_user of the provisioning account"),
+    "mass_vm_power_off": ("benign power-offs peak at 2 VMs per user-hour (6,981 windows); attacks stopped "
+                          "3-83 (12 windows). >= 3 sits above every benign window.",
+                          "actor_user of a scheduled maintenance account (vpxuser is already excluded)"),
+    "remote_syslog_disabled": ("8 host-hours, all alerted; logHost is never cleared in routine work, so "
+                               "there is no count threshold.", "esxi_host being decommissioned"),
+    "vm_disk_export": ("6 download windows after the backup proxy (10.0.20.15 / svc_vmbackup, excluded in "
+                       "the filter) and all 6 alerted; no count threshold.",
+                       "src_ip or actor_user of another backup product"),
+    "guest_ops_exec": ("10 user-hours with 2-4 guest operations, all alerted; nothing in the estate uses the "
+                       "VIX API routinely, so there is no count threshold.",
+                       "actor_user of a guest-automation tool"),
+    "datastore_upload": ("4,233 user-hours had routine 'File upload to path' lines but no HTTP PUT to "
+                         "/folder/ (vCenter ISO/OVF loads by svc_vcenter are excluded in the filter); 7 "
+                         "had 1-3 PUTs and all alerted. No count threshold.",
+                         "actor_user of a template pipeline"),
+    "vm_disk_attach": ("5 cross-VM disk attaches, all alerted; backups attach snapshots of the same VM, "
+                       "which the filter drops. No count threshold.", "esxi_host of a backup proxy VM"),
+    "kernel_module_load": ("8 host-hours, all alerted; modules come only from signed VIBs at boot, so "
+                           "there is no count threshold.", "esxi_host during a driver update"),
+    "promiscuous_mode": ("7 changes, all alerted; port-group security is set at build time only, so "
+                         "there is no count threshold.", "esxi_host of a network-monitoring appliance"),
+    "unplanned_reboot": ("7 host-hours, all alerted; planned reboots enter maintenance mode first, so "
+                         "there is no count threshold.", "esxi_host during an outage"),
+    "snmp_external_target": ("11 changes to a public trap target, all alerted; monitoring traps go to the "
+                             "internal NMS. No count threshold.", "external_targets of a hosted NMS"),
+    "log_rotation_disabled": ("6 host-hours, all alerted; logging settings are fixed at build time, so "
+                              "there is no count threshold.", "esxi_host being decommissioned"),
+    "config_harvest": ("benign shells run at most 4 distinct discovery commands per 10 minutes (34,887 "
+                       "windows); harvesting ran 6-14 (15 windows). >= 6 sits above every benign window.",
+                       "actor_user of a configuration-audit tool"),
+    "permission_denied_burst": ("8 user-hours with denials, 6-12 each, all alerted; no benign denials in 30 "
+                                "days. >= 5 keeps one mistyped operation from alerting.",
+                                "actor_user of a monitoring account with read-only rights"),
+}
+
+
+def _provenance(r):
+    import textwrap
+    key = ", ".join(_key(r))
+    measured, exclude = _MEASURED[r["event"]]
+    text = (f"One alert per {key} in each {r['span']} window; suppressed per {key} for 1 hour. "
+            f"Threshold: {r['threshold']}. Measured 2026-12-16 over 30 days of tenant data: {measured} "
+            f"Exclude on: {exclude} (surfaced). vmware_esxi_raw is raw-body: fields are regex-extracted "
+            "from _raw_log.")
+    return "".join(f"// {ln}\n" for ln in textwrap.wrap(text, 108, break_on_hyphens=False))
+
 def _query(r):
-    q = f"dataset = vmware_esxi_raw\n| filter {r['filter']}\n" + _COMMON + r["alter"] + "\n"
+    q = _provenance(r) + f"dataset = vmware_esxi_raw\n| filter {r['filter']}\n" + _COMMON + r["alter"] + "\n"
     if r.get("post_filter"):
         q += f"| filter {r['post_filter']}\n"
     q += _COMP.format(span=r["span"], extra=r.get("extra", ""), by=r.get("by", ""))
