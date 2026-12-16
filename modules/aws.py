@@ -7367,6 +7367,36 @@ _SERVICE_ASSUMED_ROLES = {
 # Roles people and CI runners assume (aws sts assume-role / SDK).
 _HUMAN_ASSUMED_ROLES = ["CodeDeployRole", "CodePipelineRole", "CloudFormationDeployRole"]
 
+# Who assumes them: a fixed deploy team, the same people every run. Any of the ~1,700 IAM users
+# used to, so each assumption was most callers' first -- "Unusual cloud identity impersonation"
+# (Low, "impersonate <role> for the first time") raised 161 alerts in 7 days, measured
+# 2026-12-16, from 1,274 AssumeRole calls by ~380 users. A team this size settles into a
+# baseline within days, after which only a newcomer's first assumption is unusual.
+_DEPLOY_TEAM_SIZE = 12
+_DEPLOY_TEAM = None
+
+
+def _deploy_team(config):
+    """The IAM users who assume the deploy roles: a stable hash ranking of the user pool."""
+    global _DEPLOY_TEAM
+    if _DEPLOY_TEAM is None:
+        users = [u for u in config.get(CONFIG_KEY, {}).get('users_and_roles', [])
+                 if u.get('type') == 'IAMUser']
+        users.sort(key=lambda u: _hashlib.sha1(f"deploy-team:{u.get('name')}".encode()).hexdigest())
+        _DEPLOY_TEAM = users[:_DEPLOY_TEAM_SIZE]
+    return _DEPLOY_TEAM
+
+
+def _deploy_team_member(config, pinned=None):
+    """The pinned caller if they are on the deploy team, else a team member (identity, None)."""
+    team = _deploy_team(config)
+    if not team:
+        return pinned or _get_random_user(config), None
+    names = {u.get('name') for u in team}
+    if pinned and (pinned.get('userName') or pinned.get('name')) in names:
+        return pinned, True
+    return _get_random_user_from_template(config, random.choice(team)), None
+
 
 def _service_role_session_name(service, config):
     """The roleSessionName each service really uses when it assumes its role."""
@@ -7403,7 +7433,9 @@ def _generate_sts_assume_role_benign(config, context=None):
         role_name, service = random.choice(list(_SERVICE_ASSUMED_ROLES.items()))
         user_identity = _get_random_user(config)  # only for base-event plumbing; replaced below
     else:
-        if not user_identity: user_identity = _get_random_user(config)
+        user_identity, kept = _deploy_team_member(config, user_identity)
+        if not kept:
+            ip_address = None   # the pinned caller's address belongs to the pinned caller
         if not ip_address: ip_address = _get_random_ip(config, force_external=False)
         human_roles = [r for r in aws_conf.get('cross_account_role_names', _HUMAN_ASSUMED_ROLES)
                        if r not in _SERVICE_ASSUMED_ROLES] or _HUMAN_ASSUMED_ROLES
