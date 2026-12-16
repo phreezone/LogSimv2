@@ -202,6 +202,20 @@ def _get_threat_interval(threat_level, config):
     return levels.get(threat_level, 7200)
 
 
+def _subject_identity(config, context, actor_identity, ip_address, account_id,
+                      *, console=False):
+    """The actor a gap generator should use: caller-supplied, else freshly minted.
+
+    ``context['user_identity']`` replays a specific identity (e.g. an inventory
+    user that has never performed the operation) instead of minting a new one.
+    """
+    given = (context or {}).get('user_identity')
+    if given:
+        return given, []
+    return _fresh_iam_user(config, actor_identity, ip_address, account_id,
+                           console=console)
+
+
 def _get_random_user(config, allow_root=False):
     """Gets a random user/role identity from the config."""
     aws_conf = config.get(CONFIG_KEY, {})
@@ -8170,6 +8184,14 @@ def _generate_imds_credential_theft(config, context=None):
     for name, src in calls:
         events.append(_get_base_event(config, user_identity, ip_address, region,
                                       name, src, read_only=True))
+    # The tenant's own "Suspicious usage of EC2 token" fires have all been IAM
+    # enumeration calls (ListUsers/ListRoles) made by an instance-profile
+    # session from an external IP -- 2026-12-10 01:43 was a ListUsers. The four
+    # read calls above alone never reproduced it, so the stolen token is used to
+    # enumerate IAM, which is also what an attacker does next.
+    seq_ctx = {"user_identity": user_identity, "ip_address": ip_address}
+    events.append(_generate_iam_list_users(config, seq_ctx)[0])
+    events.append(_generate_iam_list_roles(config, seq_ctx)[0])
     return events
 
 
@@ -8864,7 +8886,8 @@ def _generate_transfer_family_server(config, context=None):
     """
     actor, ip_address, region, account_id = _gap_ctx(config, context)
     aws_conf = config.get(CONFIG_KEY, {})
-    user_identity, events = _fresh_iam_user(config, actor, ip_address, account_id)
+    user_identity, events = _subject_identity(config, context, actor,
+                                              ip_address, account_id)
     server_id = f"s-{_rand_hex(17)}"
     user_name = f"svc-{_rand_hex(4)}"
     roles = [u for u in aws_conf.get('users_and_roles', [])
@@ -9929,7 +9952,8 @@ def _generate_ec2_user_data_read(config, context=None):
     instance = random.choice(config.get(CONFIG_KEY, {}).get(
         'ec2_instances', ['i-00000000000000000']))
     instance_arn = f"arn:aws:ec2:{region}:{account_id}:instance/{instance}"
-    user_identity, events = _fresh_iam_user(config, actor, ip_address, account_id)
+    user_identity, events = _subject_identity(config, context, actor,
+                                              ip_address, account_id)
 
     # Enumerate first: a reader that knows which instance to target.
     disc = _get_base_event(config, user_identity, ip_address, region,
@@ -10385,6 +10409,11 @@ def _generate_console_first_login_nonuser(config, context=None):
         })
         return event
 
+    # A caller-supplied identity is replayed as-is: the login is the whole
+    # payload (this is how a never-used role session is tested).
+    if (context or {}).get('user_identity'):
+        return [_console_login(context['user_identity'])]
+
     # (a) a user that did not exist before this payload -> first-time login.
     new_user, events = _fresh_iam_user(config, actor, ip_address, account_id,
                                        console=True)
@@ -10480,7 +10509,8 @@ def _generate_ses_sending_enabled(config, context=None):
     enables account sending, and follows it with a real SendEmail.
     """
     actor, ip_address, region, account_id = _gap_ctx(config, context)
-    user_identity, events = _fresh_iam_user(config, actor, ip_address, account_id)
+    user_identity, events = _subject_identity(config, context, actor,
+                                              ip_address, account_id)
 
     ev = _get_base_event(config, user_identity, ip_address, 'us-east-1',
                          "UpdateAccountSendingEnabled", "ses.amazonaws.com",

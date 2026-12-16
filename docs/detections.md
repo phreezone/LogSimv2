@@ -204,9 +204,9 @@ Which firewall analytics each vendor's logs can reach, and why the rest cannot, 
 | Azure user password reset | Entra ID audit: `wip_user_password_reset` |
 | Cloud activity from a high-risk IP address | Entra ID sign-ins: `wip_high_risk_ip_activity` |
 | Cloud email infrastructure enumeration activity | Entra ID sign-ins: `wip_cloud_email_infrastructure_enum` |
-| Cloud email service activity | Entra ID sign-ins: `wip_cloud_email_service_activity`<br>AWS CloudTrail: `SES_ACTIVITY` |
+| Cloud email service activity | Entra ID sign-ins: `cloud_email_service_activity`<br>AWS CloudTrail: `SES_ACTIVITY` |
 | Cloud identity reached a throttling API rate | Entra ID sign-ins: `wip_graph_throttling_exact`<br>AWS CloudTrail: `API_THROTTLING` |
-| Cloud penetration testing tool activity | Entra ID sign-ins: `wip_cloud_pentest_activity`<br>AWS CloudTrail: `PENTEST_LAUNCH`, `PENTEST_USER_AGENT` |
+| Cloud penetration testing tool activity | Entra ID sign-ins: `cloud_pentest_activity`<br>AWS CloudTrail: `PENTEST_LAUNCH`, `PENTEST_USER_AGENT` |
 | Conditional Access policy removed | Entra ID audit: `ca_policy_removed` |
 | Credentials were added to Azure application | Entra ID audit: `wip_app_credential_added` |
 | Dormant account authenticated via SSO | Entra ID sign-ins: `wip_dormant_account_sso` |
@@ -257,8 +257,8 @@ Which firewall analytics each vendor's logs can reach, and why the rest cannot, 
 | SSO Password Spray | Okta: `password_spray`, `sso_password_spray` |
 | SSO with abnormal user agent | Okta: `sso_abnormal_ua` |
 | Suspicious access of the System Management Container | Windows: `wip_sccm_container_recon` |
-| Suspicious activity indicating a potential abuse of a cloud-native email service | Entra ID sign-ins: `wip_cloud_email_service_abuse`<br>AWS CloudTrail: `SES_PHISHING_CHAIN` |
-| Suspicious API call from a Tor exit node | Entra ID sign-ins: `wip_api_call_from_tor`<br>AWS CloudTrail: `TOR_LOGIN`, `API_CALL_FROM_TOR`<br>Google Cloud: `TOR_API_ACCESS` |
+| Suspicious activity indicating a potential abuse of a cloud-native email service | Entra ID sign-ins: `cloud_email_service_abuse`<br>AWS CloudTrail: `SES_PHISHING_CHAIN` |
+| Suspicious API call from a Tor exit node | Entra ID sign-ins: `api_call_from_tor`<br>AWS CloudTrail: `TOR_LOGIN`, `API_CALL_FROM_TOR`<br>Google Cloud: `TOR_API_ACCESS` |
 | Suspicious Azure enumeration activity | Entra ID sign-ins: `wip_graph_enumeration_exact` |
 | Suspicious certificate template modification | Windows: `esc4_template_modification` |
 | Suspicious dNSHostName attribute change to DC name | Windows: `dnshostname_spoofing` |
@@ -296,7 +296,7 @@ Which firewall analytics each vendor's logs can reach, and why the rest cannot, 
 | A cloud instance was stopped | Azure Activity: `wip_vm_stop` |
 | A cloud snapshot of AWS database or storage was modified or shared | AWS CloudTrail: `CREATE_AND_SHARE_SNAPSHOT` |
 | A cloud storage configuration was modified | Google Cloud: `GCS_LIFECYCLE_TAMPER`<br>Azure Activity: `wip_storage_config` |
-| A cloud storage object was copied to a foreign cloud account | AWS CloudTrail: `S3_COPY_TO_FOREIGN_ACCOUNT`<br>Azure Activity: `wip_storage_cross_account_copy` |
+| A cloud storage object was copied to a foreign cloud account | AWS CloudTrail: `S3_COPY_TO_FOREIGN_ACCOUNT`<br>Azure Activity: `storage_cross_account_copy` |
 | A Command Line Interface (CLI) command was executed from a GCP serverless compute service | Google Cloud: `CLI_FROM_SERVERLESS` |
 | A compute-attached identity executed API calls outside the instance's region | AWS CloudTrail: `COMPUTE_OUTSIDE_REGION` |
 | A container registry was created or deleted | Azure Activity: `wip_container_registry` |
@@ -318,7 +318,7 @@ Which firewall analytics each vendor's logs can reach, and why the rest cannot, 
 | A Kubernetes role binding was created or deleted | Azure Activity: `wip_kube_rolebinding_create_delete` |
 | A Kubernetes secret was created or deleted | Azure Activity: `wip_kube_secret` |
 | A Kubernetes service account executed an unusual API call | Azure Activity: `wip_kube_unusual_sa_api` |
-| A Kubernetes service account has enumerated its permissions | Azure Activity: `wip_kube_permission_enumeration` |
+| A Kubernetes service account has enumerated its permissions | Azure Activity: `kube_permission_enumeration` |
 | A Kubernetes service account was created or deleted | Azure Activity: `wip_kube_serviceaccount_create_delete` |
 | A Kubernetes service was created or deleted | Azure Activity: `wip_kube_service` |
 | A Kubernetes StatefulSet was created | Azure Activity: `wip_kube_statefulset` |
@@ -391,7 +391,7 @@ Which firewall analytics each vendor's logs can reach, and why the rest cannot, 
 | Azure Automation Runbook Creation/Modification | Azure Activity: `wip_runbook_write` |
 | Azure Automation Runbook Deletion | Azure Activity: `wip_runbook_delete` |
 | Azure Automation Webhook creation | Azure Activity: `wip_webhook_create` |
-| Azure Blob Container Access Level Modification | Azure Activity: `wip_blob_public_access` |
+| Azure Blob Container Access Level Modification | Azure Activity: `blob_public_access` |
 | Azure diagnostic configuration deletion | Azure Activity: `wip_diagnostic_settings_delete` |
 | Azure Event Hub Authorization rule creation/modification | Azure Activity: `wip_eventhub_auth_rule` |
 | Azure Event Hub Deletion | Azure Activity: `eventhub_delete` |
@@ -421,7 +421,7 @@ Which firewall analytics each vendor's logs can reach, and why the rest cannot, 
 | Cloud instance creation attempt | Google Cloud: `COMPUTE_INSTANCE_INSERT`<br>Azure Activity: `wip_vm_create` |
 | Cloud instance deletion attempt | Azure Activity: `wip_vm_delete` |
 | Cloud Organizational policy was created or modified | Google Cloud: `ORG_POLICY_MODIFY` |
-| Cloud resource logging was disabled | Google Cloud: `DISABLE_VPC_FLOW_LOGS`<br>Azure Activity: `wip_logging_disabled` |
+| Cloud resource logging was disabled | Google Cloud: `DISABLE_VPC_FLOW_LOGS`<br>Azure Activity: `logging_disabled` |
 | Cloud snapshot created or modified | Google Cloud: `SNAPSHOT_EXFIL`<br>Azure Activity: `wip_snapshot_create` |
 | Cloud snapshot of a database or storage instance was publicly shared | AWS CloudTrail: `PUBLIC_SNAPSHOT_SHARE` |
 | Cloud snapshot of a database or storage instance was shared with an unknown AWS account | AWS CloudTrail: `RDS_SHARE_SNAPSHOT` |
@@ -430,10 +430,10 @@ Which firewall analytics each vendor's logs can reach, and why the rest cannot, 
 | Cloud user performed multiple actions that were denied | AWS CloudTrail: `MULTIPLE_DENIED_ACTIONS`<br>Azure Activity: `wip_multiple_denied_actions` |
 | CloudTrail logging deletion | AWS CloudTrail: `TRAIL_DELETED` |
 | Command execution via AWS SSM | AWS CloudTrail: `SSM_SEND_COMMAND`, `SSM_EXECUTION_CHAIN` |
-| Compute activity in dormant cloud region | AWS CloudTrail: `DORMANT_REGION_COMPUTE`<br>Azure Activity: `wip_dormant_region_compute` |
+| Compute activity in dormant cloud region | AWS CloudTrail: `DORMANT_REGION_COMPUTE`<br>Azure Activity: `dormant_region_compute` |
 | Data exfiltration from cloud database | Azure Activity: `wip_database_export`, `wip_database_export_exfiltration` |
 | Deletion of multiple cloud resources | AWS CloudTrail: `MULTIPLE_DELETES`<br>Google Cloud: `CLOUDSQL_BACKUP_DELETE`, `BIGQUERY_TABLE_DELETE`<br>Azure Activity: `wip_multiple_resource_deletions` |
-| Denied API call by a Kubernetes service account | Azure Activity: `wip_kube_denied_api` |
+| Denied API call by a Kubernetes service account | Azure Activity: `kube_denied_api` |
 | Disable AWS audit logs through Event Selectors | AWS CloudTrail: `PUT_EVENT_SELECTORS` |
 | Disable encryption operations | AWS CloudTrail: `DISABLE_ENCRYPTION` |
 | EBS snapshots were created from an EC2 instance | AWS CloudTrail: `EBS_SNAPSHOT_CREATED` |
@@ -471,7 +471,7 @@ Which firewall analytics each vendor's logs can reach, and why the rest cannot, 
 | IAM Enumeration sequence | AWS CloudTrail: `IAM_RECON_LIST`<br>Google Cloud: `IAM_RECON_TESTPERMISSIONS` |
 | IAM role was created | Google Cloud: `IAM_ROLE_CREATE` |
 | KMS key policy was changed | AWS CloudTrail: `KMS_KEY_POLICY_FOREIGN` |
-| Kubernetes admission controller activity | Azure Activity: `wip_kube_admission_controller` |
+| Kubernetes admission controller activity | Azure Activity: `kube_admission_controller` |
 | Kubernetes API enumeration denied across resource types | Azure Activity: `wip_kube_denied_enumeration` |
 | Kubernetes cluster events deletion | Azure Activity: `wip_kube_events_delete` |
 | Kubernetes enumeration activity | Azure Activity: `wip_kube_enumeration` |
@@ -479,28 +479,28 @@ Which firewall analytics each vendor's logs can reach, and why the rest cannot, 
 | Kubernetes Pod Created with host Inter Process Communications (IPC) namespace | Azure Activity: `wip_kube_host_ipc` |
 | Kubernetes Pod created with host process ID (PID) namespace | Azure Activity: `wip_kube_host_pid` |
 | Kubernetes Pod Created With Sensitive Volume | Azure Activity: `wip_kube_sensitive_volume` |
-| Kubernetes pod creation from unknown container image registry | Azure Activity: `wip_kube_unknown_registry` |
+| Kubernetes pod creation from unknown container image registry | Azure Activity: `kube_unknown_registry` |
 | Kubernetes pod creation with host network | Azure Activity: `wip_kube_host_network` |
 | Kubernetes Privileged Pod Creation | Google Cloud: `GKE_PRIVILEGED_POD_CREATED`<br>Azure Activity: `wip_kube_privileged_pod` |
 | Kubernetes RBAC enumeration | Azure Activity: `wip_kube_rbac_enumeration` |
 | Kubernetes secrets enumeration for the first time | Azure Activity: `wip_kube_secret_enumeration` |
-| Kubernetes service account activity outside the cluster | AWS CloudTrail: `K8S_SA_OUTSIDE_CLUSTER`<br>Azure Activity: `wip_kube_service_account_external` |
-| Kubernetes vulnerability scanning tool usage | Azure Activity: `wip_kube_scan_tool` |
+| Kubernetes service account activity outside the cluster | AWS CloudTrail: `K8S_SA_OUTSIDE_CLUSTER`<br>Azure Activity: `kube_service_account_external` |
+| Kubernetes vulnerability scanning tool usage | Azure Activity: `kube_scan_tool` |
 | Log enumeration via cloud native logging service | AWS CloudTrail: `LOG_ENUMERATION` |
 | Logging was impaired via external encryption key | AWS CloudTrail: `LOGGING_EXTERNAL_KMS` |
 | MFA device was removed/deactivated from an IAM user | AWS CloudTrail: `DELETE_MFA_DEVICE` |
 | ML artifacts destruction | AWS CloudTrail: `ML_ARTIFACT_DESTRUCTION`<br>Google Cloud: `VERTEX_DATASET_DELETE` |
 | Modification or Deletion of an Azure Application Gateway Detected | Azure Activity: `wip_app_gateway_change` |
 | Multi region enumeration activity | Azure Activity: `wip_multi_region_enumeration` |
-| Multiple cloud snapshots export | AWS CloudTrail: `MULTIPLE_SNAPSHOT_EXPORT`<br>Azure Activity: `wip_multiple_snapshot_exports` |
+| Multiple cloud snapshots export | AWS CloudTrail: `MULTIPLE_SNAPSHOT_EXPORT`<br>Azure Activity: `multiple_snapshot_exports` |
 | Multiple failed AWS assume role attempts | AWS CloudTrail: `FAILED_ASSUME_ROLE` |
-| Network sniffing detected in Cloud environment | AWS CloudTrail: `TRAFFIC_MIRRORING`<br>Azure Activity: `wip_network_packet_capture` |
-| Object versioning was disabled | Azure Activity: `wip_storage_versioning_disabled` |
+| Network sniffing detected in Cloud environment | AWS CloudTrail: `TRAFFIC_MIRRORING`<br>Azure Activity: `network_packet_capture` |
+| Object versioning was disabled | Azure Activity: `storage_versioning_disabled` |
 | Potential denial of wallet abusing AI services | AWS CloudTrail: `BEDROCK_DENIAL_OF_WALLET`<br>Google Cloud: `VERTEX_DENIAL_OF_WALLET`<br>Azure Activity: `wip_ai_denial_of_wallet` |
 | Remote command line usage of AWS Lambda's role | AWS CloudTrail: `LAMBDA_ROLE_REMOTE` |
 | Retrieval of cloud compute EC2 instance user data | AWS CloudTrail: `EC2_USER_DATA_READ` |
 | SES Production Access Requested | AWS CloudTrail: `SES_PRODUCTION_REQUEST` |
-| Soft delete of cloud storage configuration was disabled | Azure Activity: `wip_storage_soft_delete_disabled` |
+| Soft delete of cloud storage configuration was disabled | Azure Activity: `storage_soft_delete_disabled` |
 | Storage enumeration activity | Azure Activity: `wip_storage_enumeration` |
 | Successful AWS web ACL deletion by a non-admin identity | AWS CloudTrail: `DELETE_WAF_RULE` |
 | Suspicious activity on logging bucket | AWS CloudTrail: `LOGGING_BUCKET_DELETION` |
@@ -508,16 +508,16 @@ Which firewall analytics each vendor's logs can reach, and why the rest cannot, 
 | Suspicious AI Dataset Label Modification | AWS CloudTrail: `SAGEMAKER_LABEL_MODIFICATION`<br>Azure Activity: `wip_ai_dataset_label_modify` |
 | Suspicious AI model usage from a Tor exit node | AWS CloudTrail: `BEDROCK_TOR_USAGE`<br>Google Cloud: `VERTEX_TOR_PREDICT` |
 | Suspicious AWS SSM parameters retrieval activity | AWS CloudTrail: `SSM_PARAMETERS_DUMP` |
-| Suspicious cloud compute instance SSH keys modification attempt | AWS CloudTrail: `SSH_KEY_MODIFICATION`<br>Azure Activity: `wip_vm_ssh_key_modification` |
+| Suspicious cloud compute instance SSH keys modification attempt | AWS CloudTrail: `SSH_KEY_MODIFICATION`<br>Azure Activity: `vm_ssh_key_modification` |
 | Suspicious cloud user data modification attempt followed by VM restart | AWS CloudTrail: `USER_DATA_MODIFY_REBOOT` |
 | Suspicious EBS snapshots deletion | AWS CloudTrail: `EBS_SNAPSHOT_DELETION` |
-| Suspicious heavy allocation of compute resources - possible mining activity | AWS CloudTrail: `EC2_INSTANCE_TYPE_CHANGE`<br>Azure Activity: `wip_heavy_compute_allocation` |
+| Suspicious heavy allocation of compute resources - possible mining activity | AWS CloudTrail: `EC2_INSTANCE_TYPE_CHANGE`<br>Azure Activity: `heavy_compute_allocation` |
 | Suspicious identity downloaded multiple objects from a bucket | Azure Activity: `wip_storage_multiple_objects_suspicious` |
-| Suspicious ML Model Download | AWS CloudTrail: `ML_MODEL_DOWNLOAD`<br>Google Cloud: `VERTEX_MODEL_EXFIL`<br>Azure Activity: `wip_ml_model_download` |
+| Suspicious ML Model Download | AWS CloudTrail: `ML_MODEL_DOWNLOAD`<br>Google Cloud: `VERTEX_MODEL_EXFIL`<br>Azure Activity: `ml_model_download` |
 | Suspicious objects encryption in an AWS bucket | AWS CloudTrail: `S3_RANSOMWARE_ENCRYPT`, `S3_SUSPICIOUS_ENCRYPTION` |
 | Suspicious secrets dump activity | Google Cloud: `SECRET_MASS_ACCESS`<br>Azure Activity: `wip_keyvault_secret_dump` |
 | Suspicious usage of EC2 token | AWS CloudTrail: `IMDS_CREDENTIAL_THEFT` |
-| Uncommon Azure Cosmos DB master key read by identity | Azure Activity: `wip_cosmos_key_read` |
+| Uncommon Azure Cosmos DB master key read by identity | Azure Activity: `cosmos_key_read` |
 | Unusual AI dataset modification | AWS CloudTrail: `SAGEMAKER_DATASET_MODIFICATION`<br>Google Cloud: `VERTEX_DATASET_POISON`<br>Azure Activity: `wip_unusual_ai_dataset_modification` |
 | Unusual AI Knowledge Base Modification | AWS CloudTrail: `KB_MODIFICATION` |
 | Unusual AI RAG Knowledge Base Modification | AWS CloudTrail: `BEDROCK_RAG_KB_MODIFICATION`<br>Google Cloud: `VERTEX_RAG_CORPUS_MODIFY` |
@@ -525,12 +525,12 @@ Which firewall analytics each vendor's logs can reach, and why the rest cannot, 
 | Unusual Azure Monitor alert rule deletion | Azure Activity: `alert_rule_delete` |
 | Unusual Azure VM remote command execution | Azure Activity: `vm_command` |
 | Unusual certificate management activity | Azure Activity: `wip_keyvault_certificate_create` |
-| Unusual cross projects activity | AWS CloudTrail: `CROSS_ACCOUNT_ASSUME_ROLE`<br>Google Cloud: `CROSS_PROJECT_SA_GRANT`<br>Azure Activity: `wip_cross_project_activity` |
-| Unusual exec into a Kubernetes Pod | Google Cloud: `GKE_EXEC_INTO_POD`<br>Azure Activity: `wip_kube_exec` |
+| Unusual cross projects activity | AWS CloudTrail: `CROSS_ACCOUNT_ASSUME_ROLE`<br>Google Cloud: `CROSS_PROJECT_SA_GRANT`<br>Azure Activity: `cross_project_activity` |
+| Unusual exec into a Kubernetes Pod | Google Cloud: `GKE_EXEC_INTO_POD`<br>Azure Activity: `kube_exec` |
 | Unusual key management activity | AWS CloudTrail: `KMS_KEY_DESTRUCTION`, `KMS_KEY_DISABLED`<br>Google Cloud: `KMS_KEY_DESTROY`, `KMS_KEY_VERSION_DISABLE`<br>Azure Activity: `wip_keyvault_key_change`, `wip_keyvault_key_management` |
-| Unusual Kubernetes secret access | Azure Activity: `wip_kube_unusual_secret_access` |
+| Unusual Kubernetes secret access | Azure Activity: `kube_unusual_secret_access` |
 | Unusual modification of AI safeguards | Azure Activity: `ai_safeguard_modify` |
-| Unusual resource modification by newly seen IAM user | AWS CloudTrail: `NEW_IAM_USER_RESOURCE_MOD`<br>Azure Activity: `wip_newly_seen_resource_change` |
+| Unusual resource modification by newly seen IAM user | AWS CloudTrail: `NEW_IAM_USER_RESOURCE_MOD`<br>Azure Activity: `newly_seen_resource_change` |
 | Unusual secret management activity | AWS CloudTrail: `CREDENTIAL_FILE_ACCESS`<br>Azure Activity: `wip_keyvault_secret_deleted` |
 
 ## Email and collaboration
@@ -546,7 +546,7 @@ Which firewall analytics each vendor's logs can reach, and why the rest cannot, 
 | Exchange DKIM signing configuration disabled | Exchange Online: `dkim_disabled` |
 | Exchange email-hiding inbox rule | Exchange Online: `email_hiding_rule`, `catch_all_hiding_rule` |
 | Exchange email-hiding transport rule | Exchange Online: `email_hiding_transport_rule` |
-| Exchange inbox forwarding rule configured | Exchange Online: `inbox_forwarding_rule`, `inbox_forwarding_delegate`, `inbox_forwarding_suspicious`, `wip_inbox_forwarding_sender_rule`, `wip_inbox_rule_modified` |
+| Exchange inbox forwarding rule configured | Exchange Online: `inbox_forwarding_rule`, `inbox_forwarding_delegate`, `inbox_forwarding_suspicious`, `inbox_forwarding_sender_rule`, `inbox_rule_modified` |
 | Exchange mailbox delegation permissions added | Exchange Online: `mailbox_delegation` |
 | Exchange mailbox delegation permissions removed | Exchange Online: `wip_mailbox_permission_removed` |
 | Exchange mailbox folder permission modification | Exchange Online: `folder_permission_mod` |
