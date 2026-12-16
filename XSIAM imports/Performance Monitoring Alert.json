@@ -2,13 +2,13 @@
   {
     "name": "Performance Monitoring Alert",
     "severity": "SEV_020_LOW",
-    "xql_query": "preset = metrics_view\r\n| alter unique_id = concat(_collector_id, _collector_ip, _collector_name, _collector_type, _final_reporting_device_ip, _final_reporting_device_name, _broker_device_id, _vendor, _product)\r\n| comp avg(total_event_rate) as total_event_rate_avg by unique_id\r\n// Feeds averaging under 0.05 events/s (~4,300/day) are trickles: one quiet window is \"-50%\".\r\n| filter total_event_rate_avg >= 0.05\r\n| join conflict_strategy = both (\r\n    preset = metrics_view\r\n    | filter timestamp_diff(current_time(), _time, \"minute\") <= 30\r\n    | alter unique_id = concat(_collector_id, _collector_ip, _collector_name, _collector_type, _final_reporting_device_ip, _final_reporting_device_name, _broker_device_id, _vendor, _product)\r\n    | comp avg(total_event_rate) as total_event_rate, max(_time) as last_sample by unique_id) as recent\r\n  recent.unique_id = unique_id\r\n| filter total_event_rate < multiply(total_event_rate_avg, 0.5)\r\n| fields unique_id, total_event_rate_avg, total_event_rate, last_sample",
+    "xql_query": "// One alert per check listing every data feed whose last 30 minutes ran below half its 7-day average rate;\n// suppressed on degraded_list for 2 hours (the same set of degraded feeds raises one alert; a new feed\n// dropping out changes the list and alerts again).\n// Measured 2026-12-15: 1,237 alerts in 30 days (4-72 a day), one per feed. LogSim runs part of the day, so its\n// ~25 feeds average ~0.26 events/s over 7 days and 1.0 while running; every LogSim stop dropped all of them\n// below half together and raised ~25 alerts. degraded_feeds against total_feeds tells a LogSim stop (most feeds\n// at once) from one broken transport (one or two). Feeds under 0.05 events/s on average (~4,300/day) are\n// trickles and are skipped. Exclude on: degraded_list (surfaced).\npreset = metrics_view\n| alter feed = concat(coalesce(_vendor, \"?\"), \"/\", coalesce(_product, \"?\"), \" via \", coalesce(_collector_type, \"?\"),\n                      if(_collector_name != null and _collector_name != \"\", concat(\" \", _collector_name), \"\"),\n                      if(_final_reporting_device_name != null and _final_reporting_device_name != \"\", concat(\" \", _final_reporting_device_name), \"\")),\n        recent_rate = if(timestamp_diff(current_time(), _time, \"MINUTE\") <= 30, total_event_rate, null)\n| comp avg(total_event_rate) as rate_7d, avg(recent_rate) as rate_30m by feed\n| filter rate_7d >= 0.05 and rate_30m != null\n| alter degraded = if(rate_30m < multiply(rate_7d, 0.5), 1, 0),\n        label = concat(feed, \" \", to_string(round(multiply(rate_30m, 100))), \"/\", to_string(round(multiply(rate_7d, 100))), \" cEPS\")\n| comp count() as total_feeds, sum(degraded) as degraded_feeds,\n       values(if(degraded = 1, label, null)) as degraded_arr\n| filter degraded_feeds > 0\n| alter degraded_list = arraystring(degraded_arr, \"; \")\n| fields degraded_feeds, total_feeds, degraded_list",
     "is_enabled": true,
-    "description": "Data feed health: a source averaging at least 0.05 events/s over 7 days has run below half that rate for the last 30 minutes. One issue per source per 12 hours.",
-    "alert_name": "Performance Monitoring Alert",
+    "description": "Data feed health: one alert listing every source averaging at least 0.05 events/s over 7 days that ran below half that rate in the last 30 minutes. Suppressed per degraded set for 2 hours.",
+    "alert_name": "Data feed health: $degraded_feeds of $total_feeds feeds below half their 7-day rate",
     "alert_category": "OTHER",
     "alert_type": null,
-    "alert_description": "Logs were below expectations",
+    "alert_description": "Feeds (last 30 min / 7-day average, in hundredths of an event per second): $degraded_list",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {},
     "execution_mode": "SCHEDULED",
@@ -17,9 +17,9 @@
     "timezone": "America/New_York",
     "crontab": "*/10 * * * *",
     "suppression_enabled": true,
-    "suppression_duration": "12 hours",
+    "suppression_duration": "2 hours",
     "suppression_fields": [
-      "unique_id"
+      "degraded_list"
     ],
     "dataset": "alerts",
     "user_defined_severity": null,
