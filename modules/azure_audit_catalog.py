@@ -404,6 +404,11 @@ ALERTING_ACTIVITIES = frozenset(a.lower() for a in (
     "Set domain authentication",            # Azure domain federation settings modification
     "Set federation settings on domain",    #   (successful / attempt)
     "Delete Conditional Access policy",     # Conditional Access policy removed
+    # Removal of an Azure Owner from an Application or Service Principal (Low BIOC, Non-Human
+    # Identity Analytics). Fires on the Graph directoryAudits record itself: measured 2026-12-16,
+    # 412 baseline removals in 7 days raised 204 alerts.
+    "Remove owner from application",
+    "Remove owner from service principal",
 ))
 
 
@@ -416,8 +421,10 @@ BENIGN_ACTIVITIES = [a for a in AUDIT_ACTIVITIES if not is_alerting(a[0])]
 
 
 # Directory operations the Cloud-module "Azure Audit Log" analytics raise on by themselves. Those
-# analytics read the Entra AuditLogs category streamed through an event hub (msft_azure_raw), not
-# the Graph directoryAudits feed, which never reaches them. azuread_audit therefore sends an event-hub
+# analytics read the Entra AuditLogs category streamed through an event hub (msft_azure_raw). The
+# Graph directoryAudits feed also lands in cloud_audit_logs (log_name azure_ad_audit_logs), and some
+# analytics fire on it too -- the owner-removal BIOC did, 204 times in a week -- so an operation
+# proven to alert from Graph belongs in ALERTING_ACTIVITIES above, out of the baseline entirely. azuread_audit therefore sends an event-hub
 # copy of every benign record EXCEPT these (routine directory work would otherwise trip them all
 # day); threat scenarios are copied in full.
 CLOUD_ALERTING_ACTIVITIES = frozenset(a.lower() for a in (
