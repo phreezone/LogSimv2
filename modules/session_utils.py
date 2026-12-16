@@ -2022,9 +2022,9 @@ _DEFAULT_BENIGN_DOMAINS = [
     "google.com", "microsoft.com", "github.com", "office365.com",
     "slack.com", "zoom.us", "salesforce.com", "aws.amazon.com",
     "teams.microsoft.com", "linkedin.com", "stackoverflow.com",
-    "jira.atlassian.com", "confluence.atlassian.com", "drive.google.com",
+    "jira.atlassian.com", "confluence.atlassian.com", "examplecorp-my.sharepoint.com",
     "outlook.office.com", "portal.azure.com", "app.box.com",
-    "dropbox.com", "youtube.com", "wikipedia.org", "cloudflare.com",
+    "examplecorp.sharepoint.com", "youtube.com", "wikipedia.org", "cloudflare.com",
     "fastly.net", "akamai.com", "cdn.jsdelivr.net", "npmjs.com",
     "pypi.org", "docker.io", "grafana.com", "datadog.com", "splunk.com",
 ]
