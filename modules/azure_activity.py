@@ -185,9 +185,32 @@ def operation(op, resource_id, caller, sub, *, role="Contributor", request_body=
         end = record(op, resource_id, caller, sub, status="Failed", code=code, role=role, corr=corr,
                      offset_s=offset_s, error=err)
     else:
+        if response_body is None and request_body is not None:
+            response_body = _arm_response(op, resource_id, request_body)
         end = record(op, resource_id, caller, sub, status="Succeeded", code=_success_code(op),
                      role=role, corr=corr, offset_s=offset_s, response_body=response_body)
     return [start, end]
+
+
+def _arm_response(op, resource_id, request_body):
+    """The resource as ARM answers a successful PUT: the request merged with id/name/type and
+    a provisioningState. Azure logs it as the Succeeded record's responseBody; the Started record
+    carries only the requestbody. The tenant keeps the Succeeded record, so without this a VM
+    create's size (hardwareProfile.vmSize) never reached cloud_audit_logs and the heavy-compute
+    analytic had nothing to judge. Only writes answer with the resource."""
+    if not op.lower().endswith("/write") or not isinstance(request_body, dict):
+        return None
+    parts = resource_id.strip("/").split("/")
+    # .../providers/<Namespace>/<type>/<name>[/<subtype>/<name>...] -> Namespace/type[/subtype]
+    rtype = ""
+    if "providers" in parts:
+        i = len(parts) - 1 - parts[::-1].index("providers")
+        rtype = "/".join([parts[i + 1]] + parts[i + 2::2])
+    body = dict(request_body)
+    props = dict(body.get("properties") or {})
+    props.setdefault("provisioningState", "Creating" if "virtualMachines" in rtype else "Succeeded")
+    body["properties"] = props
+    return dict({"id": resource_id, "name": parts[-1], "type": rtype}, **body)
 
 
 def denied(op, resource_id, caller, sub, *, offset_s=0.0):
