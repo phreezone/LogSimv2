@@ -12,7 +12,7 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _ROOT)
 
 from integrations import esxi_correlation_rules, linux_correlation_rules  # noqa: E402
-from integrations import msft_dns_dhcp_correlation_rules  # noqa: E402
+from integrations import entra_risk_correlation_rules, msft_dns_dhcp_correlation_rules  # noqa: E402
 from integrations.rule_generator_common import report  # noqa: E402
 
 # Modules whose hand-kept CORRELATION_RULES table (on-demand fire targets, read by
@@ -55,7 +55,8 @@ def main():
     rc = 0
     for label, mod in (("Linux rules", linux_correlation_rules),
                        ("Microsoft DNS/DHCP rules", msft_dns_dhcp_correlation_rules),
-                       ("ESXi rules", esxi_correlation_rules)):
+                       ("ESXi rules", esxi_correlation_rules),
+                       ("Entra risk rules", entra_risk_correlation_rules)):
         rc |= report(label, mod.verify_generated())
     problems = on_demand_targets()
     for p in problems:

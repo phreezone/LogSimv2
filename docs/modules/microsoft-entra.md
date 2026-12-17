@@ -61,11 +61,19 @@ itself. To stop the copies for a module, set `"eventhub_copies": false` in its s
 |---|---|---|
 | `azuread_signin` | 34 | `brute_force`, `password_spray`, `impossible_travel`, `high_risk_signin`, `saas_api_from_tor`, `saas_api_from_tor_mobile`, `multi_resource_sso`, `multi_sso_anon_proxy`, `aad_connect_sync_unusual_host`, `disabled_user_signin`, `dormant_account_signin`, `honey_user_signin`, `suspicious_country_signin`, `sso_abnormal_user_agent`, `sso_abnormal_os`, `machine_account_sso`, `sso_spray_ip_rotation`, `pentest_tool_activity`, `first_sso_new_asn`, `unusual_resource_access_by_app`, `app_access_unknown_tenant`, `sp_token_remote_usage`, `mi_token_remote_usage`, `device_code_auth_flow`, `service_account_sso`, `powershell_signin`, `new_device_signin`, `new_country_signin`, `account_lockout_spray`, `graph_enumeration`, `graph_throttling_app`, `graph_throttling_user`, `graph_denied_burst`, `graph_large_responses`, `graph_privileged_app_call` |
 | `azuread_audit` | 37 | `mfa_fraud_reported`, `owner_removed_from_application`, `first_powershell_op`, `onprem_sync_collision`, `ca_operation_unusual`, `tap_registered`, `bitlocker_key_retrieval`, `owner_added_to_application`, `sp_app_role_assigned`, `application_uri_modification`, `pim_elevation_request`, `device_registration_policy_mod`, `account_unlock_password_reset`, `app_privilege_escalation`, `app_credential_added`, `security_info_disabled`, `cross_tenant_trust_abuse`, `cross_tenant_sync_outbound`, `delegated_admin_partner_abuse`, `multitenant_org_join`, `cross_tenant_default_weakened`, `user_account_created`, `user_account_deleted`, `short_lived_account`, `multiple_admin_role_removals`, `pim_member_removal`, `sp_created`, `sp_removed`, `auth_method_added`, `group_created_deleted` |
-| `azuread_identity_protection` | 5 | |
+| `azuread_identity_protection` | 0 | 30 correlation-only (see below) |
 | `o365_azuread` | 0 | 14: spray, brute force, impossible travel, Tor sign-in, admin role changes, MFA disabled, account create and delete, federation change, PIM role change |
 
 Each on-demand threat, and the detection it triggers, is in
 [Detections](../detections.md#identity).
+
+Identity Protection risk detections (`UserRiskEvents`, `ServicePrincipalRiskEvents`) feed no
+XSIAM analytic: the one risk-aware Azure analytic, "A possible risky login to Azure", reads the
+sign-in record's risk level instead. All 30 `azuread_identity_protection` threats are therefore
+correlation-only, covered by two rules from `integrations/entra_risk_correlation_rules.py`:
+a medium or high detection still `atRisk`, one rule for users and one for service principals.
+They can be fired on demand through the MCP only, and keep the `wip_` prefix until a rule is
+seen to alert.
 
 Some detections need more than the records: Identity Analytics, the Cloud Identity Engine and a
 baseline (brute force, spray, lockout, impossible travel, and disabled, honey, service, machine

@@ -147,7 +147,9 @@ def _sp_risk_event(config, context=None):
 
 # Provisioning sync is high-volume; risk detections are far rarer in a healthy tenant. (Risk-state
 # categories are omitted — this ingestion path drops them; see the note above.)
-_BENIGN = [(80, _provisioning), (17, _user_risk_event), (3, _sp_risk_event)]
+# Low-risk detections run at a few hundred a day for a 5,000-user tenant (about 1 in 15 users), not
+# the ~12,000 a day the earlier 80/17/3 split produced at 1 log/sec (measured 2026-12-17).
+_BENIGN = [(995, _provisioning), (4, _user_risk_event), (1, _sp_risk_event)]
 _BENIGN_FNS = [f for w, f in _BENIGN for _ in range(w)]
 
 
@@ -340,7 +342,7 @@ def scenario_inbox_manipulation_rules_risk(config=None):
 
 def scenario_generic_risk(config=None):
     """Generic Identity Protection risk detection (unclassified risky activity) -> generic (offline)."""
-    return _risk_threat(config, "generic", "low", timing="offline")
+    return _risk_threat(config, "generic", "medium", timing="offline")
 
 
 # ── ServicePrincipalRiskEvents (workload-identity risk) ───────────────────────────────
@@ -415,7 +417,8 @@ def scenario_sp_threat_intel(config=None):
 # Every scenario in this module is WIP and is exposed ONLY under its wip_ key: the Entra Identity
 # Protection risk detectors are prerequisite-gated (see the ANALYTIC_ALERTS note below), so none has
 # a confirmed fire -> alert yet. A scenario graduates to a plain (non-wip_) key here only once a
-# working, verified analytics rule OR a correlation rule has fired on it in the tenant.
+# working, verified analytics rule OR a correlation rule has fired on it in the tenant. The only
+# route is a correlation rule (see the note above get_threat_names).
 SCENARIOS = {
     "wip_leaked_credentials": scenario_leaked_credentials,
     "wip_malicious_ip_signin": scenario_malicious_ip_signin,
@@ -450,45 +453,14 @@ SCENARIOS = {
     "wip_sp_threat_intel": scenario_sp_threat_intel,
 }
 
-# WIP / prerequisite-gated. The records are field-correct and ingest into msft_azure_raw as
-# category=UserRiskEvents / Cloud Audit Log with riskEventType/riskLevel/riskState parsed (verified
-# 2026-11-19), but Entra Identity Protection risk detectors are Cortex Identity Analytics detections
-# that need Identity Analytics enabled + the Cloud Identity Engine + a multi-day baseline, so a
-# synthetic one-shot raises no standalone alert (confirmed no-fire 2026-11-19, same class as the
-# sign-in cred-attack family). Names are provisional until a fire -> alert is observed. See
-# [[azure-cred-attack-identity-analytics]].
-ANALYTIC_ALERTS = {
-    "wip_leaked_credentials": "Azure AD leaked credentials risk detection",
-    "wip_malicious_ip_signin": "Azure AD sign-in from a malicious IP address",
-    "wip_anonymous_ip_signin": "Azure AD sign-in from an anonymized IP address",
-    "wip_impossible_travel_risk": "Azure AD impossible travel risk detection",
-    "wip_password_spray_risk": "Azure AD password spray risk detection",
-    "wip_new_country_risk": "Azure AD sign-in from a new country",
-    "wip_malware_ip_risk": "Azure AD sign-in from a malware-linked IP address",
-    "wip_token_issuer_anomaly_risk": "Azure AD token issuer anomaly",
-    "wip_suspicious_browser_risk": "Azure AD suspicious browser risk detection",
-    "wip_inbox_manipulation_risk": "Azure AD suspicious inbox manipulation rules",
-    "wip_threat_intel_risk": "Azure AD threat intelligence risk detection",
-    "wip_anomalous_token_risk": "Azure AD anomalous token risk detection",
-    "wip_unfamiliar_features_risk": "Azure AD unfamiliar sign-in properties",
-    "wip_admin_confirmed_compromised_risk": "Azure AD admin confirmed user compromised",
-    "wip_mcas_impossible_travel_risk": "Azure AD impossible travel (Defender for Cloud Apps)",
-    "wip_anomalous_user_activity_risk": "Azure AD anomalous user activity",
-    "wip_aitm_token_theft_risk": "Azure AD adversary-in-the-middle token theft",
-    "wip_suspicious_inbox_forwarding_risk": "Azure AD suspicious inbox forwarding",
-    "wip_risky_ip_risk": "Azure AD sign-in from a risky IP address",
-    "wip_user_reported_suspicious_risk": "Azure AD user-reported suspicious activity",
-    "wip_suspicious_api_traffic_risk": "Azure AD suspicious API traffic",
-    "wip_suspicious_sending_patterns_risk": "Azure AD suspicious sending patterns",
-    "wip_inbox_manipulation_rules_risk": "Azure AD suspicious inbox manipulation rules (legacy)",
-    "wip_generic_risk": "Azure AD generic risk detection",
-    "wip_sp_leaked_credentials": "Azure AD workload identity leaked credentials",
-    "wip_sp_malicious_application": "Azure AD malicious application detected",
-    "wip_sp_suspicious_signins": "Azure AD workload identity suspicious sign-ins",
-    "wip_sp_anomalous_activity": "Azure AD anomalous service principal activity",
-    "wip_sp_admin_confirmed_compromised": "Azure AD admin confirmed service principal compromised",
-    "wip_sp_threat_intel": "Azure AD workload identity threat intelligence risk",
-}
+# No analytic, so no ANALYTIC_ALERTS table. Cortex has no analytic that reads ID Protection risk
+# detections: the Azure analytics read sign-ins and directory audit, and the one risk-aware detector
+# ("A possible risky login to Azure") reads the sign-in record's risk level, not these categories
+# (Alerts by data source, checked 2026-12-17). The 30 provisional analytic names this table held
+# matched no real detector. Every threat here is covered instead by a correlation rule built in
+# integrations/entra_risk_correlation_rules.py (medium/high detection still atRisk, one for users,
+# one for service principals); threat_catalog reads that generator, so these are fireable on demand
+# through the MCP only.
 
 
 def get_threat_names():

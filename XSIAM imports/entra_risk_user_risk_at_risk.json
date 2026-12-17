@@ -1,0 +1,43 @@
+[
+  {
+    "name": "Microsoft Entra \u2014 Medium or High User Risk Detection Left At Risk",
+    "severity": "SEV_030_MEDIUM",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: Microsoft's risk-based Conditional Access guidance blocks or forces\n//     remediation at medium and high user risk; Microsoft Sentinel raises incidents from ID\n//     Protection alerts.\n//   Observed: Microsoft's risk-detection reference lists these types (leakedCredentials,\n//     anonymizedIPAddress, attackerinTheMiddle...) as signs that an account is compromised.\n//   Measured: 2026-12-17, 7 days of tenant data: 22,942 benign UserRiskEvents, all low and\n//     dismissed/remediated, 0 medium/high at risk; all 23 medium/high at-risk rows were fired\n//     threats. >= 1.\n// One alert per user_upn and risk type; suppressed on user_upn + risk_type. Exclude on: user_upn, risk_type (surfaced).\ndatamodel dataset = msft_azure_raw\n| filter xdm.event.original_event_type = \"UserRiskEvents\"\n| filter xdm.alert.description = \"atRisk\"\n| filter xdm.alert.severity in (\"medium\", \"high\")\n| alter user_upn = xdm.source.user.upn, risk_type = xdm.alert.subcategory\n| filter user_upn != null\n| bin _time span = 1h\n| comp count() as detections,\n       values(xdm.alert.severity) as risk_levels,\n       values(xdm.observer.type) as risk_sources,\n       values(xdm.source.ipv4) as risk_ips,\n       values(xdm.source.location.country) as risk_countries\n       by _time, user_upn, risk_type\n| filter detections >= 1\n| alter risk_ip = arrayindex(risk_ips, 0),\n        risk_level = if(arraystring(risk_levels, \",\") contains \"high\", \"high\", \"medium\")\n",
+    "is_enabled": true,
+    "description": "Microsoft Entra ID Protection raised a medium or high risk detection for a user, and it is still at risk: nobody dismissed it and the user did not remediate it (no MFA-backed password change or reset).",
+    "alert_name": "Microsoft Entra \u2014 Medium or High User Risk Detection: $risk_type ($risk_level) for $user_upn",
+    "alert_category": "CREDENTIAL_ACCESS",
+    "alert_type": null,
+    "alert_description": "What fired: Microsoft Entra ID Protection raised a medium or high risk detection for a user, and it is still at risk: nobody dismissed it and the user did not remediate it (no MFA-backed password change or reset).\n\nWhy it matters: ID Protection detections cover leaked credentials, sign-ins from anonymizers or malicious IPs, token theft and inbox manipulation. Low-risk detections in a healthy tenant are dismissed or remediated within minutes. A medium or high detection that stays at risk is an account an attacker may control, with no conditional-access block on it. Assessed severity: Medium.\n\nMITRE ATT&CK: T1078.004 - Valid Accounts: Cloud Accounts (TA0001 - Initial Access).\n\nInvestigate:\n  - Read risk_types and risk_sources for what Microsoft detected; leakedCredentials, attackerinTheMiddle, anomalousToken and adminConfirmedUserCompromised need action at once.\n  - Check risk_ips and risk_countries against the user's usual sign-in locations.\n  - Pivot on user_upn to Entra sign-ins, the directory audit and the mailbox audit in the same window: new MFA methods, inbox rules, OAuth consents.\n  - Revoke the user's sessions and require a password reset; if the detection is a known false positive, dismiss it in ID Protection.\n\nTune: exclude a test or break-glass account on user_upn, or a riskEventType (risk_types) your tenant always triages as benign.\n\nProvenance: Corroborated: Microsoft's risk-based Conditional Access guidance blocks or forces remediation at medium and high user risk; Microsoft Sentinel raises incidents from ID Protection alerts. Observed: Microsoft's risk-detection reference lists these types (leakedCredentials, anonymizedIPAddress, attackerinTheMiddle...) as signs that an account is compromised.",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "action_remote_ip": "risk_ip",
+      "eventaction": "risk_type",
+      "actor_effective_username": "user_upn"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "24 hours",
+    "suppression_fields": [
+      "user_upn",
+      "risk_type"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0001 - Initial Access": [
+        "T1078.004 - Valid Accounts: Cloud Accounts"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  }
+]

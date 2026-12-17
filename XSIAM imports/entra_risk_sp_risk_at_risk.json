@@ -1,0 +1,44 @@
+[
+  {
+    "name": "Microsoft Entra \u2014 Medium or High Workload Identity Risk Detection Left At Risk",
+    "severity": "SEV_040_HIGH",
+    "xql_query": "// Provenance (gocortexio Correlation Rule Author method):\n//   Corroborated: Microsoft documents workload-identity risk detections as needing manual\n//     remediation (credential rotation or disabling the app).\n//   Observed: Malicious OAuth apps given new credentials were the persistence in the Midnight\n//     Blizzard intrusion of Microsoft (2024).\n//   Measured: 2026-12-17, 7 days of tenant data: 4,125 benign ServicePrincipalRiskEvents, all\n//     low and dismissed, 0 medium/high at risk; all 6 medium/high at-risk rows were fired\n//     threats. >= 1.\n// One alert per sp_name and risk type; suppressed on sp_name + risk_type. Exclude on: sp_name, risk_type (surfaced).\ndatamodel dataset = msft_azure_raw\n| filter xdm.event.original_event_type = \"ServicePrincipalRiskEvents\"\n| filter xdm.alert.description = \"atRisk\"\n| filter xdm.alert.severity in (\"medium\", \"high\")\n| alter sp_name = xdm.source.application.name, risk_type = xdm.alert.subcategory\n| filter sp_name != null\n| bin _time span = 1h\n| comp count() as detections,\n       values(xdm.alert.severity) as risk_levels,\n       values(xdm.observer.type) as risk_sources,\n       values(xdm.source.ipv4) as risk_ips,\n       values(xdm.source.location.country) as risk_countries\n       by _time, sp_name, risk_type\n| filter detections >= 1\n| alter risk_ip = arrayindex(risk_ips, 0),\n        risk_level = if(arraystring(risk_levels, \",\") contains \"high\", \"high\", \"medium\")\n",
+    "is_enabled": true,
+    "description": "Microsoft Entra ID Protection raised a medium or high risk detection for a service principal (workload identity), and it is still at risk.",
+    "alert_name": "Microsoft Entra \u2014 Medium or High Workload Identity Risk Detection: $risk_type ($risk_level) for $sp_name",
+    "alert_category": "PERSISTENCE",
+    "alert_type": null,
+    "alert_description": "What fired: Microsoft Entra ID Protection raised a medium or high risk detection for a service principal (workload identity), and it is still at risk.\n\nWhy it matters: A service principal has no MFA and no user to notice; a leaked secret, a malicious-app verdict or anomalous activity on one means an attacker can act as the app with every permission it was granted, and nothing remediates it on its own. Assessed severity: High.\n\nMITRE ATT&CK: T1098.001 - Account Manipulation: Additional Cloud Credentials; T1078.004 - Valid Accounts: Cloud Accounts (TA0003 - Persistence).\n\nInvestigate:\n  - Read risk_types for what Microsoft detected (leakedCredentials, maliciousApplication, adminConfirmedServicePrincipalCompromised...).\n  - List the app's credentials and API permissions; remove any secret or certificate you cannot account for.\n  - Pivot on sp_name to the directory audit (credential added, consent granted, owner added) and to Graph activity by the app in the same window.\n  - Rotate the app's credentials, or disable the service principal until it is understood.\n\nTune: exclude a lab or test application on sp_name.\n\nProvenance: Corroborated: Microsoft documents workload-identity risk detections as needing manual remediation (credential rotation or disabling the app). Observed: Malicious OAuth apps given new credentials were the persistence in the Midnight Blizzard intrusion of Microsoft (2024).",
+    "alert_domain": "DOMAIN_SECURITY",
+    "alert_fields": {
+      "action_remote_ip": "risk_ip",
+      "eventaction": "risk_type",
+      "actor_effective_username": "sp_name"
+    },
+    "execution_mode": "SCHEDULED",
+    "search_window": "1 hours",
+    "simple_schedule": "10 minutes",
+    "timezone": "America/New_York",
+    "crontab": "*/10 * * * *",
+    "suppression_enabled": true,
+    "suppression_duration": "24 hours",
+    "suppression_fields": [
+      "sp_name",
+      "risk_type"
+    ],
+    "dataset": "alerts",
+    "user_defined_severity": null,
+    "user_defined_category": null,
+    "mitre_defs": {
+      "TA0003 - Persistence": [
+        "T1098.001 - Account Manipulation: Additional Cloud Credentials",
+        "T1078.004 - Valid Accounts: Cloud Accounts"
+      ]
+    },
+    "investigation_query_link": "",
+    "drilldown_query_timeframe": "ALERT",
+    "mapping_strategy": "CUSTOM",
+    "action": "ALERTS",
+    "lookup_mapping": []
+  }
+]

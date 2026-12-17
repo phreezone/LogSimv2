@@ -78,6 +78,7 @@ _RULE_GENERATORS = {
     "vmware_esxi": ("integrations.esxi_correlation_rules", None),
     "ms_dhcp":     ("integrations.msft_dns_dhcp_correlation_rules", "dhcp"),
     "ms_dns":      ("integrations.msft_dns_dhcp_correlation_rules", "dns"),
+    "azuread_identity_protection": ("integrations.entra_risk_correlation_rules", None),
 }
 _GENERATED = {}
 
