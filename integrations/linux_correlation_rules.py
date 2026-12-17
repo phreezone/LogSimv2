@@ -365,10 +365,13 @@ _XDUO_MITRE = {
 # microsoft_windows_raw is PARSED (event_id native column, event_data a JSON column) -- fields
 # via json_extract_scalar, exactly like the shipped "New Active Directory User Created" rule.
 # Machine accounts (HOST$) legitimately request many tickets, so they are excluded by shape.
+# Windows writes an IPv4 client as "::ffff:10.0.10.50" in 4768/4769; src_ip drops that prefix
+# so the alert names the plain address and one host never splits into two sources
+# (first fire-validated 2026-12-17, alert 1033983, showed the prefix in its title).
 _XAD_QUERY = (
     'dataset = microsoft_windows_raw\n'
     '| filter event_id in ("4768", "4769")\n'
-    '| alter src_ip = json_extract_scalar(event_data, "$.IpAddress"),\n'
+    '| alter src_ip = replace(json_extract_scalar(event_data, "$.IpAddress"), "::ffff:", ""),\n'
     '        tgt_user = arrayindex(split(lowercase(json_extract_scalar(event_data, "$.TargetUserName")), "@"), 0),\n'
     '        is_tgt = if(event_id = "4768", 1, 0),\n'
     '        is_tgs = if(event_id = "4769", 1, 0),\n'
