@@ -90,6 +90,7 @@ def _tprint(*args, **kwargs):
 # Native pipe when configured, else the Cribl receiver (integrations/transport.py).
 from integrations import transport as _transport
 from integrations import env_placeholders as _env_placeholders
+from modules import threat_scheduler
 _transport.set_logger(_tprint)
 
 def fetch_tor_exit_nodes():
@@ -1606,8 +1607,8 @@ def run_module_loop(module, config, threat_level, benign_mode, context, interval
     while not stop_event.is_set():
         try:
             wait_for_transport(module, config, stop_event)
-            result = module.generate_log(config=config, threat_level=threat_level,
-                                          benign_only=benign_mode, context=context)
+            result = threat_scheduler.generate(module, config, threat_level, context,
+                                               benign_only=benign_mode)
             _dispatch_result(result, module, config)
         except Exception as e:
             print(f"[{module.NAME}] Error: {e}")
@@ -1658,8 +1659,8 @@ def run_sim(threat_level, selected_modules, config, session_context=None, parall
         try:
             while True:
                 for module in selected_modules:
-                    result = module.generate_log(config=config, threat_level=threat_level,
-                                                  benign_only=benign_mode, context=base_context)
+                    result = threat_scheduler.generate(module, config, threat_level,
+                                                       base_context, benign_only=benign_mode)
                     _dispatch_result(result, module, config)
                     time.sleep(max(0, interval / len(selected_modules)))
         except KeyboardInterrupt:

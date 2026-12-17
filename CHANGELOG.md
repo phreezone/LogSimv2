@@ -2,6 +2,26 @@
 
 Notable changes to LogSim, newest first.
 
+## One Threat Budget for the Tenant, Dealt in Rotation
+
+The threat level now sets a budget for the whole tenant instead of a timer for each module
+(`modules/threat_scheduler.py`, `threat_scheduler` in `config.json`).
+
+- **No more pile-ups.** Realistic is about 48 threats a day across all running modules,
+  shared in proportion to how many detections each feeds and fired at random times. Each
+  module used to fire on its own fixed clock, so modules started together fired together,
+  and every new module added more threats.
+- **Every detection gets a turn.** Threats are dealt by the detection they target: never-fired
+  first, then the longest-waiting, never the same one twice within 24 hours. Random draws
+  had left some detections unfired for months (Azure Activity's catalog took about three
+  years to come round on Realistic); now every detection comes round about every 20 days.
+- **Survives restarts.** The rotation is saved in `state/threat_scheduler.json`.
+- `GET /api/threat_scheduler` shows each module's share and how much of its rotation has
+  fired. Insane, Bad User runs, scenarios and on-demand fires are unchanged, and
+  `threat_scheduler.enabled: false` restores the old per-module timers.
+- PAN-OS Vulnerabilities and Entra ID Protection had no background threats; while they run
+  they now get a share of the budget too.
+
 ## Microsoft Entra ID & Office 365 — Seven Native Feeds over the Cribl Receiver
 
 New modules emit Microsoft records in the shapes XSIAM's own collectors store:

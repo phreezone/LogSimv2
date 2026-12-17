@@ -317,6 +317,7 @@ if not CONFIG.get("_static_tor_exit_nodes"):
 # config pool; /api/health reports it.
 from modules import domain_corpus
 from modules import threat_catalog
+from modules import threat_scheduler
 domain_corpus.load(CONFIG)
 
 # One name->address table shared by Infoblox and the firewall modules, so a DNS
@@ -1334,12 +1335,11 @@ def _module_worker(state: ModuleState, config: dict):
             # so a slow broker slows Windows only -- never the shared senders.
             from log_simulator import wait_for_transport
             wait_for_transport(state.module, config, state._stop_event)
-            result = state.module.generate_log(
-                config=config,
-                threat_level=current_level,
-                benign_only=benign_only,
-                context=context,
-            )
+            # The tenant-wide threat scheduler decides which calls are threats (one budget
+            # for all modules, dealt in rotation); it falls through to the module's own
+            # gate when it doesn't apply (disabled, Insane, a self-sending module).
+            result = threat_scheduler.generate(
+                state.module, config, current_level, context, benign_only=benign_only)
             if result is not None:
                 if isinstance(result, tuple) and len(result) == 2:
                     log_content, event_name = result
@@ -1511,6 +1511,13 @@ def api_set_interval(name: str):
     state.event_interval = iv
     _notify_interval(state)
     return jsonify(state.to_dict())
+
+
+@app.get("/api/threat_scheduler")
+def api_threat_scheduler():
+    """Tenant-wide threat scheduler: budget, and per running module its rotation size, how
+    much of the current pass has fired and its share of the budget (modules/threat_scheduler)."""
+    return jsonify(threat_scheduler.status(CONFIG))
 
 
 @app.route("/api/modules/<name>/threat_level", methods=["PATCH"])

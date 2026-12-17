@@ -44,6 +44,23 @@
     "Extreme": 600,
     "Insane": 0
   },
+  "_comment_threat_scheduler": "Tenant-wide threat scheduler (modules/threat_scheduler.py). threats_per_day is the TENANT total for a level, shared by the running modules in proportion to their rotation size, at Poisson-random times. Threats are dealt in rotation by the detection they feed (XSIAM analytic or LogSim correlation rule): never-fired first, then the longest-waiting; none repeats within min_repeat_hours. Threats with no detection rotate at background_weight. module_weights scales a module's share (panw_ngfw_vulns: 235 single signatures). A module's _DAILY_EVENTS still go once per UTC day, outside the budget. Last-fired times persist in state/threat_scheduler.json. Insane, Benign Traffic Only, Bad User runs, scenarios and on-demand fires are untouched; while enabled, threat_generation_levels and per-module threat_interval_seconds/analytic_rotation only pace those. enabled=false restores every module's own gate. GET /api/threat_scheduler shows coverage.",
+  "threat_scheduler": {
+    "enabled": true,
+    "threats_per_day": {
+      "Realistic": 48,
+      "Elevated": 144,
+      "High": 480,
+      "Extreme": 1440
+    },
+    "min_repeat_hours": 24,
+    "warmup_minutes": 10,
+    "background_weight": 0.3,
+    "module_weights": {
+      "panw_ngfw_vulns": 0.25
+    },
+    "daily_spacing_minutes": 30
+  },
   "http_collectors": {
     "okta_collector": {
       "url_env_var": "OKTA_COLLECTOR_URL",

@@ -37,6 +37,10 @@ _GATE = ac.ThreatGate(rate_scale=_CAMPAIGN_RATE_SCALE)
 # still loads it as a module.
 DASHBOARD_MODULE = False
 
+# Self-sends whole campaigns and returns None, so the tenant-wide threat scheduler can't
+# deal it threats through generate_log; it keeps its own ThreatGate.
+THREAT_ROTATION = False
+
 # Dashboard titles, in the order the campaigns are listed there.
 CAMPAIGN_TITLES = {
     "hybrid_onprem_cloud":              "Hybrid On-Prem → Cloud (workstation logon → Kerberos → AiTM sign-in → MFA persistence → mail exfil)",

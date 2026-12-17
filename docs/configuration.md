@@ -54,7 +54,19 @@ These settings control the simulator's overall behavior.
 
 ---
 
-**`threat_generation_levels`** — Defines the *minimum time in seconds* that must pass between threat events, per module. `0` means a threat can fire on any cycle. See [Threat levels](using/2-run-modules.md) for full details on each level.
+**`threat_scheduler`** — The tenant-wide threat budget and rotation (`modules/threat_scheduler.py`). See [Threat levels](using/2-run-modules.md).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `enabled` | `true` | `false` goes back to each module timing its own threats (`threat_generation_levels`) |
+| `threats_per_day` | Realistic 48, Elevated 144, High 480, Extreme 1440 | Threats per day across all running modules. A level not listed (Insane) uses the module's own timer |
+| `min_repeat_hours` | `24` | No detection is targeted again sooner than this |
+| `warmup_minutes` | `10` | A module sends only benign traffic for this long after it starts |
+| `background_weight` | `0.3` | How often a threat with no detection comes round, relative to one with |
+| `module_weights` | `panw_ngfw_vulns: 0.25` | Scales a module's share of the budget |
+| `daily_spacing_minutes` | `30` | Minimum gap between a module's once-a-day threats |
+
+**`threat_generation_levels`** — The *minimum time in seconds* between threat events, per module. With `threat_scheduler` enabled it applies only to Insane and to Bad User runs; with it disabled it paces every module. `0` means a threat can fire on any cycle. A module's own `threat_interval_seconds` and `analytic_rotation` (ASA, Firepower) are likewise used only when the scheduler is off.
 
 ## Transports
 

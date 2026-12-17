@@ -16,17 +16,30 @@ To run everything, click **Start All** in the header.
 
 Pick a level from the drop-down on the card, or from **All modules** in the header.
 
-| Level | Threats per module |
+| Level | Threats across all running modules |
 |---|---|
 | Benign Traffic Only | None |
-| Realistic | About 1 every 2 hours |
-| Elevated | About 1 an hour |
-| High | About 1 every 30 minutes |
-| Extreme | About 1 every 10 minutes |
-| Insane | As often as possible (for stress testing only) |
+| Realistic | About 48 a day |
+| Elevated | About 144 a day |
+| High | About 480 a day |
+| Extreme | Up to 1,440 a day |
+| Insane | As often as possible, per module (for stress testing only) |
 
-The Microsoft modules (Entra ID and Office 365) pace their threats differently, but their
-levels run from quiet to busy in the same order.
+The level sets a budget for the whole tenant, not for each module. The running modules
+share it in proportion to how many detections each one feeds, at random times, so
+starting more modules spreads the same number of threats more thinly instead of adding
+more.
+
+Threats are dealt in rotation by the detection they target (an XSIAM analytic or one of
+LogSim's correlation rules). Detections that have never fired go first, then the one that
+has waited longest, and no detection repeats within 24 hours. At Realistic every detection
+comes round about every 20 days. A few clock-keyed threats (the recurring beacons and the
+daily new-country VPN login) still fire once a day on top of the budget.
+
+The rotation is saved in `state/threat_scheduler.json`, so a restart carries on where it
+left off. `GET /api/threat_scheduler` shows each module's share and how much of its
+rotation has fired. To change the budget, or turn the scheduler off and go back to each
+module's own timer, see `threat_scheduler` in [Configuration](../configuration.md).
 
 ## Set the event rate
 
