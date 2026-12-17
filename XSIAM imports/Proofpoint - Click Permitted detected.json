@@ -2,7 +2,7 @@
   {
     "name": "Proofpoint - Click Permitted detected",
     "severity": "SEV_040_HIGH",
-    "xql_query": "// Disabled 2026-12-15: twin of \"Proofpoint \u2014 Malicious URL Click Permitted\", which alerts on the same events and is\n// method-clean. Two rules on one event make two alerts for one finding.\ndataset = proofpoint_tap_raw\r\n| filter _log_type = \"click-permitted\"\r\n// list-valued TAP fields arrive as JSON array strings; flatten for display\r\n| alter pp_policy_routes = arraystring(json_extract_scalar_array(policyRoutes, \"$\"), \", \"),\r\n        pp_reply_to = arraystring(json_extract_scalar_array(replyToAddress, \"$\"), \", \")",
+    "xql_query": "// DISABLED: twin of \"Proofpoint \u2014 Malicious URL Click Permitted\" (c9807b5).\n// Disabled 2026-12-15: twin of \"Proofpoint \u2014 Malicious URL Click Permitted\", which alerts on the same events and is\n// method-clean. Two rules on one event make two alerts for one finding.\ndataset = proofpoint_tap_raw\r\n| filter _log_type = \"click-permitted\"\r\n// list-valued TAP fields arrive as JSON array strings; flatten for display\r\n| alter pp_policy_routes = arraystring(json_extract_scalar_array(policyRoutes, \"$\"), \", \"),\r\n        pp_reply_to = arraystring(json_extract_scalar_array(replyToAddress, \"$\"), \", \")",
     "is_enabled": false,
     "description": "Proofpoint retroactively classified a clicked URL as malicious AFTER the user was already permitted to reach it (click-permitted) - high-confidence active threat.",
     "alert_name": "Proofpoint - Click Permitted against link found to be malicious after processing",

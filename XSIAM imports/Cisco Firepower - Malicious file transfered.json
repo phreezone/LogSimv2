@@ -3,7 +3,7 @@
     "rule_id": 75,
     "name": "Cisco Firepower - Malicious file transfered",
     "severity": "SEV_030_MEDIUM",
-    "xql_query": "dataset = cisco_firepower_raw\n| filter cefName = \"Malicious File Detected\"",
+    "xql_query": "// DISABLED: stale v1, never in the tenant; superseded by \"Cisco Firepower — Malicious File Transferred (v2)\"\n//   (194ea93).\ndataset = cisco_firepower_raw\n| filter cefName = \"Malicious File Detected\"",
     "is_enabled": false,
     "description": "Generate a high-fidelity alert any time the AMP engine detects a known-malicious file transfer",
     "alert_name": "Cisco Firepower - Malicious file transfered",

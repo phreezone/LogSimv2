@@ -3,7 +3,7 @@
     "rule_id": 72,
     "name": "Cisco Firepower - IPS Event with critical severity",
     "severity": "SEV_050_CRITICAL",
-    "xql_query": "dataset = cisco_firepower_raw\n| filter cefName = \"Intrusion Detected\" and to_integer(cefSeverity) >= 9",
+    "xql_query": "// DISABLED: stale v1, never in the tenant; superseded by \"Cisco Firepower — IPS Event with Critical Severity\n//   (v2)\" (194ea93).\ndataset = cisco_firepower_raw\n| filter cefName = \"Intrusion Detected\" and to_integer(cefSeverity) >= 9",
     "is_enabled": false,
     "description": "Generate an alert when a critical severity IPS Event is detected",
     "alert_name": "Cisco Firepower - IPS Event with critical severity",

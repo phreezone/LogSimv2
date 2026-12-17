@@ -2,7 +2,7 @@
   {
     "name": "Infoblox \u2014 Third C2 Domain Resolves Successfully (New Infrastructure)",
     "severity": "SEV_040_HIGH",
-    "xql_query": "datamodel dataset = infoblox_infoblox_raw\n| filter xdm.event.type = \"DNS Response\" and xdm.event.outcome = \"SUCCESS\"\n| filter xdm.event.description contains \"c2-infra\" or xdm.event.description contains \"command-control\"\n| filter xdm.source.ipv4 != null\n| alter domain = arrayindex(regextract(xdm.event.description, \"query: (\\S+) IN\"), 0)\n| bin _time span = 1h\n| comp count() as resolves by xdm.source.ipv4, domain, _time\n| fields xdm.source.ipv4, domain\n",
+    "xql_query": "// DISABLED: twin of \"Infoblox \u2014 C2 Domain Resolves NOERROR (New Infrastructure)\" (c8a7bcb).\ndatamodel dataset = infoblox_infoblox_raw\n| filter xdm.event.type = \"DNS Response\" and xdm.event.outcome = \"SUCCESS\"\n| filter xdm.event.description contains \"c2-infra\" or xdm.event.description contains \"command-control\"\n| filter xdm.source.ipv4 != null\n| alter domain = arrayindex(regextract(xdm.event.description, \"query: (\\S+) IN\"), 0)\n| bin _time span = 1h\n| comp count() as resolves by xdm.source.ipv4, domain, _time\n| fields xdm.source.ipv4, domain\n",
     "is_enabled": false,
     "description": "Infoblox DNS NOERROR response for a domain containing 'c2-infra' or 'command-control' \u2014 third domain attempt succeeds (not yet on threat-intel feeds).",
     "alert_name": "Infoblox \u2014 Third C2 Domain Resolves Successfully (New Infrastructure)",

@@ -2,7 +2,7 @@
   {
     "name": "AWS \u2014 Security Hub Disabled or Standards Removed",
     "severity": "SEV_030_MEDIUM",
-    "xql_query": "datamodel dataset = amazon_aws_raw\n| filter xdm.event.type in (\"DisableSecurityHub\",\"DeleteInsight\",\"BatchDisableStandards\",\"UpdateStandardsControl\",\"DeleteHub\",\"DisableImportFindingsForProduct\")\n| bin _time span = 1h\n| comp count() as events,\n       values(xdm.source.user.username) as users,\n       values(xdm.event.type) as operations,\n       values(xdm.event.description) as events_seen\n       by xdm.source.ipv4, _time\n| fields xdm.source.ipv4, users, events_seen\n",
+    "xql_query": "// DISABLED: Medium twin of \"AWS \u2014 Security Hub Disabled Post-Compromise\" (High), which covers every\n//   operation (0c97a9b).\ndatamodel dataset = amazon_aws_raw\n| filter xdm.event.type in (\"DisableSecurityHub\",\"DeleteInsight\",\"BatchDisableStandards\",\"UpdateStandardsControl\",\"DeleteHub\",\"DisableImportFindingsForProduct\")\n| bin _time span = 1h\n| comp count() as events,\n       values(xdm.source.user.username) as users,\n       values(xdm.event.type) as operations,\n       values(xdm.event.description) as events_seen\n       by xdm.source.ipv4, _time\n| fields xdm.source.ipv4, users, events_seen\n",
     "is_enabled": false,
     "description": "DisableSecurityHub, DeleteInsight, BatchDisableStandards, UpdateStandardsControl, DeleteHub, or DisableImportFindingsForProduct event.",
     "alert_name": "AWS \u2014 Security Hub Disabled or Standards Removed",
