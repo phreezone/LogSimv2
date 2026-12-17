@@ -1678,19 +1678,21 @@ def select_specific_threat_mode(all_modules):
     if not selected_modules:
         return None, None, False
 
-    # Only threats tied to an XSIAM analytics alert are offered here (the same list the
-    # dashboard's Fire panel shows); every other threat still runs in long-running mode.
+    # Only threats tied to an XSIAM analytics alert or a LogSim correlation rule are offered
+    # here (the same list the dashboard's Fire panel shows); every other threat still runs
+    # in long-running mode.
     from modules import threat_catalog
     threat_entries = []   # (module, threat_name, target_alert)
     for module in selected_modules:
-        for t in threat_catalog.analytic_threats(module):
+        for t in threat_catalog.on_demand_threats(module):
             threat_entries.append((module, t["event"], t["alert"]))
 
     if not threat_entries:
-        print("None of the selected modules has a threat tied to an XSIAM analytics alert.")
+        print("None of the selected modules has a threat tied to an XSIAM analytics alert "
+              "or a LogSim correlation rule.")
         return None, None, False
 
-    print("\nAvailable Threats (-> the XSIAM analytic each triggers):")
+    print("\nAvailable Threats (-> the XSIAM analytic or LogSim correlation rule each triggers):")
     current_module = None
     for i, (module, name, alert) in enumerate(threat_entries, 1):
         if module is not current_module:

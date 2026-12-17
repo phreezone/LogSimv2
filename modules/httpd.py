@@ -31,11 +31,20 @@ _ATTACK_TYPES = [
 ]
 
 
-# No threat here is offered for on-demand firing (modules/threat_catalog.py): Cortex
-# publishes no analytics for Apache httpd data, --
-# its alerts come from correlation rules and threat intel. Every threat still runs
-# in long-running sessions.
+# Cortex publishes no analytics for Apache httpd data, so no threat has an analytic target.
+# Threats one of LogSim's correlation rules catches are offered on demand with that rule as
+# the target (modules/threat_catalog.py). The rest (log4shell, shellshock, method probing,
+# credential stuffing, exfil) have no rule and run only in long-running sessions.
 ANALYTIC_ALERTS = {}
+CORRELATION_RULES = {
+    "recon_scan":          ["Apache — High-Volume 4xx Recon Scanning From Single Client"],
+    "directory_traversal": ["Apache - Detect Directory Access Violations"],
+    "auth_bruteforce":     ["Apache - Detect Brute-Force on Protected Directories"],
+    "server_error_burst":  ["Apache - Identify High Volume of Server Errors"],
+    "critical_error":      ["Apache - Alert on Critical Server Errors"],
+    "malicious_payload":   ["Apache — Command Injection Pattern in HTTP Request"],
+    "webshell_execution":  ["Apache — Suspicious POST to Server-Side Script Path"],
+}
 
 def get_threat_names():
     """Returns all available attack types for this module."""

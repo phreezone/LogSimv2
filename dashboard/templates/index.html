@@ -1919,11 +1919,13 @@
     if (!moduleName) { sel.innerHTML = '<option value="">— select threat —</option>'; return; }
     try {
       const data = await api(`/api/modules/${encodeURIComponent(moduleName)}/threats`);
-      // Group by target analytic: several generators can drive the same alert.
+      // Group by target alert: several generators can drive the same one. Correlation-rule
+      // targets are labelled so they read apart from Cortex analytics.
       const groups = new Map();
       (data.options || []).forEach(o => {
-        if (!groups.has(o.alert)) groups.set(o.alert, []);
-        groups.get(o.alert).push(o.event);
+        const label = o.kind === 'correlation' ? `Correlation rule: ${o.alert}` : o.alert;
+        if (!groups.has(label)) groups.set(label, []);
+        groups.get(label).push(o.event);
       });
       sel.innerHTML = '<option value="">— select threat —</option>' +
         [...groups.entries()].map(([alert, events]) =>
@@ -1951,7 +1953,8 @@
       if (data.fired) {
         resultEl.style.color = 'var(--green)';
         resultEl.textContent = `✓ ${data.event} fired — ${data.log_count} log${data.log_count === 1 ? '' : 's'} sent` +
-          (data.alert ? ` · expect: ${data.alert}` : '');
+          (data.alert ? ` · expect: ${data.alert}` : '') +
+          (data.kind === 'correlation' ? ' (correlation rule: allow for its schedule)' : '');
       } else {
         resultEl.style.color = 'var(--yellow)';
         resultEl.textContent = data.reason || 'No logs generated';

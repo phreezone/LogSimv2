@@ -489,9 +489,10 @@ class ModuleState:
                 self.threat_names = set(fn())  # type: ignore[arg-type]
             except Exception:
                 pass
-        # The subset offered for on-demand firing: threats tied to an XSIAM analytic.
+        # The subset offered for on-demand firing: threats tied to an XSIAM analytic, then
+        # threats one of LogSim's own correlation rules catches (kind "correlation").
         try:
-            self.on_demand: list = threat_catalog.analytic_threats(module)
+            self.on_demand: list = threat_catalog.on_demand_threats(module)
         except Exception:
             self.on_demand = []
 
@@ -1537,9 +1538,10 @@ def api_get_threats(name: str):
     state = MODULE_STATES.get(name)
     if not state:
         return jsonify({"error": f"Module '{name}' not found"}), 404
-    # Only threats tied to an XSIAM analytic are offered on demand; every threat still
-    # runs in long-running sessions. `threats` stays a list of event names (the MCP
-    # contract); `options` adds the analytic each one targets, for the dropdown label.
+    # Only threats tied to an XSIAM analytic or to one of LogSim's correlation rules are
+    # offered on demand; every threat still runs in long-running sessions. `threats` stays
+    # a list of event names (the MCP contract); `options` adds the target alert and its
+    # kind ("analytic" or "correlation"), for the dropdown label.
     options = sorted(state.on_demand, key=lambda t: (t["alert"].lower(), t["event"].lower()))
     return jsonify({"module": name, "threats": [t["event"] for t in options],
                     "options": options})
@@ -1556,11 +1558,12 @@ def api_fire_threat(name: str):
         return jsonify({"error": "event name required"}), 400
     resolved = threat_catalog.resolve_on_demand(state.module, event_name)
     if not resolved:
-        return jsonify({"error": f"'{event_name}' is not tied to an XSIAM analytics alert, "
-                                 "so it is not offered on demand; it still runs in "
+        return jsonify({"error": f"'{event_name}' is not tied to an XSIAM analytics alert "
+                                 "or a LogSim correlation rule, so it is not offered on "
+                                 "demand; it still runs in "
                                  "long-running sessions. See /threats for the valid events.",
                         "on_demand": False}), 400
-    event_name, target_alert = resolved
+    event_name, target_alert, target_kind = resolved
     process_and_send = _get_process_and_send()
     cfg = copy.deepcopy(CONFIG)
     context = {"session_context": SESSION_CONTEXT}
@@ -1593,7 +1596,7 @@ def api_fire_threat(name: str):
             print(f"[fire-threat] WEC flush FAILED — events not delivered: "
                   f"{type(exc).__name__}: {exc}")
         return jsonify({"fired": True, "event": event_name, "alert": target_alert,
-                        "log_count": len(valid)})
+                        "kind": target_kind, "log_count": len(valid)})
     except Exception as exc:
         return jsonify({"error": str(exc)}), 500
 

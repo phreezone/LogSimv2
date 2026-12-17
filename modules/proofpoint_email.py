@@ -1440,11 +1440,24 @@ _THREAT_GENERATORS = {
 }
 
 
-# No threat here is offered for on-demand firing (modules/threat_catalog.py): Cortex
-# publishes no analytics for Proofpoint TAP data, --
-# its alerts come from correlation rules and threat intel. Every threat still runs
-# in long-running sessions.
+# Cortex publishes no analytics for Proofpoint TAP data, so no threat has an analytic target.
+# Threats one of LogSim's correlation rules catches are offered on demand with that rule as
+# the target (modules/threat_catalog.py); the rest run only in long-running sessions.
 ANALYTIC_ALERTS = {}
+CORRELATION_RULES = {
+    # Standalone malware/macro messages are quarantined (message-blocked); the delivered
+    # form only comes from the phishing-chain scenario.
+    "malware_attachment": ["Proofpoint - Known Malicious Attachment in Mailbox"],
+    "malicious_macro":    ["Proofpoint - Known Malicious Attachment in Mailbox"],
+    "click_permitted":    ["Proofpoint — Malicious URL Click Permitted"],
+    "click_blocked":      ["Proofpoint - User Clicked Malicious Link"],
+    "qr_code_phishing":   ["Proofpoint — Image-Based (QR) Phishing Attachment Delivered"],
+    # phishing_url / credential_phishing are left out: alone they are quarantined, and the
+    # blocked-phishing rules need 3 messages to one user or one message to 4+ recipients,
+    # which a single fire does not reach.
+    "bec_impostor":       ["Proofpoint — Phishing or Impostor Email Delivered"],
+    "phishing_campaign":  ["Proofpoint - Multiple users receiving the same high-risk email"],
+}
 
 def get_threat_names():
     """Return available threat names dynamically from _THREAT_GENERATORS.

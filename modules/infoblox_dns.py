@@ -29,11 +29,29 @@ XSIAM_PRODUCT = "infoblox"
 CONFIG_KEY = "infoblox_config"
 SOURCE_IDENTIFIER = "af01292940d7426594d3d3e55ae17ee0"   # Cribl generic UUID -> <vendor>_<product>_raw
 
-# No threat here is offered for on-demand firing (modules/threat_catalog.py): Cortex
-# publishes no analytics for Infoblox data, --
-# its alerts come from correlation rules and threat intel. Every threat still runs
-# in long-running sessions.
+# Cortex publishes no analytics for Infoblox data, so no threat has an analytic target.
+# Each threat is offered on demand with the correlation rule that catches it as the target
+# (modules/threat_catalog.py). Two names = tiered rules on the same clock bins: one fires.
 ANALYTIC_ALERTS = {}
+CORRELATION_RULES = {
+    "C2_BEACON":         ["Infoblox — DNS C2 Beacon (Recurring Domain Queries)"],
+    "DNS_TUNNEL":        ["Infoblox — DNS Tunneling (TXT Query Burst)"],
+    "RPZ_BLOCK":         ["Infoblox — RPZ Threat-Intel DNS Blocks",
+                          "Infoblox — RPZ NXDOMAIN Block (First C2 Domain Blocked at DNS)"],
+    "THREAT_PROTECT":    ["Infoblox — Threat Protect DROP",
+                          "Infoblox — BloxOne Threat Protect DROP (Post-Connection C2 Detection)"],
+    "NXDOMAIN_STORM":    ["Infoblox — NXDOMAIN Storm (DGA Indicator)",
+                          "Infoblox — DGA NXDOMAIN Storm (≥20 NXDOMAINs From One Client)"],
+    "DNS_FLOOD":         ["Infoblox — DNS Query Flood From Single Client"],
+    "DHCP_STARVATION":   ["Infoblox — DHCP Starvation"],
+    "ZONE_TRANSFER":     ["Infoblox — DNS Zone Transfer Attempt"],
+    "FAST_FLUX_DNS":     ["Infoblox — Fast Flux DNS"],
+    "DNS_REBINDING":     ["Infoblox — DNS Rebinding Attempt"],
+    "PTR_SWEEP":         ["Infoblox — PTR Reverse-DNS Sweep"],
+    "ROGUE_DEVICE_JOIN": ["Infoblox — Device Joined Network Without a Hostname"],
+    "DHCP_MAC_SPOOF":    ["Infoblox — Hostname Leased to Multiple MAC Addresses"],
+    "DHCP_IP_HOP":       ["Infoblox — Device Leased Multiple IP Addresses"],
+}
 
 def get_threat_names():
     """Return available threat names from _SCENARIO_FUNCTIONS.

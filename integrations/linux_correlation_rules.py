@@ -1325,6 +1325,8 @@ RULES = [
     ),
     dict(
         event="multistage_intrusion",
+        # The attack path(s) that fire this rule (on-demand fire maps them here).
+        threats=["linux_ransomware_chain", "linux_fileless_implant"],
         title="Multi-Stage Intrusion on a Linux Host (Kill Chain)",
         category="TAMPERING", tactic="TA0040 - Impact",
         techniques=["T1562.001 - Impair Defenses", "T1003 - OS Credential Dumping",
@@ -1352,6 +1354,8 @@ RULES = [
     ),
     dict(
         event="lateral_with_attack",
+        # The attack path(s) that fire this rule (on-demand fire maps them here).
+        threats=["linux_cred_theft_lateral", "linux_killchain"],
         title="Lateral Movement with Attack Activity (Cross-Host Chain)",
         category="LATERAL_MOVEMENT", tactic="TA0008 - Lateral Movement",
         techniques=["T1021.004 - Remote Services: SSH", "T1570 - Lateral Tool Transfer"],
@@ -1381,6 +1385,8 @@ RULES = [
     ),
     dict(
         event="stolen_cred_cloud_reuse",
+        # The attack path(s) that fire this rule (on-demand fire maps them here).
+        threats=["linux_exfil_to_sharepoint"],
         title="Stolen Linux Credential Reused in Cloud Storage (Cross-Module Identity Compromise)",
         category="EXFILTRATION", tactic="TA0010 - Exfiltration",
         techniques=["T1552.001 - Unsecured Credentials: Credentials In Files",
@@ -1419,6 +1425,8 @@ RULES = [
     ),
     dict(
         event="stolen_cred_duo_reuse",
+        # The attack path(s) that fire this rule (on-demand fire maps them here).
+        threats=["linux_cred_to_cloud"],
         title="Stolen Linux Credential Reused for an MFA Sign-In (Cross-Module Identity Compromise)",
         category="CREDENTIAL_ACCESS", tactic="TA0006 - Credential Access",
         techniques=["T1552.001 - Unsecured Credentials: Credentials In Files",
@@ -1455,6 +1463,8 @@ RULES = [
     ),
     dict(
         event="kerberos_replay_burst",
+        # The attack path(s) that fire this rule (on-demand fire maps them here).
+        threats=["linux_to_ad_lateral"],
         title="Kerberos Ticket Requests for Many Accounts from One Source (Credential Replay)",
         prefix="Windows — ",
         category="CREDENTIAL_ACCESS", tactic="TA0006 - Credential Access",
