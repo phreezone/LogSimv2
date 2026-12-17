@@ -35,7 +35,9 @@ it. Two sources:
                           tiered rules, of which one fires
 
 An analytic target wins when a threat has both. Each entry carries `kind`: "analytic"
-or "correlation".
+or "correlation". Correlation-only threats are offered to the MCP tools only: the
+dashboard's Fire panel and the CLI menu list analytic threats, and the dashboard API
+adds the correlation ones only when the caller asks (include=correlation).
 """
 
 import importlib
@@ -131,20 +133,23 @@ def correlation_threats(module):
     return out
 
 
-def on_demand_threats(module):
-    """Everything offered on demand: analytic threats, then correlation-only ones."""
+def on_demand_threats(module, correlation=False):
+    """What is offered on demand: analytic threats, then (with correlation=True, the MCP
+    path only) correlation-only ones."""
     out = [dict(t, kind="analytic") for t in analytic_threats(module)]
-    seen = {t["event"].lower() for t in out}
-    out += [t for t in correlation_threats(module) if t["event"].lower() not in seen]
+    if correlation:
+        seen = {t["event"].lower() for t in out}
+        out += [t for t in correlation_threats(module) if t["event"].lower() not in seen]
     return out
 
 
-def resolve_on_demand(module, name):
+def resolve_on_demand(module, name, correlation=False):
     """(event_key, alert, kind) if `name` may be fired on demand, else None. `event_key`
     is the module's own spelling, ready to pass as scenario_event. Matching is
-    case-insensitive (modules differ: aws uses UPPER keys, okta lower)."""
+    case-insensitive (modules differ: aws uses UPPER keys, okta lower). Correlation-only
+    threats resolve only with correlation=True."""
     want = (canonical_name(module, name) or "").lower()
-    for t in on_demand_threats(module):
+    for t in on_demand_threats(module, correlation=correlation):
         if t["event"].lower() == want:
             return t["event"], t["alert"], t["kind"]
     return None

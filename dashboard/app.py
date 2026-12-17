@@ -489,8 +489,8 @@ class ModuleState:
                 self.threat_names = set(fn())  # type: ignore[arg-type]
             except Exception:
                 pass
-        # The subset offered for on-demand firing: threats tied to an XSIAM analytic, then
-        # threats one of LogSim's own correlation rules catches (kind "correlation").
+        # The subset the Fire panel offers: threats tied to an XSIAM analytic. Correlation-only
+        # threats are for the MCP tools and are added per request (include=correlation).
         try:
             self.on_demand: list = threat_catalog.on_demand_threats(module)
         except Exception:
@@ -1538,11 +1538,15 @@ def api_get_threats(name: str):
     state = MODULE_STATES.get(name)
     if not state:
         return jsonify({"error": f"Module '{name}' not found"}), 404
-    # Only threats tied to an XSIAM analytic or to one of LogSim's correlation rules are
-    # offered on demand; every threat still runs in long-running sessions. `threats` stays
-    # a list of event names (the MCP contract); `options` adds the target alert and its
-    # kind ("analytic" or "correlation"), for the dropdown label.
-    options = sorted(state.on_demand, key=lambda t: (t["alert"].lower(), t["event"].lower()))
+    # Threats tied to an XSIAM analytic are offered on demand (the Fire panel's list).
+    # ?include=correlation, sent only by the MCP tools, adds threats one of LogSim's own
+    # correlation rules catches. Every threat still runs in long-running sessions. `threats`
+    # stays a list of event names (the MCP contract); `options` adds the target alert and
+    # its kind ("analytic" or "correlation").
+    offered = state.on_demand
+    if request.args.get("include") == "correlation":
+        offered = threat_catalog.on_demand_threats(state.module, correlation=True)
+    options = sorted(offered, key=lambda t: (t["alert"].lower(), t["event"].lower()))
     return jsonify({"module": name, "threats": [t["event"] for t in options],
                     "options": options})
 
@@ -1556,7 +1560,9 @@ def api_fire_threat(name: str):
     event_name = body.get("event")
     if not event_name:
         return jsonify({"error": "event name required"}), 400
-    resolved = threat_catalog.resolve_on_demand(state.module, event_name)
+    # Correlation-only threats fire only when the caller asks (the MCP fire_event tool).
+    resolved = threat_catalog.resolve_on_demand(
+        state.module, event_name, correlation=body.get("include_correlation") is True)
     if not resolved:
         return jsonify({"error": f"'{event_name}' is not tied to an XSIAM analytics alert "
                                  "or a LogSim correlation rule, so it is not offered on "

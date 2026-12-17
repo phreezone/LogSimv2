@@ -150,7 +150,8 @@ def list_module_threats(name: str) -> dict:
     """List the event names a module can fire one-shot, with the analytic each targets.
 
     Offered on demand: threats built to trigger an XSIAM analytics alert (kind "analytic"),
-    then threats one of LogSim's own correlation rules catches (kind "correlation"; `alert`
+    then threats one of LogSim's own correlation rules catches (kind "correlation", offered
+    here only, not in the dashboard's Fire panel or the CLI menu; `alert`
     is the rule name, tiered rules joined " | " and listed in `rules`). `threats` = event
     names, `options` = [{event, alert, kind}]. A module's other threats run only in
     long-running sessions. These are the only valid `event` values for fire_event on that
@@ -158,7 +159,7 @@ def list_module_threats(name: str) -> dict:
     interval plus ingest delay to appear; cross-feed paths also need the other feed's
     module running.
     """
-    return _req("GET", f"/modules/{quote(name)}/threats")
+    return _req("GET", f"/modules/{quote(name)}/threats?include=correlation")
 
 
 @mcp.tool()
@@ -170,7 +171,8 @@ def fire_event(name: str, event: str) -> dict:
     tied to an XSIAM analytic or a LogSim correlation rule is rejected (HTTP 400). The
     response's `alert` field names what to look for and `kind` says which it is.
     """
-    return _req("POST", f"/modules/{quote(name)}/fire", body={"event": event})
+    return _req("POST", f"/modules/{quote(name)}/fire",
+                body={"event": event, "include_correlation": True})
 
 
 @mcp.tool()
