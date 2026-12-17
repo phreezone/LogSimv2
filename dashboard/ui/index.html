@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Flask replaces this placeholder with the API key when it serves the page. -->
+    <meta name="logsim-api-key" content="__LOGSIM_API_KEY__" />
+    <title>LogSim</title>
+    <script>
+      // Set the theme before first paint so the page never flashes the wrong one.
+      (function () {
+        var t = null;
+        try { t = localStorage.getItem('logsim-theme'); } catch (e) {}
+        if (t !== 'light' && t !== 'dark') {
+          t = window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+        }
+        document.documentElement.dataset.theme = t;
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

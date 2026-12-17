@@ -1,0 +1,55 @@
+name: Dashboard UI
+
+# Type-checks, tests and builds the React dashboard (dashboard/ui). On a published
+# release it also attaches the built UI as a zip, for installs that run LogSim with
+# plain Python: unpack it in the LogSim folder and it lands in dashboard/static/app/.
+
+on:
+  push:
+    branches: ["main"]
+    paths: ["dashboard/ui/**", ".github/workflows/dashboard-ui.yml"]
+  pull_request:
+    paths: ["dashboard/ui/**", ".github/workflows/dashboard-ui.yml"]
+  release:
+    types: [published]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # release upload only
+    defaults:
+      run:
+        working-directory: dashboard/ui
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: dashboard/ui/package-lock.json
+
+      - name: Install
+        run: npm ci --no-audit --no-fund
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: Attach the built UI to the release
+        if: github.event_name == 'release'
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          zip -r "logsim-dashboard-ui-${TAG}.zip" dashboard/static/app
+          gh release upload "$TAG" "logsim-dashboard-ui-${TAG}.zip" --clobber

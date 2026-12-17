@@ -1,0 +1,57 @@
+/* Theme tokens, taken from the design canvas (board E). Every colour in the UI is one of
+   these, so a theme is just a different set of values. */
+
+:root,
+[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #0b0f14;
+  --side: #0f141b;
+  --surf: #111821;
+  --surf2: #16202b;
+  --inset: #121922;
+  --chip: #1d2a38;
+  --line: #1e2631;
+  --line2: #2a3542;
+  --text: #e6edf3;
+  --muted: #9ba7b4;
+  --muted2: #6e7a87;
+  --accent: #3dd5f3;
+  --accent-ink: #05222a;
+  --warn: #f5a524;
+  --warn-ink: #2a1a00;
+  --ok: #7ee2a8;
+  --danger: #f87171;
+  --code: #080b0f;
+  --code-text: #c9d5df;
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f7f8fa;
+  --side: #ffffff;
+  --surf: #ffffff;
+  --surf2: #eef2f6;
+  --inset: #eef2f6;
+  --chip: #d7e3ee;
+  --line: #e3e8ee;
+  --line2: #cbd4de;
+  --text: #0f1720;
+  --muted: #56616e;
+  --muted2: #5f6b78;
+  --accent: #0a7397;
+  --accent-ink: #ffffff;
+  --warn: #a14a06;
+  --warn-ink: #ffffff;
+  --ok: #15803d;
+  --danger: #b91c1c;
+  --code: #f1f4f7;
+  --code-text: #1e2a36;
+}
+
+:root {
+  --font: 'Inter Variable', system-ui, sans-serif;
+  --mono: 'JetBrains Mono Variable', ui-monospace, monospace;
+  --radius: 8px;
+  --sidebar-w: 224px;
+  --docs-w: 380px;
+}

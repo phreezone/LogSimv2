@@ -465,6 +465,32 @@ paths:
         "200":
           description: Preflight report
           content: { application/json: { schema: { $ref: "#/components/schemas/PreflightReport" } } }
+  /attack/agents:
+    get:
+      summary: List the configured XDR agent boxes
+      description: Metadata only, never secrets. Agent 1 is XDR_TARGET_*, agents 2.. are XDR_TARGET2_* and so on.
+      responses: { "200": { description: OK } }
+  /attack/coverage:
+    get:
+      summary: ATT&CK coverage map across all registered attack stories
+      responses: { "200": { description: OK } }
+  /attack/ledger:
+    get:
+      summary: Recent persisted attack runs, newest first
+      parameters:
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 500, default: 50 } }
+      responses: { "200": { description: OK } }
+  /attack/runs/{run_id}/rescore:
+    post:
+      summary: Recompute a finished run's scorecard without re-firing the story
+      parameters:
+        - { name: run_id, in: path, required: true, schema: { type: string } }
+        - { name: minutes, in: query, required: false, schema: { type: integer } }
+      responses: { "200": { description: OK }, "404": { description: Unknown run } }
+  /attack/kickstarter/manifest:
+    get:
+      summary: The target box's provisioning manifest, computed live from the story registry
+      responses: { "200": { description: OK } }
   /attack/stories:
     get:
       summary: List XDR attack stories
@@ -630,3 +656,55 @@ paths:
                         benign:       { type: array, items: { type: integer } }
                         threats:      { type: array, items: { type: integer } }
                         threat_names: { type: array, items: { type: array, items: { type: string } } }
+  /stream:
+    get:
+      summary: Live metrics as server-sent events
+      description: >
+        A text/event-stream. Every 2 seconds it sends a `metrics` event whose data is the
+        same JSON as GET /metrics. The stream closes after 15 minutes; clients reconnect.
+        With once=1 it sends one frame and closes. Browsers' EventSource cannot send the
+        API key header, so the dashboard reads this with fetch().
+      parameters:
+        - { name: once, in: query, required: false, schema: { type: string, enum: ["1", "true"] } }
+      responses:
+        "200":
+          description: Event stream
+          content:
+            text/event-stream:
+              schema: { type: string }
+  /docs:
+    get:
+      summary: List the doc pages the dashboard's docs panel can show
+      description: The user guides (docs/using) and module pages (docs/modules).
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    path:    { type: string, example: "using/2-run-modules.md" }
+                    title:   { type: string }
+                    section: { type: string }
+  /docs/page:
+    get:
+      summary: One doc page as markdown
+      description: The path must be one that GET /docs lists; anything else is a 404.
+      parameters:
+        - { name: path, in: query, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  path:     { type: string }
+                  title:    { type: string }
+                  section:  { type: string }
+                  markdown: { type: string }
+        "404": { description: Not a listed doc page }

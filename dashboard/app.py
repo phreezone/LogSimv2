@@ -81,7 +81,7 @@ load_dotenv()
 from integrations.env_placeholders import normalize_env_case
 normalize_env_case()
 
-from flask import Flask, jsonify, render_template, request, make_response
+from flask import Flask, Response, jsonify, render_template, request, make_response, stream_with_context
 import importlib
 
 # ── Simulator helpers — imported lazily inside worker to avoid circular import
@@ -3415,22 +3415,104 @@ def api_timeline():
     return jsonify({"labels": sparse, "modules": result})
 
 
-@app.get("/api/metrics")
-def api_metrics():
+def _metrics_snapshot() -> dict:
+    """Totals plus every module's state: the body of /api/metrics and of each stream frame."""
     states = list(MODULE_STATES.values())
-    total_logs = sum(s.total_logs for s in states)
-    total_threats = sum(s.total_threats for s in states)
-    total_rate = round(sum(s.get_rate() for s in states), 2)
-    running = sum(1 for s in states if s.status == "running")
-    return jsonify({
-        "total_logs": total_logs,
-        "total_threats": total_threats,
-        "total_rate_per_sec": total_rate,
-        "modules_running": running,
+    return {
+        "total_logs": sum(s.total_logs for s in states),
+        "total_threats": sum(s.total_threats for s in states),
+        "total_rate_per_sec": round(sum(s.get_rate() for s in states), 2),
+        "modules_running": sum(1 for s in states if s.status == "running"),
         "modules_total": len(states),
         "session_start": _session_start,
         "per_module": [s.to_dict() for s in states],
-    })
+    }
+
+
+@app.get("/api/metrics")
+def api_metrics():
+    return jsonify(_metrics_snapshot())
+
+
+# ── Live stream (server-sent events) ─────────────────────────────────────────
+# One stream per browser tab replaces the dashboard's several 2-second polls. Each frame
+# is a `metrics` event carrying _metrics_snapshot(). A stream ends after
+# _STREAM_MAX_SECONDS so a forgotten tab cannot hold a server thread for ever; the UI
+# reconnects, and falls back to polling /api/metrics if the stream keeps failing.
+# ?once=1 sends a single frame and closes (used by the contract tests).
+_STREAM_INTERVAL = 2.0
+_STREAM_MAX_SECONDS = 15 * 60
+
+
+def _sse(event: str, data) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, separators=(',', ':'))}\n\n"
+
+
+@app.get("/api/stream")
+def api_stream():
+    once = request.args.get("once") in ("1", "true")
+
+    def frames():
+        yield "retry: 3000\n\n"
+        started = time.time()
+        while True:
+            yield _sse("metrics", _metrics_snapshot())
+            if once or time.time() - started > _STREAM_MAX_SECONDS:
+                return
+            time.sleep(_STREAM_INTERVAL)
+
+    resp = Response(stream_with_context(frames()), mimetype="text/event-stream")
+    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["X-Accel-Buffering"] = "no"   # keep reverse proxies from buffering frames
+    return resp
+
+
+# ── Docs for the in-app docs panel ───────────────────────────────────────────
+# Only the user guides (docs/using) and module pages (docs/modules) are served, and a
+# page is served only if it is in that index: the path a caller sends is matched against
+# the list, never joined onto the filesystem. Training-mode pages are left out because
+# training has no place in the new UI (its code and routes stay).
+_DOCS_ROOT = os.path.join(PROJECT_ROOT, "docs")
+_DOCS_SECTIONS = (("using", "Using LogSim"), ("modules", "Modules"))
+_DOCS_HIDDEN = {"using/5-training-mode.md"}
+
+
+def _docs_index() -> list[dict]:
+    pages = []
+    for folder, section in _DOCS_SECTIONS:
+        base = os.path.join(_DOCS_ROOT, folder)
+        if not os.path.isdir(base):
+            continue
+        for fname in sorted(os.listdir(base)):
+            rel = f"{folder}/{fname}"
+            if not fname.endswith(".md") or rel in _DOCS_HIDDEN:
+                continue
+            title = fname[:-3]
+            try:
+                with open(os.path.join(base, fname), encoding="utf-8") as f:
+                    for line in f:
+                        if line.startswith("# "):
+                            title = line[2:].strip()
+                            break
+            except OSError:
+                continue
+            pages.append({"path": rel, "title": title, "section": section})
+    return pages
+
+
+@app.get("/api/docs")
+def api_docs_index():
+    return jsonify(_docs_index())
+
+
+@app.get("/api/docs/page")
+def api_docs_page():
+    wanted = (request.args.get("path") or "").strip()
+    page = next((p for p in _docs_index() if p["path"] == wanted), None)
+    if page is None:
+        return jsonify({"error": f"no such doc page: {wanted!r}"}), 404
+    with open(os.path.join(_DOCS_ROOT, *page["path"].split("/")), encoding="utf-8") as f:
+        return jsonify({**page, "markdown": f.read()})
 
 
 # ── Bad User API ─────────────────────────────────────────────────────────────
@@ -3534,13 +3616,39 @@ def api_baduser_status():
 
 # ── Frontend ──────────────────────────────────────────────────────────────────
 
-@app.get("/")
-def index():
+# The new UI is a React app built into dashboard/static/app/ (source: dashboard/ui/). It
+# is not committed: Docker builds it, and plain-Python installs unpack it from the release
+# download. Until it is there, "/" serves the classic page, so nothing breaks. The classic
+# page stays at /classic until the new UI covers everything it does.
+_APP_INDEX = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "app", "index.html")
+_API_KEY_PLACEHOLDER = "__LOGSIM_API_KEY__"
+
+
+def _classic_page():
     # Option B: hand the browser the API token at page load so its fetch() wrapper can
     # attach it transparently — no login screen. Empty when auth is disabled (zero-config).
     resp = make_response(render_template("index.html", api_key=_API_KEY))
     resp.headers["Cache-Control"] = "no-store"
     return resp
+
+
+@app.get("/")
+def index():
+    if os.getenv("LOGSIM_CLASSIC_UI", "").lower() in ("1", "true", "yes") \
+            or not os.path.isfile(_APP_INDEX):
+        return _classic_page()
+    with open(_APP_INDEX, encoding="utf-8") as f:
+        page = f.read()
+    import html as _html
+    resp = make_response(page.replace(_API_KEY_PLACEHOLDER, _html.escape(_API_KEY, quote=True)))
+    resp.headers["Content-Type"] = "text/html; charset=utf-8"
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.get("/classic")
+def classic():
+    return _classic_page()
 
 
 # ── Versioned external contract (/api/v1) ─────────────────────────────────────
@@ -3578,6 +3686,9 @@ def _register_v1_aliases():
         ("/api/v1/metrics",                   "api_metrics",         ["GET"]),
         ("/api/v1/threat_levels",             "api_threat_levels",   ["GET"]),
         ("/api/v1/timeline",                  "api_timeline",        ["GET"]),
+        ("/api/v1/stream",                    "api_stream",          ["GET"]),
+        ("/api/v1/docs",                      "api_docs_index",      ["GET"]),
+        ("/api/v1/docs/page",                 "api_docs_page",       ["GET"]),
         # XDR attack orchestration (purple-team console tab)
         ("/api/v1/attack/health",             "api_attack_health",       ["GET"]),
         ("/api/v1/attack/agents",             "api_attack_agents",       ["GET"]),
@@ -3620,4 +3731,8 @@ if __name__ == "__main__":
         if host not in ("127.0.0.1", "localhost"):
             print(f"[dashboard] WARNING: bound to {host} with NO API key — the control API is "
                   "reachable off-box unauthenticated. Set LOGSIM_API_KEY to gate it.")
+    # Installs without Docker have no built UI: fetch it from the GitHub release in the
+    # background. "/" serves the classic page until it lands (see dashboard/ui_fetch.py).
+    from dashboard import ui_fetch
+    ui_fetch.start_background_fetch(os.path.dirname(_APP_INDEX), PROJECT_ROOT)
     app.run(host=host, port=port, debug=False, threaded=True)

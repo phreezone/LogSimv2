@@ -98,3 +98,8 @@ xdr_runs/
 
 # XTI domains cached by integrations/threat_intel_lookup.py (tenant-derived)
 threat_intel_cache.json
+
+# Dashboard UI build output and installs. The built UI ships in Docker images and as a
+# release download, never in the repo.
+dashboard/static/app/
+dashboard/ui/node_modules/

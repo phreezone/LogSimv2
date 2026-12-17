@@ -1,3 +1,15 @@
+# ── Stage 1: build the dashboard UI (React + TypeScript, source in dashboard/ui) ──────
+# Only this stage needs Node. It writes the built files to /static/app (vite outDir
+# ../static/app), which the final image copies in. Plain-Python installs get the same
+# files from the release download instead.
+FROM node:22-slim AS ui
+WORKDIR /ui
+COPY dashboard/ui/package.json dashboard/ui/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY dashboard/ui/ ./
+RUN npm run build
+
+# ── Stage 2: LogSim ──────────────────────────────────────────────────────────────────
 FROM python:3.11-slim
 
 WORKDIR /app
@@ -13,6 +25,10 @@ COPY log_simulator.py config.json ./
 COPY modules/ ./modules/
 COPY integrations/ ./integrations/
 COPY dashboard/ ./dashboard/
+COPY --from=ui /static/app/ ./dashboard/static/app/
+# The dashboard's docs panel serves the user guides and module pages.
+COPY docs/using/ ./docs/using/
+COPY docs/modules/ ./docs/modules/
 
 # Dashboard / API. It binds 0.0.0.0 (DASHBOARD_HOST) so the published port works.
 ENV DASHBOARD_PORT=5000

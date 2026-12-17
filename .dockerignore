@@ -9,13 +9,17 @@ __pycache__/
 *.pyo
 modules/__pycache__/
 
-# Docs and extras
+# Docs and extras (the dashboard's docs panel needs the user guides and module pages)
 docs/
+!docs/using/
+!docs/modules/
 terraform/
 CloudFormation/
 XSIAM imports/
 *.docx
 *.md
+!docs/using/*.md
+!docs/modules/*.md
 .env.example
 
 # Git
@@ -30,3 +34,7 @@ state/
 domain_cache/
 training_cache/
 .github/
+
+# Dashboard UI: Docker builds it fresh, so never send local installs or builds
+dashboard/ui/node_modules/
+dashboard/static/app/

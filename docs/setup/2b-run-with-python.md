@@ -91,6 +91,21 @@ Go to **http://localhost:5000**.
 
 ![The dashboard with all modules stopped](../images/dashboard-overview.jpg)
 
+### The new dashboard (preview)
+
+A new dashboard is being built. The first time LogSim starts, it downloads the new
+dashboard from the matching GitHub release, in the background. Until the download
+finishes, or if it can't reach GitHub, you get the current dashboard. Reload the page
+once the terminal says **New dashboard installed**. The current dashboard stays at
+**http://localhost:5000/classic**.
+
+| To | Do |
+|---|---|
+| Install it on a box with no internet | Download `logsim-dashboard-ui-<version>.zip` from the release page and unzip it in the `LogSimv2` folder |
+| Stop LogSim trying to download it | Add `LOGSIM_UI_AUTO_DOWNLOAD=0` to `.env` |
+| Use the current dashboard at `/` | Add `LOGSIM_CLASSIC_UI=1` to `.env` |
+| Update it | Nothing: after you update LogSim to a new release, it downloads the matching one on the next start |
+
 **Next:** [Step 3 — Create your .env](3-create-your-env.md)
 
 ---
