@@ -64,7 +64,9 @@ _KILL_EDR_ALERTS = {"agent_hostname": "linux_host", "actor_effective_username": 
 # An interpreter/utility forks a shell or reads a secret; the shell-out argv is the signature
 # and a0 is the binary. A `.` stands for a literal double quote and [^\x22] for "not a quote"
 # (the repo's auditd-regex convention). auid lives on the sibling SYSCALL record, not here, so
-# the rule keys on host + binary and names the audit event for the pivot to the actor.
+# the rule keys on the host and names the audit event for the pivot to the actor. One attack
+# usually tries several binaries in a burst; they are listed in `binaries`, one alert per host
+# (keying on host + binary raised 4-5 alerts for one attack, 2026-12-17).
 _LOLBIN_SIG = (r"BEGIN\{system\(|pty\.spawn\(|--checkpoint-action=exec=|:!/(?:usr/)?bin/|"
                r"system\(./(?:usr/)?bin/(?:sh|bash|dash)|-exec. a\d+=./(?:usr/)?bin/(?:sh|bash|dash)|"
                r"-ex. a\d+=.shell /(?:usr/)?bin/|xxd. a\d+=./etc/(?:shadow|passwd)")
@@ -1195,7 +1197,7 @@ RULES = [
         # binary, so benign find -exec rm / tar / awk are not caught.
         filter=r'_raw_log contains "type=EXECVE" and _raw_log ~= "' + _LOLBIN_SIG + r'"',
         post_filter="lolbin_sig != null",
-        keys=["linux_host", "lolbin"],
+        keys=["linux_host"],
         threshold="event_count >= 1", span="10m",
         provenance=dict(
             corroborated="Parent-process-anomaly / LOLBin abuse is flagged natively by "
