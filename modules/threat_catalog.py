@@ -110,8 +110,14 @@ def _generated_rules(module):
                 name = gen.build(r)["name"]
                 for t in r.get("threats") or [r.get("threat") or r["event"]]:
                     out.setdefault(t, []).append(name)
-        except Exception:
+        except Exception as exc:
+            # Offer nothing rather than break the Fire API, but say why: a silent {} hid
+            # a pythonw import failure (sys.stdout is None there) on 2026-12-17.
             out = {}
+            import sys
+            if sys.stderr:
+                print(f"[threat_catalog] {spec[0]} unavailable, no correlation threats for "
+                      f"{key}: {type(exc).__name__}: {exc}", file=sys.stderr)
     _GENERATED[key] = out
     return out
 

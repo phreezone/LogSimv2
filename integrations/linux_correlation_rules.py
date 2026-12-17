@@ -22,7 +22,8 @@ import sys
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _ROOT)
 from integrations.rule_generator_common import flatten_alert_host, merge_into_bundle, report, verify  # noqa: E402
-sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stdout, "reconfigure"):   # None under pythonw (the dashboard imports these)
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 _IMPORTS = os.path.join(_ROOT, "XSIAM imports")
 _PREFIX = "Linux — "
