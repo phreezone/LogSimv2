@@ -138,31 +138,43 @@ RULES = [
             corroborated="Infoblox ships a 'DHCP Starvation' correlation rule (present in this "
                          "bundle); distinct-MAC-per-scope is a recognised detection shape.",
             observed="Documented technique with public tooling (dhcpstarv, Yersinia); pool "
-                     "exhaustion precedes rogue-DHCP adversary-in-the-middle."),
+                     "exhaustion precedes rogue-DHCP adversary-in-the-middle.",
+            measured="2026-12-16, 7 days of tenant data: benign scopes reached at most 9 distinct MACs in 10 minutes (4,080 scope-windows); the fired threat reached 21-39. Pool exhausted (14) appeared in 11 windows, all with the threat. >= 15 sits in the gap."),
     ),
     dict(
         module="dhcp", event="dhcp_mac_spoof",
         title="DHCP Lease to Spoofed MAC with Address Conflict",
         category="TAMPERING", tactic="TA0040 - Impact",
         techniques=["T1021 - Remote Services", "T1557 - Adversary-in-the-Middle"],
-        filter=r'_raw_log ~= "^(10|13),"',
-        alter='''| alter is_assign = if(dhcp_event = "10", 1, 0),
+        # Renewals (11) are read too: they are where the host's real NIC shows up.
+        filter=r'_raw_log ~= "^(10|11|13),"',
+        alter='''| filter client_host != null and client_host != "" and client_mac != null and client_mac != ""
+| alter is_assign = if(dhcp_event = "10", 1, 0),
         is_conflict = if(dhcp_event = "13", 1, 0)''',
-        extra=",\n       sum(is_assign) as assigns,\n       sum(is_conflict) as conflicts",
-        keys=["client_host", "client_ip"],
-        # client_host is a key, so one scalar per alert: map it rather than the array.
+        extra=",\n       count_distinct(client_mac) as distinct_macs,"
+              "\n       sum(is_assign) as assigns,\n       sum(is_conflict) as conflicts",
+        keys=["client_host"],
+        # client_host is the key, so one scalar per alert: map it rather than the array.
         alert_fields={"agent_hostname": "client_host"},
-        threshold="assigns >= 1 and conflicts >= 1", span="1h",
-        what="One host/IP got a new lease (event 10) and an address conflict (event 13) "
-             "within the same hour.",
-        why="A lease for a known host from a MAC that is not its real NIC, followed by an "
-            "address conflict when the genuine host is still online, is MAC/NIC spoofing "
+        threshold="distinct_macs >= 2 and assigns >= 1 and conflicts >= 1", span="1d",
+        window="24 hours", suppress_for="24 hours",
+        what="One host name leased from two or more MAC addresses in a day, with a new lease "
+             "(event 10) and an address conflict (event 13).",
+        why="A host's NIC keeps one MAC. A lease for that name from a second MAC, followed by "
+            "an address conflict while the genuine host is still online, is MAC/NIC spoofing "
             "— identity impersonation or an adversary-in-the-middle setup.",
         provenance=dict(
-            corroborated="No vendor rule known for this exact assign+conflict pairing on the "
-                         "MS-DHCP audit log; the DHCP/ARP-spoof family is widely recognised.",
+            corroborated="No vendor rule known for this exact pairing on the MS-DHCP audit "
+                         "log; the DHCP/ARP-spoof family is widely recognised.",
             observed="MAC/NIC spoofing and DHCP-based AiTM are documented; the address "
-                     "conflict is the host's real NIC contending for the stolen lease."),
+                     "conflict is the host's real NIC contending for the stolen lease.",
+            measured="2026-12-16, 7 days of tenant data, 14,903 host-days: a lease plus a "
+                     "conflict in the same hour (the first shape) matched 629 host-days and "
+                     "raised 141 alerts on 133 hosts, because ~1% of benign DHCP rows are "
+                     "conflicts on the host's own MAC. Only 7 host-days showed a second MAC, "
+                     "every one with a lease and a conflict (the fired threat); no benign "
+                     "host used two. Exclude on: client_host (surfaced) for a laptop that "
+                     "leases from both a dock and Wi-Fi NIC."),
     ),
     dict(
         module="dns", event="dns_tunneling",
@@ -181,7 +193,8 @@ RULES = [
             corroborated="DNS-tunnelling detection is widely shipped (Infoblox, Cortex and "
                          "others); the long-label/high-volume shape is standard.",
             observed="Real tooling and campaigns: iodine, dnscat2, DNSMessenger, OilRig "
-                     "DNS C2."),
+                     "DNS C2.",
+            measured="2026-12-16, 7 days of tenant data: benign clients sent at most 1 recursive long-label query in 10 minutes; the fired threat sent 26-37. >= 15 sits in the gap."),
     ),
     dict(
         module="dns", event="dns_dga",
@@ -199,7 +212,8 @@ RULES = [
             corroborated="DGA/NXDOMAIN-burst detection is widely shipped (Cortex Analytics, "
                          "Infoblox); a recognised, mature detection shape.",
             observed="Conficker, Necurs, Qakbot and many families cycle DGA domains; the "
-                     "NXDOMAIN burst is the canonical artefact."),
+                     "NXDOMAIN burst is the canonical artefact.",
+            measured="2026-12-16, 7 days of tenant data: benign clients got at most 6 recursive NXDOMAINs in 10 minutes (3,650 client-windows); the fired threat got 14-31. >= 12 sits in the gap."),
     ),
     dict(
         module="dns", event="dns_nxdomain_recon",
@@ -220,7 +234,8 @@ RULES = [
             corroborated="Less commonly shipped as a discrete rule; authoritative-NXDOMAIN "
                          "enumeration is a recognised discovery pattern.",
             observed="Internal DNS brute-forcing (e.g. via dnscan/gobuster-style wordlists) "
-                     "is documented AD reconnaissance."),
+                     "is documented AD reconnaissance.",
+            measured="2026-12-16, 7 days of tenant data: no benign client got an authoritative NXDOMAIN burst; the 3 fired enumerations reached 12-18 distinct names in 10 minutes. >= 10."),
     ),
     dict(
         module="dns", event="dns_zone_transfer",
@@ -237,9 +252,19 @@ RULES = [
         provenance=dict(
             corroborated="AXFR-from-non-secondary is a classic IDS signature (Snort/Suricata) "
                          "and a long-standing recognised detection.",
-            observed="Zone-transfer recon is a textbook technique (dig axfr, dnsrecon -a)."),
+            observed="Zone-transfer recon is a textbook technique (dig axfr, dnsrecon -a).",
+            measured="2026-12-16, 7 days of tenant data: AXFR requests appeared only in the 2 fired threats; nothing benign requests a zone transfer. >= 1."),
     ),
 ]
+
+
+def _measured(p):
+    """The threshold's measured basis (benign tenant data vs the fired threat), wrapped."""
+    import textwrap
+    if not p.get("measured"):
+        return ""
+    return "".join(f"//   {ln}\n" for ln in textwrap.wrap("Measured: " + p["measured"], 92,
+                                                          subsequent_indent="  "))
 
 
 def _provenance(r):
@@ -251,6 +276,7 @@ def _provenance(r):
     return (f"// Provenance (gocortexio Correlation Rule Author method):\n"
             f"//   Corroborated: {p['corroborated']}\n"
             f"//   Observed: {p['observed']}\n"
+            f"{_measured(p)}"
             f"//   Source {mod['dataset']} is raw-body (unmodelled): fields are regex-extracted\n"
             f"//   from _raw_log. Retrofit to datamodel/xdm.* pending an XDM-modelling pass.\n")
 
@@ -302,12 +328,12 @@ def _build_rule(r):
         "alert_domain": "DOMAIN_SECURITY",
         "alert_fields": dict(mod["alert_fields"], **r.get("alert_fields", {})),
         "execution_mode": "SCHEDULED",
-        "search_window": "1 hours",
+        "search_window": r.get("window", "1 hours"),
         "simple_schedule": "10 minutes",
         "timezone": "America/New_York",
         "crontab": "*/10 * * * *",
         "suppression_enabled": True,
-        "suppression_duration": "1 hours",
+        "suppression_duration": r.get("suppress_for", "1 hours"),
         "suppression_fields": list(keys),
         "dataset": "alerts",
         "user_defined_severity": None,
