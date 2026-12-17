@@ -1,6 +1,7 @@
 # modules/apache_httpd.py
 # Simulates Apache httpd access and error logs for XSIAM.
 
+import base64
 import random
 import string
 import time
@@ -414,6 +415,12 @@ _WEBSHELL_PATHS = [
     "/assets/js/util.php",
 ]
 
+# What an attacker runs first through a shell or injection: identify the host and user.
+_SHELL_COMMANDS = ["id", "whoami", "uname+-a", "ls+-la+/var/www", "cat+/etc/hosts", "pwd"]
+
+# PHP functions that execute an OS command when injected into an evaluated parameter.
+_PHP_EXEC_FUNCS = ["passthru", "system", "shell_exec"]
+
 # --- NEW: Data exfiltration endpoints ---
 # Authenticated session, same source IP, many requests to bulk-download endpoints.
 # Hunt query: sum(bytes_sent) by source_ip over window | filter > threshold
@@ -632,8 +639,13 @@ def _generate_attack_burst(config, session_context=None, forced_type=None, src_i
                 config, attacker_ip, "POST", url, status_code, user_agent, "-", 521))
 
         elif attack_type == "malicious_payload":
-            payload_type = random.choice(["sql", "xss", "cmd"])
-            if payload_type == "sql":
+            payload_type = random.choice(["sql", "xss", "cmd", "php"])
+            if payload_type == "php":
+                # PHP code injection: the parameter is evaluated, so the attacker calls a
+                # command-execution function directly instead of chaining shell metacharacters.
+                url = (f"/index.php?{random.choice(['c', 'page', 'q'])}="
+                       f"{random.choice(_PHP_EXEC_FUNCS)}(%27{random.choice(_SHELL_COMMANDS)}%27)")
+            elif payload_type == "sql":
                 url = f"/search.php?id={random.choice(_ENCODED_SQL_PAYLOADS)}"
             elif payload_type == "xss":
                 url = f"/comment.php?text={random.choice(_ENCODED_XSS_PAYLOADS)}"
@@ -668,6 +680,16 @@ def _generate_attack_burst(config, session_context=None, forced_type=None, src_i
                 # Vary the shell path per execute event so the burst hits multiple
                 # distinct /uploads/*.php paths (detection needs distinct_paths >= 2).
                 shell_path = random.choice(_WEBSHELL_PATHS)
+                # Most shells read the command from the POST body (not logged); simple ones
+                # take it in the query string (?cmd=id), and eval shells take PHP code
+                # (?c=eval(base64_decode('...'))). The access log shows the query string.
+                shape = random.random()
+                if shape < 0.3:
+                    shell_path += f"?cmd={random.choice(_SHELL_COMMANDS)}"
+                elif shape < 0.45:
+                    code = base64.b64encode(
+                        f"system('{random.choice(_SHELL_COMMANDS).replace('+', ' ')}');".encode()).decode()
+                    shell_path += f"?c=eval(base64_decode(%27{code}%27))"
                 referer = f"http://{ws_server_name}{ws_upload_endpoint}"
                 logs.append(_build_access_log_line(
                     config, attacker_ip, "POST", shell_path, "200",
