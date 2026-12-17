@@ -49,7 +49,7 @@ _USER_THREATS = [
     "aitm_token_theft_risk", "suspicious_inbox_forwarding_risk", "risky_ip_risk",
     "user_reported_suspicious_risk", "suspicious_api_traffic_risk",
     "suspicious_sending_patterns_risk", "inbox_manipulation_rules_risk",
-    "wip_generic_risk",
+    "generic_risk",
 ]
 _SP_THREATS = [
     "sp_leaked_credentials", "sp_malicious_application", "sp_suspicious_signins",

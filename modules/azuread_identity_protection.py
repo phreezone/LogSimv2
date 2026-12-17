@@ -415,8 +415,8 @@ def scenario_sp_threat_intel(config=None):
 
 
 # A scenario keeps its wip_ key until a correlation rule has been seen to alert on it in the tenant
-# (no analytic reads these categories; see the note above get_threat_names). 29 were promoted on
-# 2026-12-17; wip_generic_risk stays until it fires at medium (it fired low before then).
+# (no analytic reads these categories; see the note above get_threat_names). All 30 were promoted
+# on 2026-12-17.
 SCENARIOS = {
     "leaked_credentials": scenario_leaked_credentials,
     "malicious_ip_signin": scenario_malicious_ip_signin,
@@ -441,7 +441,7 @@ SCENARIOS = {
     "suspicious_api_traffic_risk": scenario_suspicious_api_traffic_risk,
     "suspicious_sending_patterns_risk": scenario_suspicious_sending_patterns_risk,
     "inbox_manipulation_rules_risk": scenario_inbox_manipulation_rules_risk,
-    "wip_generic_risk": scenario_generic_risk,
+    "generic_risk": scenario_generic_risk,
     # ServicePrincipalRiskEvents (workload-identity risk).
     "sp_leaked_credentials": scenario_sp_leaked_credentials,
     "sp_malicious_application": scenario_sp_malicious_application,
@@ -493,6 +493,7 @@ _RENAMED_THREATS = {
     "WIP_SP_ANOMALOUS_ACTIVITY": "sp_anomalous_activity",
     "WIP_SP_ADMIN_CONFIRMED_COMPROMISED": "sp_admin_confirmed_compromised",
     "WIP_SP_THREAT_INTEL": "sp_threat_intel",
+    "WIP_GENERIC_RISK": "generic_risk",
 }
 
 
