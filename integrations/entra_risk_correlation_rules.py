@@ -40,20 +40,20 @@ _PREFIX = "Microsoft Entra — "
 
 # The threats each rule covers (keys of modules/azuread_identity_protection.SCENARIOS).
 _USER_THREATS = [
-    "wip_leaked_credentials", "wip_malicious_ip_signin", "wip_anonymous_ip_signin",
-    "wip_impossible_travel_risk", "wip_password_spray_risk", "wip_new_country_risk",
-    "wip_malware_ip_risk", "wip_token_issuer_anomaly_risk", "wip_suspicious_browser_risk",
-    "wip_inbox_manipulation_risk", "wip_threat_intel_risk", "wip_anomalous_token_risk",
-    "wip_unfamiliar_features_risk", "wip_admin_confirmed_compromised_risk",
-    "wip_mcas_impossible_travel_risk", "wip_anomalous_user_activity_risk",
-    "wip_aitm_token_theft_risk", "wip_suspicious_inbox_forwarding_risk", "wip_risky_ip_risk",
-    "wip_user_reported_suspicious_risk", "wip_suspicious_api_traffic_risk",
-    "wip_suspicious_sending_patterns_risk", "wip_inbox_manipulation_rules_risk",
+    "leaked_credentials", "malicious_ip_signin", "anonymous_ip_signin",
+    "impossible_travel_risk", "password_spray_risk", "new_country_risk",
+    "malware_ip_risk", "token_issuer_anomaly_risk", "suspicious_browser_risk",
+    "inbox_manipulation_risk", "threat_intel_risk", "anomalous_token_risk",
+    "unfamiliar_features_risk", "admin_confirmed_compromised_risk",
+    "mcas_impossible_travel_risk", "anomalous_user_activity_risk",
+    "aitm_token_theft_risk", "suspicious_inbox_forwarding_risk", "risky_ip_risk",
+    "user_reported_suspicious_risk", "suspicious_api_traffic_risk",
+    "suspicious_sending_patterns_risk", "inbox_manipulation_rules_risk",
     "wip_generic_risk",
 ]
 _SP_THREATS = [
-    "wip_sp_leaked_credentials", "wip_sp_malicious_application", "wip_sp_suspicious_signins",
-    "wip_sp_anomalous_activity", "wip_sp_admin_confirmed_compromised", "wip_sp_threat_intel",
+    "sp_leaked_credentials", "sp_malicious_application", "sp_suspicious_signins",
+    "sp_anomalous_activity", "sp_admin_confirmed_compromised", "sp_threat_intel",
 ]
 
 # event (file name), title, category, the identity column, threats, severity, what, why

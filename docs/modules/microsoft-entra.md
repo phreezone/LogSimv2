@@ -72,8 +72,9 @@ XSIAM analytic: the one risk-aware Azure analytic, "A possible risky login to Az
 sign-in record's risk level instead. All 30 `azuread_identity_protection` threats are therefore
 correlation-only, covered by two rules from `integrations/entra_risk_correlation_rules.py`:
 a medium or high detection still `atRisk`, one rule for users and one for service principals.
-They can be fired on demand through the MCP only, and keep the `wip_` prefix until a rule is
-seen to alert.
+They can be fired on demand through the MCP only. 29 were validated end to end on 2026-12-17
+(fire, ingest, correlation alert) and carry no `wip_` prefix; `wip_generic_risk` keeps it until
+it is seen to alert.
 
 Some detections need more than the records: Identity Analytics, the Cloud Identity Engine and a
 baseline (brute force, spray, lockout, impossible travel, and disabled, honey, service, machine

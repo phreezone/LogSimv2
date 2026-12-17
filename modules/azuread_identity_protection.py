@@ -414,43 +414,41 @@ def scenario_sp_threat_intel(config=None):
     return _sp_risk_threat(config, "investigationsThreatIntelligence", "high")
 
 
-# Every scenario in this module is WIP and is exposed ONLY under its wip_ key: the Entra Identity
-# Protection risk detectors are prerequisite-gated (see the ANALYTIC_ALERTS note below), so none has
-# a confirmed fire -> alert yet. A scenario graduates to a plain (non-wip_) key here only once a
-# working, verified analytics rule OR a correlation rule has fired on it in the tenant. The only
-# route is a correlation rule (see the note above get_threat_names).
+# A scenario keeps its wip_ key until a correlation rule has been seen to alert on it in the tenant
+# (no analytic reads these categories; see the note above get_threat_names). 29 were promoted on
+# 2026-12-17; wip_generic_risk stays until it fires at medium (it fired low before then).
 SCENARIOS = {
-    "wip_leaked_credentials": scenario_leaked_credentials,
-    "wip_malicious_ip_signin": scenario_malicious_ip_signin,
-    "wip_anonymous_ip_signin": scenario_anonymous_ip_signin,
-    "wip_impossible_travel_risk": scenario_impossible_travel_risk,
-    "wip_password_spray_risk": scenario_password_spray_risk,
-    "wip_new_country_risk": scenario_new_country_risk,
-    "wip_malware_ip_risk": scenario_malware_ip_risk,
-    "wip_token_issuer_anomaly_risk": scenario_token_issuer_anomaly_risk,
-    "wip_suspicious_browser_risk": scenario_suspicious_browser_risk,
-    "wip_inbox_manipulation_risk": scenario_inbox_manipulation_risk,
-    "wip_threat_intel_risk": scenario_threat_intel_risk,
-    "wip_anomalous_token_risk": scenario_anomalous_token_risk,
-    "wip_unfamiliar_features_risk": scenario_unfamiliar_features_risk,
-    "wip_admin_confirmed_compromised_risk": scenario_admin_confirmed_compromised_risk,
-    "wip_mcas_impossible_travel_risk": scenario_mcas_impossible_travel_risk,
-    "wip_anomalous_user_activity_risk": scenario_anomalous_user_activity_risk,
-    "wip_aitm_token_theft_risk": scenario_aitm_token_theft_risk,
-    "wip_suspicious_inbox_forwarding_risk": scenario_suspicious_inbox_forwarding_risk,
-    "wip_risky_ip_risk": scenario_risky_ip_risk,
-    "wip_user_reported_suspicious_risk": scenario_user_reported_suspicious_risk,
-    "wip_suspicious_api_traffic_risk": scenario_suspicious_api_traffic_risk,
-    "wip_suspicious_sending_patterns_risk": scenario_suspicious_sending_patterns_risk,
-    "wip_inbox_manipulation_rules_risk": scenario_inbox_manipulation_rules_risk,
+    "leaked_credentials": scenario_leaked_credentials,
+    "malicious_ip_signin": scenario_malicious_ip_signin,
+    "anonymous_ip_signin": scenario_anonymous_ip_signin,
+    "impossible_travel_risk": scenario_impossible_travel_risk,
+    "password_spray_risk": scenario_password_spray_risk,
+    "new_country_risk": scenario_new_country_risk,
+    "malware_ip_risk": scenario_malware_ip_risk,
+    "token_issuer_anomaly_risk": scenario_token_issuer_anomaly_risk,
+    "suspicious_browser_risk": scenario_suspicious_browser_risk,
+    "inbox_manipulation_risk": scenario_inbox_manipulation_risk,
+    "threat_intel_risk": scenario_threat_intel_risk,
+    "anomalous_token_risk": scenario_anomalous_token_risk,
+    "unfamiliar_features_risk": scenario_unfamiliar_features_risk,
+    "admin_confirmed_compromised_risk": scenario_admin_confirmed_compromised_risk,
+    "mcas_impossible_travel_risk": scenario_mcas_impossible_travel_risk,
+    "anomalous_user_activity_risk": scenario_anomalous_user_activity_risk,
+    "aitm_token_theft_risk": scenario_aitm_token_theft_risk,
+    "suspicious_inbox_forwarding_risk": scenario_suspicious_inbox_forwarding_risk,
+    "risky_ip_risk": scenario_risky_ip_risk,
+    "user_reported_suspicious_risk": scenario_user_reported_suspicious_risk,
+    "suspicious_api_traffic_risk": scenario_suspicious_api_traffic_risk,
+    "suspicious_sending_patterns_risk": scenario_suspicious_sending_patterns_risk,
+    "inbox_manipulation_rules_risk": scenario_inbox_manipulation_rules_risk,
     "wip_generic_risk": scenario_generic_risk,
     # ServicePrincipalRiskEvents (workload-identity risk).
-    "wip_sp_leaked_credentials": scenario_sp_leaked_credentials,
-    "wip_sp_malicious_application": scenario_sp_malicious_application,
-    "wip_sp_suspicious_signins": scenario_sp_suspicious_signins,
-    "wip_sp_anomalous_activity": scenario_sp_anomalous_activity,
-    "wip_sp_admin_confirmed_compromised": scenario_sp_admin_confirmed_compromised,
-    "wip_sp_threat_intel": scenario_sp_threat_intel,
+    "sp_leaked_credentials": scenario_sp_leaked_credentials,
+    "sp_malicious_application": scenario_sp_malicious_application,
+    "sp_suspicious_signins": scenario_sp_suspicious_signins,
+    "sp_anomalous_activity": scenario_sp_anomalous_activity,
+    "sp_admin_confirmed_compromised": scenario_sp_admin_confirmed_compromised,
+    "sp_threat_intel": scenario_sp_threat_intel,
 }
 
 # No analytic, so no ANALYTIC_ALERTS table. Cortex has no analytic that reads ID Protection risk
@@ -461,6 +459,41 @@ SCENARIOS = {
 # integrations/entra_risk_correlation_rules.py (medium/high detection still atRisk, one for users,
 # one for service principals); threat_catalog reads that generator, so these are fireable on demand
 # through the MCP only.
+
+
+# Promoted out of wip_ on 2026-12-17 (fire -> correlation alert, rules 1893/1894). The old wip_
+# names still resolve on demand via this table.
+_RENAMED_THREATS = {
+    "WIP_LEAKED_CREDENTIALS": "leaked_credentials",
+    "WIP_MALICIOUS_IP_SIGNIN": "malicious_ip_signin",
+    "WIP_ANONYMOUS_IP_SIGNIN": "anonymous_ip_signin",
+    "WIP_IMPOSSIBLE_TRAVEL_RISK": "impossible_travel_risk",
+    "WIP_PASSWORD_SPRAY_RISK": "password_spray_risk",
+    "WIP_NEW_COUNTRY_RISK": "new_country_risk",
+    "WIP_MALWARE_IP_RISK": "malware_ip_risk",
+    "WIP_TOKEN_ISSUER_ANOMALY_RISK": "token_issuer_anomaly_risk",
+    "WIP_SUSPICIOUS_BROWSER_RISK": "suspicious_browser_risk",
+    "WIP_INBOX_MANIPULATION_RISK": "inbox_manipulation_risk",
+    "WIP_THREAT_INTEL_RISK": "threat_intel_risk",
+    "WIP_ANOMALOUS_TOKEN_RISK": "anomalous_token_risk",
+    "WIP_UNFAMILIAR_FEATURES_RISK": "unfamiliar_features_risk",
+    "WIP_ADMIN_CONFIRMED_COMPROMISED_RISK": "admin_confirmed_compromised_risk",
+    "WIP_MCAS_IMPOSSIBLE_TRAVEL_RISK": "mcas_impossible_travel_risk",
+    "WIP_ANOMALOUS_USER_ACTIVITY_RISK": "anomalous_user_activity_risk",
+    "WIP_AITM_TOKEN_THEFT_RISK": "aitm_token_theft_risk",
+    "WIP_SUSPICIOUS_INBOX_FORWARDING_RISK": "suspicious_inbox_forwarding_risk",
+    "WIP_RISKY_IP_RISK": "risky_ip_risk",
+    "WIP_USER_REPORTED_SUSPICIOUS_RISK": "user_reported_suspicious_risk",
+    "WIP_SUSPICIOUS_API_TRAFFIC_RISK": "suspicious_api_traffic_risk",
+    "WIP_SUSPICIOUS_SENDING_PATTERNS_RISK": "suspicious_sending_patterns_risk",
+    "WIP_INBOX_MANIPULATION_RULES_RISK": "inbox_manipulation_rules_risk",
+    "WIP_SP_LEAKED_CREDENTIALS": "sp_leaked_credentials",
+    "WIP_SP_MALICIOUS_APPLICATION": "sp_malicious_application",
+    "WIP_SP_SUSPICIOUS_SIGNINS": "sp_suspicious_signins",
+    "WIP_SP_ANOMALOUS_ACTIVITY": "sp_anomalous_activity",
+    "WIP_SP_ADMIN_CONFIRMED_COMPROMISED": "sp_admin_confirmed_compromised",
+    "WIP_SP_THREAT_INTEL": "sp_threat_intel",
+}
 
 
 def get_threat_names():
