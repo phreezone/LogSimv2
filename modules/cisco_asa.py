@@ -30,13 +30,15 @@ try:
     from modules.session_utils import (get_random_user, find_user_by_ip, get_user_by_name,
         rand_ip_from_network, stable_vpn_ip, stable_mail_servers, weighted_destination,
         novel_country_vpn_ip, tor_vpn_ip, random_external_ip,
-        rare_external_ip, rare_internal_host, impossible_travel_ips, stable_beacon_pairs, correlated_or_random_user)
+        rare_external_ip, rare_internal_host, impossible_travel_ips, stable_beacon_pairs, correlated_or_random_user,
+        analytic_rotation_pick, module_threat_interval)
 except ImportError:
     import resolver
     import mgmt_plane
     from session_utils import (get_random_user, find_user_by_ip, get_user_by_name,
         rand_ip_from_network, stable_vpn_ip, stable_mail_servers, weighted_destination,
-        novel_country_vpn_ip, tor_vpn_ip, random_external_ip, correlated_or_random_user)
+        novel_country_vpn_ip, tor_vpn_ip, random_external_ip, correlated_or_random_user,
+        analytic_rotation_pick, module_threat_interval)
 
 last_threat_event_time = 0
 try:
@@ -2893,7 +2895,7 @@ def generate_log(config, scenario=None, threat_level="Realistic",
     else:
         # Time-based throttling: only fire a threat if the configured interval has elapsed.
         # This matches the behaviour of Checkpoint, Fortinet, and Firepower.
-        interval     = config.get('threat_generation_levels', {}).get(threat_level, 7200)
+        interval     = module_threat_interval(module_config, threat_level, config)
         current_time = time.time()
         if interval > 0 and (current_time - last_threat_event_time) > interval:
             last_threat_event_time = current_time
@@ -2913,9 +2915,18 @@ def generate_log(config, scenario=None, threat_level="Realistic",
             today_utc = int(current_time // 86400)
             due = next((e for e in _DAILY_EVENTS
                         if e in threat_functions and _last_daily_emit.get(e) != today_utc), None)
+            rotation = module_config.get('analytic_rotation') or {}
             if due:
                 _last_daily_emit[due] = today_utc
                 log_choice = due
+            elif random.random() < float(rotation.get('share', 0)):
+                # Every analytic gets a turn (session_utils.analytic_rotation_pick); a
+                # threat weighted 0 in event_mix stays off.
+                off = {e['event'] for e in threat_events if e.get('weight', 1) <= 0}
+                log_choice = (analytic_rotation_pick(
+                                  "cisco_asa", get_threat_info(),
+                                  exclude=set(_DAILY_EVENTS) | off)
+                              or random.choices(threat_functions, weights=threat_weights, k=1)[0])
             else:
                 log_choice = random.choices(threat_functions, weights=threat_weights, k=1)[0]
         else:

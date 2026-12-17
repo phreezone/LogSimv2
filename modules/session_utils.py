@@ -588,6 +588,84 @@ def beacon_targets(module):
     return _BeaconTargets(module)
 
 
+# --- Analytic rotation ----------------------------------------------------------------
+# A module's threat slot is normally a weighted draw over its whole threat mix. On
+# Realistic that is ~12 slots a day spread over 25-40 threats, so a low-weight analytic
+# can go a week without a turn, and a restart (which resets the slot timer) makes it
+# worse. The rotation hands a share of the slots to the ANALYTIC (XSIAM alert name, not
+# event) that has waited longest, then to that analytic's least-recently-used event, so
+# every detector the module targets gets fed about once a day. The last-fired times
+# survive restarts (state/analytic_rotation.json); delete the file to reset.
+_ROTATION_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                              "state", "analytic_rotation.json")
+_ROTATION_LOCK = threading.Lock()
+_ROTATION_ALL = None
+_ROTATION_SCRATCH = {}
+
+
+def _rotation_store(module):
+    global _ROTATION_ALL
+    if _HERMETIC.get():
+        return _ROTATION_SCRATCH.setdefault(module, {})
+    if _ROTATION_ALL is None:
+        try:
+            with open(_ROTATION_PATH, encoding="utf-8") as f:
+                _ROTATION_ALL = json.load(f)
+        except (OSError, ValueError):
+            _ROTATION_ALL = {}
+    return _ROTATION_ALL.setdefault(module, {})
+
+
+def analytic_rotation_pick(module, threat_info, allowed=None, exclude=(), now=None):
+    """The event to fire for the analytic that has waited longest, or None.
+
+    threat_info: the module's get_threat_info() rows (event, analytic, xsiam_alert).
+    allowed:     optional set of events the module's configured mix enables; others are
+                 skipped so a threat removed from event_mix stays off.
+    exclude:     events fired on their own clock (daily events), left out of the rotation.
+    """
+    now = time.time() if now is None else now
+    groups = {}
+    for row in threat_info or []:
+        ev, alert = row.get("event"), row.get("xsiam_alert")
+        if not ev or not alert or not row.get("analytic") or ev in exclude:
+            continue
+        if allowed is not None and ev not in allowed:
+            continue
+        groups.setdefault(alert, []).append(ev)
+    if not groups:
+        return None
+    with _ROTATION_LOCK:
+        store = _rotation_store(module)
+        alerts = list(groups)
+        random.shuffle(alerts)                       # ties broken at random
+        alert = min(alerts, key=lambda a: store.get(f"alert:{a}", 0))
+        events = groups[alert]
+        random.shuffle(events)
+        event = min(events, key=lambda e: store.get(f"event:{e}", 0))
+        store[f"alert:{alert}"] = now
+        store[f"event:{event}"] = now
+        if not _HERMETIC.get():
+            try:
+                os.makedirs(os.path.dirname(_ROTATION_PATH), exist_ok=True)
+                tmp = _ROTATION_PATH + ".tmp"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    json.dump(_ROTATION_ALL, f, indent=0)
+                os.replace(tmp, _ROTATION_PATH)
+            except OSError:
+                pass        # best-effort; the in-run rotation still holds
+    return event
+
+
+def module_threat_interval(module_conf, threat_level, config, default=7200):
+    """Seconds between threat slots: the module's own threat_interval_seconds[level] when
+    set, else the global threat_generation_levels value."""
+    own = ((module_conf or {}).get("threat_interval_seconds") or {}).get(threat_level)
+    if own is not None:
+        return own
+    return (config or {}).get("threat_generation_levels", {}).get(threat_level, default)
+
+
 def rand_ip_from_network(network):
     """Pick a random host IP from a network in O(1) memory and time.
 

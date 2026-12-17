@@ -65,7 +65,7 @@ try:
         stable_vpn_ip, stable_mail_servers, weighted_destination, get_user_agent,
         novel_country_vpn_ip, tor_vpn_ip, random_external_ip,
         rare_external_ip, rare_internal_host, vpn_username, impossible_travel_ips, weighted_dns_domain,
-        exfil_destination)
+        exfil_destination, analytic_rotation_pick, module_threat_interval)
 except ImportError:
     import resolver
     import threat_files
@@ -75,7 +75,7 @@ except ImportError:
         stable_vpn_ip, stable_mail_servers, weighted_destination, get_user_agent,
         novel_country_vpn_ip, tor_vpn_ip, random_external_ip,
         rare_external_ip, rare_internal_host, vpn_username, impossible_travel_ips, weighted_dns_domain,
-        exfil_destination)
+        exfil_destination, analytic_rotation_pick, module_threat_interval)
 
 NAME        = "Cisco Firepower"
 DESCRIPTION = "Simulates Cisco FTD/FMC CEF syslog events for the XSIAM cisco_firepower_raw dataset."
@@ -343,10 +343,24 @@ def _get_config(config):
 
 
 def _get_threat_interval(threat_level, config):
-    """Gets the threat interval from the main config."""
+    """Seconds between threat slots: firepower_config.threat_interval_seconds[level] when
+    set, else the global threat_generation_levels value."""
     if threat_level == "Benign Traffic Only":
         return 86400 * 365
-    return config.get('threat_generation_levels', {}).get(threat_level, 7200)
+    return module_threat_interval(_get_config(config), threat_level, config)
+
+
+def _rotation_event(config):
+    """A share of threat slots (firepower_config.analytic_rotation.share) goes to the
+    analytic that has waited longest (session_utils.analytic_rotation_pick), so every
+    detector this module targets gets fed; None means use the weighted draw. A threat
+    weighted 0 in event_mix stays off."""
+    rotation = _get_config(config).get("analytic_rotation") or {}
+    if random.random() >= float(rotation.get("share", 0)):
+        return None
+    mix = (_get_config(config).get("event_mix") or {}).get("threat") or []
+    off = {e["event"] for e in mix if e.get("weight", 1) <= 0}
+    return analytic_rotation_pick("cisco_firepower", get_threat_info(), exclude=off)
 
 
 def _random_external_ip():
@@ -4334,6 +4348,6 @@ def generate_log(config, scenario=None, threat_level="Realistic",
 
     if interval > 0 and (current_time - last_threat_event_time) > interval:
         last_threat_event_time = current_time
-        return _generate_threat_log(config, session_context)
+        return _generate_threat_log(config, session_context, forced_event=_rotation_event(config))
 
     return _generate_benign_log(config, session_context)

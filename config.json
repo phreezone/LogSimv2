@@ -9337,6 +9337,17 @@
     "hostname": "ASA-FW-01",
     "management_ip": "10.0.30.11",
     "nat_pool_cidr": "203.0.113.0/28",
+    "_comment_threat_interval_seconds": "Seconds between threat slots for this module, per level; overrides threat_generation_levels so every analytic it targets is fed about daily (most dedup windows are 1-2 days).",
+    "threat_interval_seconds": {
+      "Realistic": 2400,
+      "Elevated": 1800,
+      "High": 900,
+      "Extreme": 300
+    },
+    "_comment_analytic_rotation": "Share of threat slots given to the analytic (XSIAM alert) that has waited longest, so low-weight detectors are not starved; the rest stay a weighted draw. State in state/analytic_rotation.json.",
+    "analytic_rotation": {
+      "share": 0.5
+    },
     "event_mix": {
       "benign": [
         {
@@ -14231,6 +14242,17 @@
     "management_ip": "10.0.30.12",
     "device_id": 3,
     "encore_hostname": "encore-01",
+    "_comment_threat_interval_seconds": "Seconds between threat slots for this module, per level; overrides threat_generation_levels so every analytic it targets is fed about daily (most dedup windows are 1-2 days).",
+    "threat_interval_seconds": {
+      "Realistic": 2400,
+      "Elevated": 1800,
+      "High": 900,
+      "Extreme": 300
+    },
+    "_comment_analytic_rotation": "Share of threat slots given to the analytic (XSIAM alert) that has waited longest, so low-weight detectors are not starved; the rest stay a weighted draw (IPS, malware, URL, SI). State in state/analytic_rotation.json.",
+    "analytic_rotation": {
+      "share": 0.5
+    },
     "access_control_policy": "Default_Access_Control_Policy",
     "inbound_interface": "inside",
     "outbound_interface": "outside",
