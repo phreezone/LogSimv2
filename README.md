@@ -4,7 +4,7 @@ LogSim sends realistic logs from more than 20 security products into a Palo Alto
 Cortex XSIAM tenant. Use it to build analytics baselines, test parsing and detection rules,
 demo attacks, and run training classes, without a real network to generate the data.
 
-![The LogSim dashboard](docs/images/dashboard-overview.jpg)
+![The LogSim dashboard's Storyboard screen](docs/images/dashboard-storyboard.png)
 
 ## What it does
 

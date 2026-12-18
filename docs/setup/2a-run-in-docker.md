@@ -60,7 +60,7 @@ Look for this line:
 Go to **http://localhost:5000**. If Docker runs on another machine, use that machine's
 address instead of `localhost`.
 
-![The dashboard with all modules stopped](../images/dashboard-overview.jpg)
+![The dashboard's Overview screen](../images/dashboard-overview.jpg)
 
 **Next:** [Step 3 — Create your .env](3-create-your-env.md)
 

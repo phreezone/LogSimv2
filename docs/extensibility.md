@@ -68,4 +68,4 @@ module's users and addresses match every other feed.
 
 ## 5. Run it
 
-Start LogSim. The module appears on the **Modules** tab.
+Start LogSim. The module appears on the **Sources** screen under **Other** until you add it to `dashboard/ui/src/screens/sources/catalog.ts` (a UI test fails until you do).

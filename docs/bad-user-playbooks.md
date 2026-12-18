@@ -5,7 +5,7 @@ or account, so XSIAM can build a single case around them. By default it fires a 
 mix** of threats, each module on its own clock, which gives a wide case with no storyline.
 
 A **playbook** tells one use case as an ordered story instead: step 1, then step 2, and so
-on, each a real threat from one of the modules. Pick one in the Bad User tab's **Use case**
+on, each a real threat from one of the modules. Pick one in the Bad User screen's **Use case**
 list, or pass `playbook` to `POST /api/v1/baduser/start` (or the `start_bad_user` MCP tool).
 Leave it empty for the random mix.
 
@@ -24,7 +24,7 @@ Leave it empty for the random mix.
   speeds. A 1-minute run squeezes it to about 50 seconds. After the last step the run carries
   on with benign traffic until the timer ends.
 - **Skipped steps.** A step is skipped, with the reason shown, when its module is not running
-  for this user: not ticked in **Modules**, AWS for a user with no `aws_iam_user`, or Windows
+  for this user: not ticked in **Sources**, AWS for a user with no `aws_iam_user`, or Windows
   for a user whose computer is a Mac or Linux box. A skipped step adds no gap. The picker
   shows what will be skipped before you start; the start response and the status list them.
 - **Retries.** Some generators pick an outside operator part of the time and the filter
@@ -182,7 +182,7 @@ python -m modules.bad_user_playbooks
 This verifies every step against the modules' real `get_threat_names()` and the Bad User
 allow-list, and exits non-zero on a problem. It does not tell you whether a threat produces
 records that carry the target: some generators use an outside source and the record filter
-drops them. Run the playbook once as a real user (the Bad User tab, or the API) and look for
+drops them. Run the playbook once as a real user (the Bad User screen, or the API) and look for
 steps that end as `no_output`; replace those, or exclude the threat in
 `modules/bad_user_policy.py`.
 

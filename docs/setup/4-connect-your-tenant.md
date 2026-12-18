@@ -211,7 +211,7 @@ AWS_REGION=<the region you created the stack in, for example us-east-1>
 AWS_ACCOUNT_ID=<your 12-digit account ID>
 ```
 
-Restart LogSim. On the **Health** tab the AWS checks should be green. The check writes a small
+Restart LogSim. On the **Health** screen the AWS checks should be green. The check writes a small
 test file under `logsim-healthcheck/`, which the queue ignores and the bucket deletes after a
 day.
 
@@ -238,7 +238,7 @@ day.
 
 **If nothing arrives:** messages piling up in the dead-letter queue (`SQSDeadLetterQueueURL`
 output) mean XSIAM received notifications but couldn't read the files. Check the role ARN
-and External ID. An empty queue means LogSim isn't writing; check the Health tab.
+and External ID. An empty queue means LogSim isn't writing; check the Health screen.
 
 **To remove it all,** delete the stack. Empty the bucket first, or the delete fails.
 
@@ -318,7 +318,7 @@ gcloud projects describe <project-id> --format="value(projectNumber)"
 GCP_PROJECT_NUMBER=<the number it prints>
 ```
 
-Restart LogSim. On the **Health** tab the GCP checks should be green.
+Restart LogSim. On the **Health** screen the GCP checks should be green.
 
 On macOS, Linux or Git Bash, `./apply_and_configure.sh` does steps 1 and 2 in one go: it
 runs Terraform, writes the `GCP_*` lines into `.env` and saves both keys as files. You still

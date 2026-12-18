@@ -2,23 +2,20 @@
 
 ## 1. Run the health check
 
-In the new dashboard, open the **Health** screen. The worst areas are listed first, and
-each failing area has a **How to fix** link that opens the right guide beside it. The
-screen first shows the last result the server kept. Click **Check again** to run every
-check now.
+Open the dashboard and click **Health** in the sidebar. Each connection you set up in
+`.env` shows a result, with the worst areas first. Fix anything red before going on: the
+message says what is wrong, and **How to fix** opens the right guide beside the screen.
 
-Open the dashboard and click the **Health** tab. Each connection you set up in `.env`
-shows a result. Fix anything red before going on; the message says what is wrong.
+The screen first shows the last result LogSim kept. Click **Check again** to run every
+check now. **Turn on desktop alerts** lets your browser tell you when a check gets worse or a
+source stops sending; inside the dashboard these show as pop-up alerts anyway.
 
-![Health checks for syslog and AWS](../images/dashboard-health.png)
+## 2. Start one source
 
-## 2. Start one module
-
-1. Click the **Modules** tab.
-2. Pick one module you connected, for example **Cisco ASA**, and click **Start**.
-3. Its log count should start climbing within a few seconds.
-
-![Cisco ASA running, with its log count](../images/dashboard-module-running.png)
+1. Click **Sources** in the sidebar.
+2. Find one source you connected, for example **Cisco ASA Firewall**, and click its
+   switch under **Run**.
+3. Its count under **Sent · Threats** should start climbing within a few seconds.
 
 ## 3. Find the logs in XSIAM
 

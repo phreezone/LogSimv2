@@ -1,6 +1,6 @@
 # Run a real endpoint attack (XDR Attack)
 
-Everywhere else, LogSim sends simulated logs. The **XDR Attack** tab is different. It runs
+Everywhere else, LogSim sends simulated logs. The **XDR Attack** screen is different. It runs
 real attack techniques on a Windows workstation that has the Cortex XDR agent, and sends
 matching network logs for that same machine. XSIAM joins both into one incident.
 
@@ -17,41 +17,33 @@ installed and WinRM turned on. Never point this at a production machine.
    XDR_TARGET_WINRM_PASSWORD=<local admin password>
    ```
 
-2. Restart LogSim and open the **XDR Attack** tab.
-3. If any **Preflight** check is not green, click **Generate workstation installer**, run
-   the installer on the workstation, then click **Re-check preflight**.
+2. Restart LogSim and open the **XDR Attack** screen.
+3. If any **Preflight** check is not green, click **Workstation installer**, run the
+   installer on the workstation, then click **Check again**. When `.env` names more than
+   one workstation, pick the one to check.
 
 To see which expected alerts fired after a run, also set the XSIAM API settings
 `XSIAM_API_BASE`, `XSIAM_API_KEY_ID` and `XSIAM_API_KEY`. They are listed in `.env.example`.
 
 ## Run a story
 
-1. Pick a story.
-2. The first time, tick **Dry-run**. A dry run sends only the network logs and runs nothing
+1. Pick a **Story**. Its tactics and techniques show below it.
+2. The first time, tick **Dry run**. A dry run sends only the network logs and runs nothing
    on the workstation.
-3. Under **Network logs**, tick the firewall and DNS products you have connected.
-4. Click **Run story**.
+3. Under **Network logs sent with the techniques**, tick the firewall and DNS products you
+   have connected.
+4. When `.env` names more than one workstation, tick the boxes to run on. Each ticked box
+   runs the same story at the same time.
+5. Click **Run story**. Unless **Dry run** is ticked, the note beside it names the
+   workstations that will run real techniques.
 
-![XDR Attack with preflight green and a story picked](../images/dashboard-xdr.png)
+Each workstation gets its own result card with the techniques that ran. When **Scorecard**
+is ticked, the card lists which expected alerts fired. Detections can take several minutes
+to appear. Click **Re-score** later to check again without rerunning the story. A result
+card stays when you move to another screen and come back.
 
-When **Scorecard** is ticked, the run result lists which expected alerts fired. Detections
-can take several minutes to appear. Click **Re-score** later to check again without
-rerunning the story.
-
-## In the new dashboard
-
-The **XDR Attack** screen has the same settings:
-
-- **Workstation installer** downloads the installer.
-- **Preflight** has **Check again**. When `.env` names more than one workstation, pick the
-  one to check.
-- **Run a story** shows each story's tactics and techniques. Tick more than one workstation
-  to run the same story on each at the same time.
-- The run button names the workstations that will run real techniques, unless **Dry run**
-  is ticked.
-
-Each workstation gets its own result card with the techniques that ran, the scorecard, and
-**Re-score**. A result card stays when you move to another screen and come back.
+The other options, such as **Timing**, **Domain override**, **Skip steps** and
+**Prevention probe**, are explained in the guide below.
 
 See [XDR attack orchestration](../modules/xdr-orchestration.md) for every setting and the
 full list of stories.

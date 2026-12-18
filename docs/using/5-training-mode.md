@@ -4,9 +4,12 @@ Training mode gives every student the same attack story, each under their own us
 IP range, so one student's detection rule never matches another student's data. The same
 seed produces the same story every time.
 
-Stop all modules before you start. A training run can't share LogSim with running modules.
+Training mode is only in the classic dashboard, at `http://localhost:5000/classic` (or
+**Classic dashboard** at the bottom of the sidebar). The new dashboard doesn't offer it.
 
-1. Open **Threats & Scenarios** and scroll down to **Training Mode**.
+Stop all sources before you start. A training run can't share LogSim with running sources.
+
+1. In the classic dashboard, open **Threats & Scenarios** and scroll down to **Training Mode**.
 2. Pick a **Pack** and set **# Students**.
 3. Leave **Variant / seed** empty to get the pack's usual story, or click **New variant** to
    get a different one.

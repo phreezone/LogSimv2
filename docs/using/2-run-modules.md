@@ -1,33 +1,52 @@
-# Run modules
+# Run sources
 
-Each module sends one product's logs, for example Cisco ASA or Okta. A running module
-always sends normal background traffic, and mixes in threats at the threat level you choose.
+Each source (a module) sends one product's logs, for example Cisco ASA or Okta. A running
+source always sends normal background traffic, and mixes in threats at the threat level
+you choose. Open the **Sources** screen to control them.
 
-## Start and stop a module
+![The Sources screen](../images/dashboard-sources.jpg)
 
-1. Open the **Modules** tab.
-2. On the module's card, click **Start**. Click **Stop** to end it.
+Sources are grouped by kind: Identity, Email & SaaS, Cloud, Network, and Endpoint &
+servers. Type in **Filter sources** to find one, or click **Running** or **Needs attention**
+to narrow the list. A source needs attention when it could not send its logs. Check the
+**Health** screen to find out why.
 
-To run everything, click **Start All** in the header.
+## Start and stop a source
 
-![A module card: threat level, Start and event rate](../images/dashboard-module-card.png)
+Click a source's switch under **Run**. It starts at its own threat level and rate. Click
+the switch again to stop it. **Stop all…** stops every running source after you confirm.
+
+## Start several at once
+
+1. Tick the sources, or tick a group's heading to take the whole group.
+2. Click **Start…**.
+3. Choose the threat level, the rate, how long they run and when they start. Leave a
+   choice on **Keep each** to keep every source's own setting.
+4. Click **Start _N_ sources**.
+
+| To | Choose |
+|---|---|
+| Run for a set time | **A set time** or **Until a time**. For sources already running, tick them and use **Run for…** |
+| Start later | **At a time**. A restart of LogSim before then cancels it |
+
+**Runs for** in each row shows when a timed source stops.
 
 ## Set the threat level
 
-Pick a level from the drop-down on the card, or from **All modules** in the header.
+Pick a level in the source's row. A running source changes at once, without a restart.
 
-| Level | Threats across all running modules |
+| Level | Threats across all running sources |
 |---|---|
 | Benign Traffic Only | None |
 | Realistic | About 48 a day |
 | Elevated | About 144 a day |
 | High | About 480 a day |
 | Extreme | Up to 1,440 a day |
-| Insane | As often as possible, per module (for stress testing only) |
+| Insane | As often as possible, per source (for stress testing only) |
 
-The level sets a budget for the whole tenant, not for each module. The running modules
+The level sets a budget for the whole tenant, not for each source. The running sources
 share it in proportion to how many detections each one feeds, at random times, so
-starting more modules spreads the same number of threats more thinly instead of adding
+starting more sources spreads the same number of threats more thinly instead of adding
 more.
 
 Threats are dealt in rotation by the detection they target (an XSIAM analytic or one of
@@ -37,24 +56,27 @@ comes round about every 20 days. A few clock-keyed threats (the recurring beacon
 daily new-country VPN login) still fire once a day on top of the budget.
 
 The rotation is saved in `state/threat_scheduler.json`, so a restart carries on where it
-left off. `GET /api/threat_scheduler` shows each module's share and how much of its
+left off. `GET /api/threat_scheduler` shows each source's share and how much of its
 rotation has fired. To change the budget, or turn the scheduler off and go back to each
-module's own timer, see `threat_scheduler` in [Configuration](../configuration.md).
+source's own timer, see `threat_scheduler` in [Configuration](../configuration.md).
 
 ## Set the event rate
 
-Drag **Event Rate** on the card to anywhere from 0.1 to 10,000 events a second. The
-**Rate** slider in the header sets every module at once.
+Type the events per second in the source's row, from 0.1 to 10,000, and press **Enter**.
+The small line under it shows the rate the source is actually sending now. **Scale running rates** (×½, ×2,
+×10) changes every running source at once.
 
 ## Read the numbers
 
-- Each card shows the logs sent, the current rate, the threats fired and the last threat.
-- **Threat Breakdown** on the card lists which threats have fired.
-- **Event Timeline** shows the last two minutes. A red dot marks a threat.
-- **Live Metrics** lists every module in a table. **Reset All Counters** sets the counts back
-  to zero.
+- **Sent · Threats** in each row counts the logs and threats the source has sent.
+- The **Overview** screen adds the live rate per source, threats by type, and the last
+  threat each source fired.
 
-A red message on a card means that module could not send its logs. Check the **Health** tab.
+## Undo a change
+
+The **Run log** lists every start, stop and change, whether it came from this dashboard,
+the classic dashboard, the MCP tools or the schedule. Click **Undo** next to a change to
+put things back. The run log is kept across restarts in `state/run_log.jsonl`.
 
 ## Build a baseline first
 
@@ -62,22 +84,4 @@ XSIAM's analytics compare new activity with what is normal. Run on **Benign Traf
 for at least a day before you raise the threat level. Without that baseline, many
 detections will not fire.
 
-## In the new dashboard (preview)
-
-The new dashboard's **Sources** screen does the same jobs, plus a few the classic page
-can't do.
-
-| To | Do |
-|---|---|
-| Start or stop one source | Click its switch. It starts at its own level and rate |
-| Change a level or rate | Edit it in the source's row. Running sources change at once, with no restart |
-| Start several at once | Tick them, click **Start…**, and choose a level, rate, run time and start time. Leave a choice on **Keep each** to keep every source's own setting |
-| Run for a set time | In **Start…**, pick **A set time** or **Until a time**. For sources already running, tick them and use **Run for…** |
-| Start later | In **Start…**, pick **At a time**. A restart of LogSim before then cancels it |
-| Speed everything up or down | Use **Scale running rates** (×½, ×2, ×10) |
-| Undo a change | Click **Undo** next to it in the **Run log** |
-
-The run log lists every start, stop and change, from the new dashboard, the classic
-page, the MCP tools or the schedule, and keeps it across restarts.
-
-**Next:** [Fire threats and run scenarios](3-threats-and-scenarios.md)
+**Next:** [Fire threats, run scenarios and watch the storyboard](3-threats-and-scenarios.md)

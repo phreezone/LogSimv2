@@ -21,4 +21,4 @@ You do **not** need a Microsoft tenant, a Cribl Stream instance, an AWS account 
 project to get started. Those are optional extras covered in
 [Step 4](4-connect-your-tenant.md).
 
-![The dashboard on the Modules tab](../images/dashboard-overview.jpg)
+![The LogSim dashboard](../images/dashboard-overview.jpg)

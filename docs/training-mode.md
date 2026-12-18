@@ -6,7 +6,7 @@ you can't build a class around them. Training Mode produces the **same seeded st
 time**, and lets you deliver it two ways: staged as history in the morning, then streamed live
 in the afternoon.
 
-It is offered **only in the Flask dashboard** (Threats & Scenarios tab → *Training Mode* panel).
+It is offered **only in the classic dashboard** at `/classic` (Threats & Scenarios tab → *Training Mode* panel); the new dashboard doesn't show it.
 There is no CLI training mode.
 
 ## The classroom flow
@@ -93,7 +93,7 @@ Packs live in `config.json` under `training_config.packs`. Each pack:
 
 ## Using it
 
-1. Dashboard → **Threats & Scenarios** tab → **Training Mode** panel.
+1. Classic dashboard (`/classic`) → **Threats & Scenarios** tab → **Training Mode** panel.
 2. Pick a pack.
 3. **Bulk stage (backfill 4h)** — stages the history. Watch progress in the panel.
 4. **Stream now (4h live)** — streams the same story live. If no Bulk stage ran for that pack
