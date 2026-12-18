@@ -2,6 +2,39 @@
 
 Notable changes to LogSim, newest first.
 
+## A New Dashboard: ATT&CK Storyboard, Run Control and Plans
+
+The web UI at `/` is now a React + TypeScript app (`dashboard/ui`). The old page is still
+available at `/classic`, and it remains the only place that offers training mode.
+
+- **Storyboard.** ATT&CK technique tiles light up as threats fire and fade when they
+  haven't been seen recently. Event lanes span 15 minutes to 24 hours. Each technique's
+  detail panel shows the last log line LogSim sent for it, and has a button to fire it
+  again. Technique tags are in `modules/attack_tags.py`, and a CI check keeps them valid.
+  24 hours of history are kept in `state/events.jsonl`.
+- **Sources.** Each source has its own on/off switch, level and rate. You can start a group
+  of sources from one sheet, run sources for a set number of minutes, reset counters or
+  stop everything. A run log (`state/run_log.jsonl`) records who changed what (dashboard,
+  classic or MCP), and you can undo changes from it.
+- **Plans and schedule.** Saved plans (`state/plans.json`) either add to what's already
+  running or replace it. There's a week view, an Up next list, and every job type the
+  classic page could schedule. The schedule now survives restarts
+  (`state/schedule.json`), and a one-off job that was missed while LogSim was down is
+  skipped instead of running late.
+- **Ported from the classic page.** Scenarios, Bad User (with a banner on every screen
+  while it runs), XDR Attack (runs across several workstations, with a scorecard and
+  re-score) and Health (worst areas first, with How to fix links into the docs). Health
+  alerts and source errors also appear as toasts.
+- **Overview.** A chart line per sending source, with dots marking threats. Each source's
+  threat count opens a breakdown by threat type.
+- **Docs in the app.** A searchable docs panel opens beside any screen, and each screen
+  links to its own docs. There's a light/dark toggle, and a new radar logo.
+- **Shipping.** Docker images include the built UI. For installs that run with plain
+  Python, each release attaches `logsim-dashboard-ui-<tag>.zip`, which
+  `dashboard/ui_fetch.py` downloads on first start. `dashboard/ui/PARITY.md` lists where
+  every classic action lives in the new UI. OpenAPI and the MCP server cover the new
+  `/api/v1` routes.
+
 ## One Threat Budget for the Tenant, Dealt in Rotation
 
 The threat level now sets a budget for the whole tenant instead of a timer for each module
