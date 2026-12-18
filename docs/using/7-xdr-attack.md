@@ -38,6 +38,21 @@ When **Scorecard** is ticked, the run result lists which expected alerts fired. 
 can take several minutes to appear. Click **Re-score** later to check again without
 rerunning the story.
 
+## In the new dashboard
+
+The **XDR Attack** screen has the same settings:
+
+- **Workstation installer** downloads the installer.
+- **Preflight** has **Check again**. When `.env` names more than one workstation, pick the
+  one to check.
+- **Run a story** shows each story's tactics and techniques. Tick more than one workstation
+  to run the same story on each at the same time.
+- The run button names the workstations that will run real techniques, unless **Dry run**
+  is ticked.
+
+Each workstation gets its own result card with the techniques that ran, the scorecard, and
+**Re-score**. A result card stays when you move to another screen and come back.
+
 See [XDR attack orchestration](../modules/xdr-orchestration.md) for every setting and the
 full list of stories.
 

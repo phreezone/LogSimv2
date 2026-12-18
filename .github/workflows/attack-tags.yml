@@ -1,0 +1,31 @@
+name: ATT&CK tags
+
+# Every threat in every module must carry a MITRE ATT&CK technique tag, or be tagged []
+# (Unmapped) on purpose, so the dashboard storyboard never silently drops a new threat.
+# See modules/attack_tags.py.
+
+on:
+  push:
+    branches: ["main"]
+    paths: ["modules/**", "integrations/*_correlation_rules.py", ".github/workflows/attack-tags.yml"]
+  pull_request:
+    paths: ["modules/**", "integrations/*_correlation_rules.py", ".github/workflows/attack-tags.yml"]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: pip install -r requirements.txt
+
+      - name: Check technique tags
+        run: python -m modules.attack_tags --check

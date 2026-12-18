@@ -1036,7 +1036,7 @@
   const API_KEY = (document.querySelector('meta[name="logsim-api-key"]') || {}).content || '';
 
   async function api(path, method = 'GET', body = null) {
-    const headers = { 'Content-Type': 'application/json' };
+    const headers = { 'Content-Type': 'application/json', 'X-LogSim-Client': 'classic' };
     if (API_KEY) headers['X-API-Key'] = API_KEY;   // Option B: token rides along, no login
     const opts = { method, headers };
     if (body) opts.body = JSON.stringify(body);

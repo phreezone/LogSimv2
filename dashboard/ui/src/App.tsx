@@ -2,9 +2,17 @@ import { useEffect } from 'react';
 import { Route, Routes, useLocation } from 'react-router-dom';
 import { useDocs } from './docs/DocsContext';
 import { DocsPanel } from './docs/DocsPanel';
-import { ComingSoon } from './screens/ComingSoon';
 import { Overview } from './screens/Overview';
-import { screenForPath, SCREENS } from './shell/screens';
+import { Sources } from './screens/sources/Sources';
+import { Plans } from './screens/plans/Plans';
+import { Storyboard } from './screens/storyboard/Storyboard';
+import { BadUser } from './screens/baduser/BadUser';
+import { Health } from './screens/health/Health';
+import { Scenarios } from './screens/scenarios/Scenarios';
+import { XdrAttack } from './screens/xdr/XdrAttack';
+import { Alerts } from './shell/Alerts';
+import { BadUserBanner } from './shell/BadUserBanner';
+import { screenForPath } from './shell/screens';
 import { Sidebar } from './shell/Sidebar';
 import { TopBar } from './shell/TopBar';
 
@@ -24,17 +32,23 @@ export function App() {
       <Sidebar />
       <div className="main">
         <TopBar screen={screen} />
+        <BadUserBanner />
         <main className="content">
           <Routes>
             <Route path="/" element={<Overview />} />
-            {SCREENS.filter((s) => s.phase).map((s) => (
-              <Route key={s.id} path={s.path} element={<ComingSoon screen={s} />} />
-            ))}
+            <Route path="/sources" element={<Sources />} />
+            <Route path="/storyboard" element={<Storyboard />} />
+            <Route path="/plans" element={<Plans />} />
+            <Route path="/scenarios" element={<Scenarios />} />
+            <Route path="/bad-user" element={<BadUser />} />
+            <Route path="/xdr-attack" element={<XdrAttack />} />
+            <Route path="/health" element={<Health />} />
             <Route path="*" element={<Overview />} />
           </Routes>
         </main>
       </div>
       <DocsPanel />
+      <Alerts />
     </div>
   );
 }

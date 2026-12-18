@@ -318,7 +318,15 @@ if not CONFIG.get("_static_tor_exit_nodes"):
 from modules import domain_corpus
 from modules import threat_catalog
 from modules import threat_scheduler
+from modules import attack_tags
 domain_corpus.load(CONFIG)
+
+# Fired-threat history with ATT&CK tags, for the storyboard (24 hours, kept in state/).
+from dashboard.event_history import EventHistory
+from dashboard import plans as plan_logic
+EVENT_HISTORY = EventHistory(os.path.join(PROJECT_ROOT, "state", "events.jsonl"),
+                             os.path.join(PROJECT_ROOT, "state", "samples.json"))
+EVENT_HISTORY.load()
 
 # One name->address table shared by Infoblox and the firewall modules, so a DNS
 # answer and the connection that follows it carry the same destination.
@@ -392,8 +400,10 @@ except Exception as _e:
 _session_start: float | None = None
 
 # ── Scheduler ─────────────────────────────────────────────────────────────────
+# Jobs are kept in state/schedule.json (loaded further down, once the module states
+# exist), so pending and repeating jobs survive a restart.
 _schedule: list = []          # list of job dicts
-_schedule_lock = threading.Lock()
+_schedule_lock = threading.RLock()
 
 
 # ── Per-module state ──────────────────────────────────────────────────────────
@@ -458,6 +468,8 @@ class ModuleState:
         # Control
         self.status = "stopped"       # stopped | running | error
         self.error_msg = ""
+        # "Run for": epoch seconds at which the scheduler tick stops this module, or None.
+        self.stop_at: float | None = None
         self._thread: threading.Thread | None = None
         self._stop_event = threading.Event()
         self._lock = threading.Lock()
@@ -496,13 +508,36 @@ class ModuleState:
             self.on_demand: list = threat_catalog.on_demand_threats(module)
         except Exception:
             self.on_demand = []
+        # ATT&CK tags per threat, resolved once (modules/attack_tags.py).
+        self.module_key = getattr(module, "__name__", self.name).rsplit(".", 1)[-1]
+        self._tags: dict = {}
+        self._alerts: dict | None = None
 
     # ── Metric helpers ────────────────────────────────────────────────────────
 
-    def record_log(self, event_name: str | None, log_count: int = 1):
+    def tags_for(self, threat: str) -> list:
+        """ATT&CK technique IDs for one of this module's threats, primary first."""
+        tags = self._tags.get(threat)
+        if tags is None:
+            if self._alerts is None:
+                try:
+                    self._alerts = {t["event"]: t["alert"] for t in
+                                    threat_catalog.on_demand_threats(self.module, correlation=True)}
+                except Exception:
+                    self._alerts = {}
+            alert = self._alerts.get(threat, "")
+            try:
+                tags = attack_tags.techniques_for(self.module_key, threat, alert)
+            except Exception:
+                tags = []
+            self._tags[threat] = tags
+        return tags
+
+    def record_log(self, event_name: str | None, log_count: int = 1, sample=None):
         """Record one event. log_count is the number of individual log lines in
         the burst (e.g. 30 for a port-scan).  Threat counter increments by 1
-        regardless of burst size — a brute-force is one event, not 30."""
+        regardless of burst size — a brute-force is one event, not 30. `sample`
+        is the first log line, kept as the storyboard's sample event for a threat."""
         now = time.time()
         sec = int(now)
         with self._lock:
@@ -519,8 +554,12 @@ class ModuleState:
                 self._threat_event_details.append((now, event_name))
                 self.last_threat = event_name
                 self._threat_counts[event_name] = self._threat_counts.get(event_name, 0) + 1
+                is_threat = True
             else:
                 bucket[2] += 1
+                is_threat = False
+        if is_threat:
+            EVENT_HISTORY.record(self.name, event_name, self.tags_for(event_name), sample, now)
 
     def get_rate(self, window: int = 10) -> float:
         """Log lines/s over the last *window* complete seconds -- what total_logs counts.
@@ -556,6 +595,7 @@ class ModuleState:
             "rate_per_sec": self.get_rate(),
             "last_threat": self.last_threat,
             "event_interval": self.event_interval,
+            "stop_at": self.stop_at,
             "threat_breakdown": dict(self._threat_counts),
             "on_demand_threats": len(self.on_demand),
         }
@@ -1350,7 +1390,7 @@ def _module_worker(state: ModuleState, config: dict):
                 valid = [m for m in logs if m]
                 # Record metrics immediately — sending happens async via send queue.
                 if valid:
-                    state.record_log(event_name, log_count=len(valid))
+                    state.record_log(event_name, log_count=len(valid), sample=valid[0])
                     for msg in valid:
                         if not _enqueue_send((msg, state.module, config, event_name),
                                              state._stop_event):
@@ -1403,9 +1443,200 @@ def _start_module_state(state: ModuleState, threat_level: str,
 def _stop_module_state(state: ModuleState) -> None:
     """Stop *state* and wait up to 5 s for the worker to exit."""
     state._stop_event.set()
+    state.stop_at = None
     if state._thread and state._thread.is_alive():
         state._thread.join(timeout=5)
     state.status = "stopped"
+
+
+# ── Run control: snapshots, run log and undo ─────────────────────────────────
+# Every start, stop and live change is recorded with the affected modules' settings from
+# BEFORE the change. Undo restores those settings, so one mechanism undoes a start, a stop,
+# a level or rate change, a run-time change or a whole batch. The log is kept in memory
+# (newest 500) and appended to state/run_log.jsonl so it survives a restart.
+_RUN_LOG_PATH = os.path.join(PROJECT_ROOT, "state", "run_log.jsonl")
+_RUN_LOG_MAX_BYTES = 5 * 1024 * 1024
+_run_log: deque = deque(maxlen=500)
+_run_log_lock = threading.Lock()
+_CLIENTS = {"dashboard", "classic", "mcp"}
+
+
+def _origin() -> str:
+    """Who asked: the new dashboard, the classic page and the MCP server say so in a header."""
+    try:
+        client = (request.headers.get("X-LogSim-Client") or "").strip().lower()
+    except RuntimeError:  # outside a request (scheduler thread)
+        return "schedule"
+    return client if client in _CLIENTS else "api"
+
+
+def _snapshot(state: ModuleState) -> dict:
+    return {"name": state.name, "running": state.status in ("running", "error"),
+            "threat_level": state.threat_level, "event_interval": state.event_interval,
+            "stop_at": state.stop_at}
+
+
+def _fmt_rate(iv: float) -> str:
+    r = 1.0 / iv if iv else 0.0
+    return f"{r:,.0f}/s" if r >= 100 else (f"{r:.1f}/s" if r >= 1 else f"{r:.2f}/s")
+
+
+def _fmt_clock(ts: float) -> str:
+    fmt = "%H:%M" if time.localtime(ts)[:3] == time.localtime()[:3] else "%a %H:%M"
+    return time.strftime(fmt, time.localtime(ts))
+
+
+def _describe(before: dict, after: dict) -> str:
+    """One module's change in words, e.g. 'started at Realistic, 1.0/s, until 17:00'."""
+    if not before["running"] and after["running"]:
+        out = f"started at {after['threat_level']}, {_fmt_rate(after['event_interval'])}"
+        return out + (f", until {_fmt_clock(after['stop_at'])}" if after["stop_at"] else "")
+    if before["running"] and not after["running"]:
+        return "stopped"
+    parts = []
+    if before["threat_level"] != after["threat_level"]:
+        parts.append(f"level {before['threat_level']} → {after['threat_level']}")
+    if before["event_interval"] != after["event_interval"]:
+        parts.append(f"rate {_fmt_rate(before['event_interval'])} → {_fmt_rate(after['event_interval'])}")
+    if before["stop_at"] != after["stop_at"]:
+        parts.append(f"runs until {_fmt_clock(after['stop_at'])}" if after["stop_at"]
+                     else "runs until stopped")
+    return ", ".join(parts)
+
+
+def _summarize(changes: list[tuple[dict, dict]]) -> str:
+    """Group modules that changed the same way: 'Okta SSO, Cisco Duo: started at …'."""
+    groups: dict[str, list[str]] = {}
+    for before, after in changes:
+        groups.setdefault(_describe(before, after), []).append(before["name"])
+    parts = []
+    for what, names in groups.items():
+        who = ", ".join(names) if len(names) <= 3 else f"{len(names)} sources"
+        parts.append(f"{who}: {what}")
+    return "; ".join(parts)
+
+
+def _write_run_log(entry: dict) -> None:
+    try:
+        os.makedirs(os.path.dirname(_RUN_LOG_PATH), exist_ok=True)
+        if os.path.exists(_RUN_LOG_PATH) and os.path.getsize(_RUN_LOG_PATH) > _RUN_LOG_MAX_BYTES:
+            os.replace(_RUN_LOG_PATH, _RUN_LOG_PATH + ".1")
+        with open(_RUN_LOG_PATH, "a", encoding="utf-8") as f:
+            f.write(json.dumps(entry, separators=(",", ":")) + "\n")
+    except OSError as exc:
+        print(f"[dashboard] run log not saved: {exc}")
+
+
+def _load_run_log() -> None:
+    try:
+        with open(_RUN_LOG_PATH, encoding="utf-8") as f:
+            lines = f.readlines()[-_run_log.maxlen:]
+    except OSError:
+        return
+    entries = []
+    for line in lines:
+        try:
+            entries.append(json.loads(line))
+        except ValueError:
+            continue
+    undone = {e.get("undo_of") for e in entries if e.get("undo_of")}
+    for e in entries:
+        e["undone"] = e.get("id") in undone
+        _run_log.append(e)
+
+
+_load_run_log()
+
+
+def _record_change(names: list[str], before: list[dict], origin: str | None = None,
+                   undo_of: str | None = None, note: str = "") -> dict | None:
+    """Log what changed among *names* since *before*; nothing is logged if nothing changed."""
+    changes = []
+    for snap in before:
+        state = MODULE_STATES.get(snap["name"])
+        if state is None:
+            continue
+        after = _snapshot(state)
+        if after != snap:
+            changes.append((snap, after))
+    if not changes:
+        return None
+    summary = _summarize(changes)
+    entry = {
+        "id": str(_uuid.uuid4()), "ts": time.time(), "origin": origin or _origin(),
+        "summary": (note + summary) if note else summary,
+        "modules": [b["name"] for b, _a in changes],
+        "before": [b for b, _a in changes], "undo_of": undo_of, "undone": False,
+    }
+    with _run_log_lock:
+        _run_log.append(entry)
+    _write_run_log(entry)
+    return entry
+
+
+def _set_level_live(state: ModuleState, level: str) -> None:
+    """Change a module's threat level without a restart (as PATCH /threat_level does)."""
+    if level == state.threat_level:
+        return
+    # Reset last_threat_event_time when switching to a timed level so the module
+    # doesn't immediately fire a threat because the old timer had expired.
+    if level not in ("Insane", "Benign Traffic Only") and hasattr(state.module, "last_threat_event_time"):
+        state.module.last_threat_event_time = time.time()
+    state.threat_level = level
+
+
+def _set_interval_live(state: ModuleState, iv: float) -> None:
+    if iv == state.event_interval:
+        return
+    state.event_interval = iv
+    _notify_interval(state)
+
+
+def _restore(snap: dict) -> None:
+    """Put one module back to a snapshot's settings, starting or stopping it as needed."""
+    state = MODULE_STATES.get(snap["name"])
+    if state is None:
+        return
+    running = state.status in ("running", "error")
+    if running and not snap["running"]:
+        _stop_module_state(state)
+    _set_level_live(state, snap["threat_level"])
+    _set_interval_live(state, snap["event_interval"])
+    if snap["running"] and not running:
+        _start_module_state(state, snap["threat_level"], snap["event_interval"])
+    stop_at = snap.get("stop_at")
+    state.stop_at = stop_at if (snap["running"] and stop_at and stop_at > time.time()) else None
+
+
+def _parse_stop_at(body: dict) -> tuple[float | None, str | None]:
+    """Read 'run for' from a request: stop_after (seconds) or stop_at (epoch). (value, error)"""
+    if body.get("stop_after") is not None:
+        try:
+            secs = float(body["stop_after"])
+        except (TypeError, ValueError):
+            return None, "stop_after must be a number of seconds"
+        if secs <= 0:
+            return None, "stop_after must be more than 0"
+        return time.time() + secs, None
+    if body.get("stop_at") is not None:
+        try:
+            at = float(body["stop_at"])
+        except (TypeError, ValueError):
+            return None, "stop_at must be a unix timestamp"
+        if at <= time.time():
+            return None, "stop_at is in the past"
+        return at, None
+    return None, None
+
+
+def _check_stop_timers() -> None:
+    """Stop every module whose 'run for' time has ended (called once a second)."""
+    now = time.time()
+    for state in list(MODULE_STATES.values()):
+        if state.stop_at and state.stop_at <= now:
+            before = [_snapshot(state)]
+            _stop_module_state(state)
+            _record_change([state.name], before, origin="schedule", note="Run time ended. ")
 
 
 @app.get("/api/modules")
@@ -1439,7 +1670,13 @@ def api_start_module(name: str):
             iv = float(raw_iv)
         except (ValueError, TypeError):
             iv = None
+    stop_at, err = _parse_stop_at(body)
+    if err:
+        return jsonify({"error": err}), 400
+    before = [_snapshot(state)]
     _start_module_state(state, level, iv)
+    state.stop_at = stop_at
+    _record_change([name], before)
     return jsonify(state.to_dict())
 
 
@@ -1448,7 +1685,9 @@ def api_stop_module(name: str):
     state = MODULE_STATES.get(name)
     if not state:
         return jsonify({"error": f"Module '{name}' not found"}), 404
+    before = [_snapshot(state)]
     _stop_module_state(state)
+    _record_change([name], before)
     return jsonify(state.to_dict())
 
 
@@ -1458,7 +1697,11 @@ def api_start_all():
         return jsonify({"error": "A deterministic training run is active; "
                                  "try again after it finishes"}), 409
     body = request.get_json(silent=True) or {}
-    level = body.get("threat_level", "Realistic")
+    # With no threat_level or event_interval, each module keeps its own (until 2026-12 a
+    # missing level meant Realistic for every module).
+    level = body.get("threat_level")
+    if level is not None and level not in THREAT_LEVELS:
+        return jsonify({"error": f"Unknown threat level '{level}'"}), 400
     raw_iv = body.get("event_interval")
     iv = None
     if raw_iv is not None:
@@ -1466,15 +1709,19 @@ def api_start_all():
             iv = float(raw_iv)
         except (ValueError, TypeError):
             iv = None
+    before = [_snapshot(s) for s in MODULE_STATES.values()]
     for state in MODULE_STATES.values():
-        _start_module_state(state, level, iv)
+        _start_module_state(state, level or state.threat_level, iv)
+    _record_change(list(MODULE_STATES), before)
     return jsonify([s.to_dict() for s in MODULE_STATES.values()])
 
 
 @app.post("/api/modules/stop_all")
 def api_stop_all():
+    before = [_snapshot(s) for s in MODULE_STATES.values()]
     for state in MODULE_STATES.values():
         _stop_module_state(state)
+    _record_change(list(MODULE_STATES), before)
     return jsonify([s.to_dict() for s in MODULE_STATES.values()])
 
 
@@ -1508,8 +1755,10 @@ def api_set_interval(name: str):
             raise ValueError
     except (ValueError, TypeError):
         return jsonify({"error": f"event_interval must be a number >= {_MIN_EVENT_INTERVAL}"}), 400
+    before = [_snapshot(state)]
     state.event_interval = iv
     _notify_interval(state)
+    _record_change([name], before)
     return jsonify(state.to_dict())
 
 
@@ -1531,13 +1780,195 @@ def api_set_threat_level(name: str):
     level = body.get("threat_level")
     if not level or level not in THREAT_LEVELS:
         return jsonify({"error": f"Unknown threat level '{level}'. Valid: {THREAT_LEVELS}"}), 400
+    before = [_snapshot(state)]
     # Reset last_threat_event_time when switching to a timed level so the module
     # doesn't immediately fire a threat because the old timer had expired.
     if level not in ("Insane", "Benign Traffic Only"):
         if hasattr(state.module, "last_threat_event_time"):
             state.module.last_threat_event_time = time.time()
     state.threat_level = level
+    _record_change([name], before)
     return jsonify(state.to_dict())
+
+
+# ── Batch run control (the Sources screen) ───────────────────────────────────
+_BATCH_ACTIONS = ("start", "stop", "update", "scale")
+
+
+@app.post("/api/modules/batch")
+def api_modules_batch():
+    """Apply one action to several modules, logged as ONE run-log entry (one undo).
+
+    Body: {"names": [...], "action": "start" | "stop" | "update" | "scale", ...}
+      start   starts the stopped ones and updates the running ones live. Optional
+              threat_level, event_interval, stop_after | stop_at; anything left out
+              keeps each module's own setting. start_at (epoch) schedules the start
+              instead (a module_start job per module, run time carried along).
+      update  changes threat_level / event_interval / run time on running and
+              stopped modules alike, without starting anything. clear_stop: true
+              removes a run time.
+      scale   multiplies the rate of the RUNNING modules among names by factor.
+      stop    stops them.
+    """
+    body = request.get_json(silent=True) or {}
+    action = body.get("action")
+    if action not in _BATCH_ACTIONS:
+        return jsonify({"error": f"action must be one of {list(_BATCH_ACTIONS)}"}), 400
+    names = body.get("names")
+    if not isinstance(names, list) or not names or not all(isinstance(n, str) for n in names):
+        return jsonify({"error": "names must be a non-empty list of module names"}), 400
+    unknown = [n for n in names if n not in MODULE_STATES]
+    if unknown:
+        return jsonify({"error": f"Unknown module(s): {unknown}"}), 404
+    names = list(dict.fromkeys(names))
+    states = [MODULE_STATES[n] for n in names]
+
+    level = body.get("threat_level")
+    if level is not None and level not in THREAT_LEVELS:
+        return jsonify({"error": f"Unknown threat level '{level}'"}), 400
+    iv = None
+    if body.get("event_interval") is not None:
+        try:
+            iv = float(body["event_interval"])
+        except (TypeError, ValueError):
+            iv = -1
+        if iv < _MIN_EVENT_INTERVAL:
+            return jsonify({"error": f"event_interval must be a number >= {_MIN_EVENT_INTERVAL}"}), 400
+    stop_at, err = _parse_stop_at(body)
+    if err:
+        return jsonify({"error": err}), 400
+
+    if action == "start" and _training_state["active"] and \
+            any(s.status not in ("running", "error") for s in states):
+        return jsonify({"error": "A deterministic training run is active; "
+                                 "try again after it finishes"}), 409
+
+    if action == "start" and body.get("start_at") is not None:
+        try:
+            start_at = float(body["start_at"])
+        except (TypeError, ValueError):
+            return jsonify({"error": "start_at must be a unix timestamp"}), 400
+        if start_at <= time.time():
+            return jsonify({"error": "start_at is in the past"}), 400
+        run_for = (stop_at - time.time()) if stop_at else None
+        jobs = []
+        for state in states:
+            params = {"name": state.name}
+            if level:
+                params["threat_level"] = level
+            if iv is not None:
+                params["event_interval"] = iv
+            if run_for:
+                params["stop_after"] = run_for
+            jobs.append({"id": str(_uuid.uuid4()), "label": f"Start {state.name}",
+                         "type": "module_start", "params": params, "run_at": start_at,
+                         "status": "pending", "result": ""})
+        with _schedule_lock:
+            _schedule.extend(jobs)
+            _save_schedule()
+        entry = {"id": str(_uuid.uuid4()), "ts": time.time(), "origin": _origin(),
+                 "summary": f"{_summarize_names(names)}: start scheduled for {_fmt_clock(start_at)}",
+                 "modules": names, "before": [], "undo_of": None, "undone": False}
+        with _run_log_lock:
+            _run_log.append(entry)
+        _write_run_log(entry)
+        return jsonify({"scheduled": jobs, "modules": [s.to_dict() for s in states],
+                        "log": _log_view(entry)})
+
+    before = [_snapshot(s) for s in states]
+    if action == "start":
+        for state in states:
+            if state.status in ("running", "error"):
+                if level:
+                    _set_level_live(state, level)
+                if iv is not None:
+                    _set_interval_live(state, iv)
+            else:
+                _start_module_state(state, level or state.threat_level, iv)
+            if stop_at:
+                state.stop_at = stop_at
+    elif action == "update":
+        for state in states:
+            if level:
+                _set_level_live(state, level)
+            if iv is not None:
+                _set_interval_live(state, iv)
+            if body.get("clear_stop"):
+                state.stop_at = None
+            elif stop_at and state.status in ("running", "error"):
+                state.stop_at = stop_at
+    elif action == "scale":
+        try:
+            factor = float(body.get("factor"))
+        except (TypeError, ValueError):
+            factor = 0
+        if not 0.01 <= factor <= 1000:
+            return jsonify({"error": "factor must be between 0.01 and 1000"}), 400
+        for state in states:
+            if state.status in ("running", "error"):
+                _set_interval_live(state, max(state.event_interval / factor, _min_interval(state.module)))
+    else:  # stop
+        for state in states:
+            _stop_module_state(state)
+
+    entry = _record_change(names, before)
+    return jsonify({"modules": [s.to_dict() for s in states],
+                    "log": _log_view(entry) if entry else None})
+
+
+def _summarize_names(names: list[str]) -> str:
+    return ", ".join(names) if len(names) <= 3 else f"{len(names)} sources"
+
+
+def _log_view(entry: dict) -> dict:
+    """A run-log entry as the API shows it: no snapshots, plus whether it can be undone."""
+    out = {k: v for k, v in entry.items() if k != "before"}
+    out["can_undo"] = bool(entry.get("before")) and not entry.get("undone") and not entry.get("undo_of")
+    return out
+
+
+@app.get("/api/runlog")
+def api_runlog():
+    """Run log, newest first. ?limit=N (default 100, at most 500)."""
+    try:
+        limit = max(1, min(500, int(request.args.get("limit", 100))))
+    except (TypeError, ValueError):
+        limit = 100
+    with _run_log_lock:
+        entries = list(_run_log)[-limit:]
+    return jsonify([_log_view(e) for e in reversed(entries)])
+
+
+@app.post("/api/runlog/<entry_id>/undo")
+def api_runlog_undo(entry_id: str):
+    """Restore the modules in one run-log entry to their settings before it."""
+    with _run_log_lock:
+        entry = next((e for e in _run_log if e.get("id") == entry_id), None)
+    if entry is None:
+        return jsonify({"error": "No such run-log entry"}), 404
+    if not _log_view(entry)["can_undo"]:
+        return jsonify({"error": "This entry can't be undone (already undone, or nothing to restore)"}), 409
+    snaps = entry["before"]
+    needs_start = any(s["running"] and MODULE_STATES.get(s["name"]) is not None
+                      and MODULE_STATES[s["name"]].status not in ("running", "error") for s in snaps)
+    if needs_start and _training_state["active"]:
+        return jsonify({"error": "A deterministic training run is active; "
+                                 "try again after it finishes"}), 409
+    names = [s["name"] for s in snaps]
+    before = [_snapshot(MODULE_STATES[n]) for n in names if n in MODULE_STATES]
+    for snap in snaps:
+        _restore(snap)
+    with _run_log_lock:
+        entry["undone"] = True
+    new = _record_change(names, before, undo_of=entry_id, note="Undo. ")
+    if new is None:  # nothing to change: record the undo anyway so it shows and persists
+        new = {"id": str(_uuid.uuid4()), "ts": time.time(), "origin": _origin(),
+               "summary": f"Undo. Nothing to change: {entry['summary']}", "modules": names,
+               "before": [], "undo_of": entry_id, "undone": False}
+        with _run_log_lock:
+            _run_log.append(new)
+        _write_run_log(new)
+    return jsonify(_log_view(new))
 
 
 @app.get("/api/modules/<name>/threats")
@@ -1567,15 +1998,21 @@ def api_fire_threat(name: str):
     event_name = body.get("event")
     if not event_name:
         return jsonify({"error": "event name required"}), 400
+    payload, code = _fire_threat(state, event_name, body.get("include_correlation") is True)
+    return jsonify(payload), code
+
+
+def _fire_threat(state: "ModuleState", event_name: str, include_correlation: bool = False):
+    """Fire one on-demand threat now. Returns (json payload, status code)."""
     # Correlation-only threats fire only when the caller asks (the MCP fire_event tool).
     resolved = threat_catalog.resolve_on_demand(
-        state.module, event_name, correlation=body.get("include_correlation") is True)
+        state.module, event_name, correlation=include_correlation)
     if not resolved:
-        return jsonify({"error": f"'{event_name}' is not tied to an XSIAM analytics alert "
-                                 "or a LogSim correlation rule, so it is not offered on "
-                                 "demand; it still runs in "
-                                 "long-running sessions. See /threats for the valid events.",
-                        "on_demand": False}), 400
+        return ({"error": f"'{event_name}' is not tied to an XSIAM analytics alert "
+                          "or a LogSim correlation rule, so it is not offered on "
+                          "demand; it still runs in "
+                          "long-running sessions. See /threats for the valid events.",
+                 "on_demand": False}, 400)
     event_name, target_alert, target_kind = resolved
     process_and_send = _get_process_and_send()
     cfg = copy.deepcopy(CONFIG)
@@ -1589,14 +2026,14 @@ def api_fire_threat(name: str):
             scenario_event=event_name,
         )
         if result is None:
-            return jsonify({"fired": False, "reason": "generate_log returned None"}), 200
+            return {"fired": False, "reason": "generate_log returned None"}, 200
         log_content, ret_name = result if (isinstance(result, tuple) and len(result) == 2) else (result, event_name)
         logs = log_content if isinstance(log_content, list) else [log_content]
         valid = [m for m in logs if m]
         for msg in valid:
             process_and_send(msg, state.module, cfg, ret_name or event_name)
         if valid:
-            state.record_log(ret_name or event_name, log_count=len(valid))
+            state.record_log(ret_name or event_name, log_count=len(valid), sample=valid[0])
         # Flush the trailing partial WEC batch before returning. WEC events accumulate in
         # a module-level buffer and only auto-flush at wec_batch_size (20) or on a 1s
         # timer, so a one-shot fire left its tail buffered and the caller was told
@@ -1608,10 +2045,142 @@ def api_fire_threat(name: str):
         except Exception as exc:
             print(f"[fire-threat] WEC flush FAILED — events not delivered: "
                   f"{type(exc).__name__}: {exc}")
-        return jsonify({"fired": True, "event": event_name, "alert": target_alert,
-                        "kind": target_kind, "log_count": len(valid)})
+        return ({"fired": True, "module": state.name, "event": event_name,
+                 "alert": target_alert, "kind": target_kind, "log_count": len(valid),
+                 "techniques": state.tags_for(event_name)}, 200)
     except Exception as exc:
-        return jsonify({"error": str(exc)}), 500
+        return {"error": str(exc)}, 500
+
+
+# ── Storyboard: ATT&CK techniques, event lanes, samples ──────────────────────
+# Fired threats carry ATT&CK technique tags (modules/attack_tags.py) and are kept for 24
+# hours in EVENT_HISTORY. These routes read that history for the storyboard screen.
+_TECH_CATALOG: dict | None = None
+
+
+def _technique_catalog() -> dict:
+    """{technique id: {"sources": [module names], "fire": [(module, threat, kind)]}} for
+    every technique an installed module can produce. "fire" lists the threats that can be
+    fired on demand: analytic ones first, correlation-only ones after."""
+    global _TECH_CATALOG
+    if _TECH_CATALOG is not None:
+        return _TECH_CATALOG
+    cat: dict = {}
+    for state in MODULE_STATES.values():
+        try:
+            fireable = {t["event"]: t["kind"]
+                        for t in threat_catalog.on_demand_threats(state.module, correlation=True)}
+        except Exception:
+            fireable = {}
+        for threat in sorted(state.threat_names):
+            for tid in state.tags_for(threat) or [EVENT_HISTORY_UNMAPPED]:
+                entry = cat.setdefault(tid, {"sources": [], "fire": []})
+                if state.name not in entry["sources"]:
+                    entry["sources"].append(state.name)
+                if threat in fireable:
+                    entry["fire"].append((state.name, threat, fireable[threat]))
+    for entry in cat.values():
+        entry["fire"].sort(key=lambda f: (f[2] != "analytic", f[0], f[1]))
+    _TECH_CATALOG = cat
+    return cat
+
+
+EVENT_HISTORY_UNMAPPED = "unmapped"
+
+
+def _window_arg(default: int = 3600) -> int:
+    try:
+        w = int(float(request.args.get("window", default)))
+    except (TypeError, ValueError):
+        w = default
+    return max(60, min(86400, w))
+
+
+@app.get("/api/techniques")
+def api_techniques():
+    """Every technique LogSim can produce, with its counts and last-seen time. `window`
+    (seconds, 60 to 86400, default 3600) sets count_window; count covers 24 hours."""
+    window = _window_arg()
+    now = time.time()
+    stats = EVENT_HISTORY.technique_stats(window, now)
+    cat = _technique_catalog()
+    out = []
+    for tid in sorted(set(cat) | set(stats)):
+        st = stats.get(tid)
+        entry = cat.get(tid, {"sources": [], "fire": []})
+        if tid == EVENT_HISTORY_UNMAPPED:
+            info = {"id": tid, "name": "Unmapped", "tactic": "", "tactic_id": "", "url": None}
+        else:
+            info = attack_tags.technique_info(tid)
+        out.append({
+            **info,
+            "count": st["count"] if st else 0,
+            "count_window": st["count_window"] if st else 0,
+            "last_seen": st["last_seen"] if st else None,
+            "seen_sources": [{"module": m, "count": c} for m, c in st["sources"].most_common()]
+                            if st else [],
+            "seen_threats": [{"module": m, "threat": k, "count": c}
+                             for (m, k), c in st["threats"].most_common(10)] if st else [],
+            "sources": entry["sources"],
+            "fireable": len(entry["fire"]),
+        })
+    return jsonify({"now": now, "window": window, "attack_version": attack_tags.ATTACK_VERSION,
+                    "tactics": [{"id": i, "name": n} for i, n in attack_tags.TACTICS],
+                    "techniques": out})
+
+
+@app.get("/api/events")
+def api_events():
+    """Fired threats over the last `window` seconds (60 to 86400): per-module counts in
+    `buckets` slices (12 to 288, default 96), plus the newest `limit` events (default 2000)."""
+    window = _window_arg(900)
+    try:
+        buckets = max(12, min(288, int(request.args.get("buckets", 96))))
+        limit = max(0, min(5000, int(request.args.get("limit", 2000))))
+    except (TypeError, ValueError):
+        return jsonify({"error": "buckets and limit must be numbers"}), 400
+    return jsonify(EVENT_HISTORY.lanes(window, buckets, limit))
+
+
+@app.get("/api/techniques/<technique_id>/sample")
+def api_technique_sample(technique_id: str):
+    """The last raw log line LogSim sent for a threat tagged with this technique."""
+    sample = EVENT_HISTORY.sample_for(technique_id)
+    if not sample:
+        return jsonify({"error": f"No event for {technique_id} yet. Fire it, or wait for a "
+                                 "running source to produce it."}), 404
+    return jsonify(sample)
+
+
+@app.post("/api/techniques/fire")
+def api_fire_technique():
+    """Fire one threat now. Body: {"technique": id} picks a threat tagged with it, preferring
+    running sources and analytic threats; with no technique, a random fireable threat from a
+    running source (any source when none is running). Optional "module" narrows the pick."""
+    body = request.get_json(silent=True) or {}
+    tid = body.get("technique")
+    want_module = body.get("module")
+    cat = _technique_catalog()
+    if tid:
+        if tid not in cat:
+            return jsonify({"error": f"No LogSim threat is tagged {tid}"}), 404
+        choices = cat[tid]["fire"]
+    else:
+        choices = sorted({f for e in cat.values() for f in e["fire"]})
+    if want_module:
+        choices = [c for c in choices if c[0] == want_module]
+    if not choices:
+        return jsonify({"error": "Nothing can be fired on demand for that technique. Its "
+                                 "threats run only in long-running sessions."}), 409
+    running = [c for c in choices if MODULE_STATES[c[0]].status == "running"]
+    pool = running or choices
+    # Analytic threats first (they raise a native alert); correlation-only ones otherwise.
+    analytic = [c for c in pool if c[2] == "analytic"]
+    pool = analytic or pool
+    module, threat, kind = random.choice(pool)
+    payload, code = _fire_threat(MODULE_STATES[module], threat,
+                                 include_correlation=(kind == "correlation"))
+    return jsonify(payload), code
 
 
 # ── Multi-module scenarios (imported lazily from log_simulator) ───────────────
@@ -2356,24 +2925,33 @@ def api_training_stop():
 
 # ── Scheduler ─────────────────────────────────────────────────────────────────
 
+_JOB_TYPES = {"module_start", "module_stop", "global_start", "global_stop",
+              "scenario", "rate_change", "plan_launch", "plan_end"}
+
+
 def _execute_job(job: dict) -> None:
     with _schedule_lock:
         job["status"] = "running"
     try:
         t   = job["type"]
         p   = job["params"]
+        result = "executed"
+        before = [_snapshot(s) for s in MODULE_STATES.values()]
         if t == "module_start":
             state = MODULE_STATES.get(p["name"])
             if state:
                 _start_module_state(state, p.get("threat_level", state.threat_level),
                                     p.get("event_interval"))
+                if p.get("stop_after"):
+                    state.stop_at = time.time() + float(p["stop_after"])
         elif t == "module_stop":
             state = MODULE_STATES.get(p["name"])
             if state:
                 _stop_module_state(state)
         elif t == "global_start":
+            # Each module keeps its own level unless the job names one.
             for state in MODULE_STATES.values():
-                _start_module_state(state, p.get("threat_level", "Realistic"),
+                _start_module_state(state, p.get("threat_level", state.threat_level),
                                     p.get("event_interval"))
         elif t == "global_stop":
             for state in MODULE_STATES.values():
@@ -2385,6 +2963,8 @@ def _execute_job(job: dict) -> None:
                 cfg = copy.deepcopy(CONFIG)
                 mods = {n: st.module for n, st in MODULE_STATES.items()}
                 threading.Thread(target=_run_scenario_and_flush, args=(s["func"], mods, cfg), daemon=True).start()
+            else:
+                result = f"scenario {p.get('scenario_id')!r} no longer exists"
         elif t == "rate_change":
             targets = ([MODULE_STATES[p["name"]]] if p.get("name") and p["name"] in MODULE_STATES
                        else list(MODULE_STATES.values()))
@@ -2396,48 +2976,404 @@ def _execute_job(job: dict) -> None:
                         _notify_interval(state)
                 except (KeyError, TypeError, ValueError):
                     pass
+        elif t == "plan_launch":
+            plan = _find_plan(p.get("plan_id"))
+            if plan is None:
+                result = "the plan no longer exists"
+            elif _active_plan(plan["id"]):
+                result = "the plan was already running"
+            else:
+                # Unattended: a source someone raised above the plan's level keeps its setting.
+                out = _launch_plan(plan, p.get("mode") or plan.get("mode") or "layer",
+                                   keep=None, keep_conflicts=True, origin="schedule")
+                result = out["summary"]
+            before = None  # _launch_plan logs its own entry
+        elif t == "plan_end":
+            out = _end_plan(p.get("plan_id"), origin="schedule", reason="ended")
+            result = out or "the plan was not running"
+            before = None
+        if before is not None:
+            _record_change(list(MODULE_STATES), before, origin="schedule")
         with _schedule_lock:
-            job["status"] = "done"
-            job["result"] = "executed"
+            job["last_run"] = time.time()
+            job["result"] = result
+            if job.get("repeat"):
+                job["run_at"] = plan_logic.next_occurrence(job["repeat"], max(time.time(), job["run_at"]))
+                job["status"] = "pending"
+            else:
+                job["status"] = "done"
+            _save_schedule()
     except Exception as exc:
         with _schedule_lock:
-            job["status"] = "error"
+            job["last_run"] = time.time()
             job["result"] = str(exc)
+            if job.get("repeat"):
+                job["run_at"] = plan_logic.next_occurrence(job["repeat"], max(time.time(), job["run_at"]))
+                job["status"] = "pending"
+            else:
+                job["status"] = "error"
+            _save_schedule()
+
+
+def _skip_job(job: dict) -> None:
+    """A job marked 'skip next' passes its run: a repeating job moves on, a one-off is skipped."""
+    job["skip_next"] = False
+    job["last_run"] = time.time()
+    job["result"] = "skipped"
+    if job.get("repeat"):
+        job["run_at"] = plan_logic.next_occurrence(job["repeat"], max(time.time(), job["run_at"]))
+    else:
+        job["status"] = "skipped"
 
 
 def _scheduler_tick() -> None:
     while True:
         time.sleep(1)
+        try:
+            _check_stop_timers()
+        except Exception as exc:
+            print(f"[scheduler] run-time check failed: {exc}")
+        try:
+            EVENT_HISTORY.flush()
+        except Exception as exc:
+            print(f"[scheduler] event history flush failed: {exc}")
         now = time.time()
         with _schedule_lock:
             due = [j for j in _schedule if j["status"] == "pending" and j["run_at"] <= now]
+            skipped = [j for j in due if j.get("skip_next")]
+            for job in skipped:
+                _skip_job(job)
+            if skipped:
+                _save_schedule()
+        skipped_ids = {id(j) for j in skipped}
         for job in due:
-            _execute_job(job)
-        # Trim completed jobs: keep only last 20 finished ones
+            if id(job) not in skipped_ids:
+                _execute_job(job)
+        # Trim finished jobs: keep only the last 20
         with _schedule_lock:
-            done = [j for j in _schedule if j["status"] in ("done", "error")]
-            pending = [j for j in _schedule if j["status"] in ("pending", "running")]
-            _schedule[:] = pending + done[-20:]
+            done = [j for j in _schedule if j["status"] not in ("pending", "running")]
+            if len(done) > 20:
+                pending = [j for j in _schedule if j["status"] in ("pending", "running")]
+                _schedule[:] = pending + done[-20:]
+                _save_schedule()
 
 
 threading.Thread(target=_scheduler_tick, daemon=True, name="scheduler").start()
 
 
+# ── Plans and the saved schedule ────────────────────────────────────────────────
+# A plan is a saved set of sources with their level, rate and run time (dashboard/plans.py
+# holds the logic). Plans are kept in state/plans.json, together with the plans that are
+# running now and the settings their sources had before, so "Stop" and the plan's end can
+# put those sources back after a restart too. Jobs are kept in state/schedule.json.
+_PLANS_PATH = os.path.join(PROJECT_ROOT, "state", "plans.json")
+_SCHEDULE_PATH = os.path.join(PROJECT_ROOT, "state", "schedule.json")
+_PLANS_STORE = plan_logic.JsonStore(_PLANS_PATH, {"plans": [], "active": {}})
+_SCHEDULE_STORE = plan_logic.JsonStore(_SCHEDULE_PATH, {"jobs": []})
+_plan_lock = threading.RLock()
+_plans_data: dict = {"plans": [], "active": {}}
+
+
+def _save_schedule() -> None:
+    """Write the job list to disk. Callers hold _schedule_lock."""
+    try:
+        _SCHEDULE_STORE.save({"jobs": _schedule})
+    except OSError as exc:
+        print(f"[dashboard] schedule not saved: {exc}")
+
+
+def _save_plans() -> None:
+    try:
+        _PLANS_STORE.save(_plans_data)
+    except OSError as exc:
+        print(f"[dashboard] plans not saved: {exc}")
+
+
+def _load_plans_and_schedule() -> None:
+    """Read both files at start-up. A job whose time passed while LogSim was down is
+    never run late: a repeating one moves on to its next run, a one-off is marked missed."""
+    global _plans_data
+    data = _PLANS_STORE.load()
+    _plans_data = {"plans": list(data.get("plans") or []), "active": dict(data.get("active") or {})}
+    jobs = _SCHEDULE_STORE.load().get("jobs") or []
+    now = time.time()
+    loaded = []
+    changed = False
+    for job in jobs:
+        if not isinstance(job, dict) or job.get("type") not in _JOB_TYPES or "run_at" not in job:
+            changed = True
+            continue
+        if job.get("status") == "running":
+            job["status"] = "pending"
+        was = (job.get("status"), job.get("run_at"))
+        plan_logic.roll_forward(job, now)
+        changed |= was != (job.get("status"), job.get("run_at"))
+        loaded.append(job)
+    with _schedule_lock:
+        _schedule[:] = loaded
+        if changed:
+            _save_schedule()
+
+
+def _find_plan(plan_id) -> dict | None:
+    return next((p for p in _plans_data["plans"] if p["id"] == plan_id), None)
+
+
+def _active_plan(plan_id) -> dict | None:
+    return _plans_data["active"].get(plan_id)
+
+
+def _plan_jobs(plan_id: str) -> list[dict]:
+    with _schedule_lock:
+        return [j for j in _schedule if j["status"] == "pending"
+                and j["type"] in ("plan_launch", "plan_end") and j["params"].get("plan_id") == plan_id]
+
+
+def _plan_view(plan: dict) -> dict:
+    out = dict(plan)
+    out["summary"] = plan_logic.describe_plan(plan, len(MODULE_STATES))
+    act = _active_plan(plan["id"])
+    out["active"] = ({k: act[k] for k in ("started", "ends_at", "mode", "modules")} if act else None)
+    launches = sorted((j for j in _plan_jobs(plan["id"]) if j["type"] == "plan_launch"),
+                      key=lambda j: j["run_at"])
+    out["schedule"] = [{"job_id": j["id"], "run_at": j["run_at"], "repeat": j.get("repeat"),
+                        "repeat_label": plan_logic.describe_repeat(j.get("repeat")),
+                        "skip_next": bool(j.get("skip_next"))} for j in launches]
+    return out
+
+
+def _counts(rows: list[dict]) -> dict:
+    c = {"start": 0, "change": 0, "leave": 0, "stop": 0}
+    for r in rows:
+        c[r["action"]] += 1
+    return c
+
+
+def _launch_preview(plan: dict, mode: str, keep: set[str]) -> dict:
+    snaps = [_snapshot(s) for s in MODULE_STATES.values()]
+    rows = plan_logic.launch_diff(plan, snaps, mode, list(THREAT_LEVELS), keep)
+    run_for = plan.get("run_for")
+    return {"plan_id": plan["id"], "plan": plan["name"], "mode": mode, "rows": rows,
+            "counts": _counts(rows), "conflicts": [r["name"] for r in rows if r["conflict"]],
+            "ends_at": (time.time() + run_for) if run_for else None,
+            "running_plans": [p["name"] for p in _plans_data["plans"] if _active_plan(p["id"])],
+            "snapshots": snaps}
+
+
+def _launch_plan(plan: dict, mode: str, keep: set[str] | None, keep_conflicts: bool = False,
+                 origin: str | None = None) -> dict:
+    """Apply a plan now. Returns the preview plus the run-log entry and a one-line summary."""
+    with _plan_lock:
+        keep = set(keep or ())
+        pv = _launch_preview(plan, mode, keep)
+        if keep_conflicts and pv["conflicts"]:
+            keep |= set(pv["conflicts"])
+            pv = _launch_preview(plan, mode, keep)
+        snaps = pv.pop("snapshots")
+        for row in pv["rows"]:
+            state = MODULE_STATES[row["name"]]
+            after = row["after"]
+            if row["action"] == "start":
+                _start_module_state(state, after["threat_level"], after["event_interval"])
+            elif row["action"] == "change":
+                _set_level_live(state, after["threat_level"])
+                _set_interval_live(state, after["event_interval"])
+            elif row["action"] == "stop":
+                _stop_module_state(state)
+        touched = {r["name"] for r in pv["rows"] if r["action"] in ("start", "change")}
+        now = time.time()
+        end_job = None
+        if pv["ends_at"]:
+            end_job = {"id": str(_uuid.uuid4()), "label": f'"{plan["name"]}" ends',
+                       "type": "plan_end", "params": {"plan_id": plan["id"]},
+                       "run_at": pv["ends_at"], "status": "pending", "result": "",
+                       "repeat": None, "skip_next": False, "created": now}
+            with _schedule_lock:
+                _schedule.append(end_job)
+                _save_schedule()
+        _plans_data["active"][plan["id"]] = {
+            "started": now, "ends_at": pv["ends_at"], "mode": mode,
+            "modules": [t["name"] for t in plan_logic.plan_targets(plan, list(MODULE_STATES))],
+            "restore": [s for s in snaps if s["name"] in touched],
+            "end_job_id": end_job["id"] if end_job else None,
+        }
+        _save_plans()
+        c = pv["counts"]
+        bits = [f"{c['start']} started" if c["start"] else "", f"{c['change']} changed" if c["change"] else "",
+                f"{c['stop']} stopped" if c["stop"] else ""]
+        what = ", ".join(b for b in bits if b) or "nothing to change"
+        until = f", until {_fmt_clock(pv['ends_at'])}" if pv["ends_at"] else ""
+        note = f'Plan "{plan["name"]}" launched ({mode}{until}). '
+        entry = _record_change(list(MODULE_STATES), snaps, origin=origin, note=note)
+        pv["summary"] = f'Plan "{plan["name"]}" launched: {what}{until}'
+        if keep_conflicts and pv["conflicts"]:
+            pv["summary"] += f"; kept your setting on {', '.join(pv['conflicts'])}"
+        pv["log"] = _log_view(entry) if entry else None
+        pv["launched"] = True
+        return pv
+
+
+def _end_plan(plan_id: str, origin: str | None = None, reason: str = "stopped") -> str | None:
+    """Put a running plan's sources back to the settings they had before it launched."""
+    with _plan_lock:
+        act = _plans_data["active"].pop(plan_id, None)
+        if act is None:
+            return None
+        plan = _find_plan(plan_id)
+        name = plan["name"] if plan else "deleted plan"
+        if act.get("end_job_id"):  # stopped by hand: its scheduled end is no longer needed
+            with _schedule_lock:
+                _schedule[:] = [j for j in _schedule
+                                if not (j["id"] == act["end_job_id"] and j["status"] == "pending")]
+                _save_schedule()
+        before = [_snapshot(s) for s in MODULE_STATES.values()]
+        for snap in act.get("restore", []):
+            _restore(snap)
+        _save_plans()
+        _record_change(list(MODULE_STATES), before, origin=origin,
+                       note=f'Plan "{name}" {reason}; its sources went back to their earlier settings. ')
+        return f'Plan "{name}" {reason}'
+
+
+@app.get("/api/plans")
+def api_plans_list():
+    with _plan_lock:
+        return jsonify({"plans": [_plan_view(p) for p in _plans_data["plans"]],
+                        "sources_total": len(MODULE_STATES)})
+
+
+def _plan_from_request(existing: dict | None):
+    return plan_logic.normalize_plan(request.get_json(silent=True) or {}, list(MODULE_STATES),
+                                     list(THREAT_LEVELS), _MIN_EVENT_INTERVAL, existing)
+
+
+@app.post("/api/plans")
+def api_plans_create():
+    plan, err = _plan_from_request(None)
+    if err:
+        return jsonify({"error": err}), 400
+    with _plan_lock:
+        _plans_data["plans"].append(plan)
+        _save_plans()
+        return jsonify(_plan_view(plan)), 201
+
+
+@app.put("/api/plans/<plan_id>")
+def api_plans_update(plan_id: str):
+    with _plan_lock:
+        existing = _find_plan(plan_id)
+        if existing is None:
+            return jsonify({"error": "Plan not found"}), 404
+        plan, err = _plan_from_request(existing)
+        if err:
+            return jsonify({"error": err}), 400
+        existing.clear()
+        existing.update(plan)
+        _save_plans()
+        return jsonify(_plan_view(existing))
+
+
+@app.delete("/api/plans/<plan_id>")
+def api_plans_delete(plan_id: str):
+    with _plan_lock:
+        plan = _find_plan(plan_id)
+        if plan is None:
+            return jsonify({"error": "Plan not found"}), 404
+        if _active_plan(plan_id):
+            return jsonify({"error": f'"{plan["name"]}" is running; stop it first'}), 409
+        _plans_data["plans"].remove(plan)
+        _save_plans()
+    with _schedule_lock:
+        before = len(_schedule)
+        _schedule[:] = [j for j in _schedule if not (
+            j["status"] == "pending" and j["type"] == "plan_launch" and j["params"].get("plan_id") == plan_id)]
+        removed = before - len(_schedule)
+        _save_schedule()
+    return jsonify({"deleted": plan_id, "jobs_removed": removed})
+
+
+@app.post("/api/plans/<plan_id>/launch")
+def api_plans_launch(plan_id: str):
+    """Body: {mode?: layer|replace (default: the plan's), dry_run?: bool, keep?: [names]}.
+    dry_run returns what would change without changing anything."""
+    body = request.get_json(silent=True) or {}
+    with _plan_lock:
+        plan = _find_plan(plan_id)
+        if plan is None:
+            return jsonify({"error": "Plan not found"}), 404
+        mode = body.get("mode") or plan.get("mode") or "layer"
+        if mode not in plan_logic.MODES:
+            return jsonify({"error": f"mode must be one of {list(plan_logic.MODES)}"}), 400
+        keep = body.get("keep") or []
+        if not isinstance(keep, list) or not all(isinstance(k, str) for k in keep):
+            return jsonify({"error": "keep must be a list of source names"}), 400
+        if body.get("dry_run"):
+            pv = _launch_preview(plan, mode, set(keep))
+            pv.pop("snapshots")
+            pv["dry_run"] = True
+            pv["already_running"] = bool(_active_plan(plan_id))
+            return jsonify(pv)
+        if _active_plan(plan_id):
+            return jsonify({"error": f'"{plan["name"]}" is already running; stop it first'}), 409
+        if _training_state["active"]:
+            return jsonify({"error": "A deterministic training run is active; "
+                                     "try again after it finishes"}), 409
+        return jsonify(_launch_plan(plan, mode, set(keep)))
+
+
+@app.post("/api/plans/<plan_id>/stop")
+def api_plans_stop(plan_id: str):
+    with _plan_lock:
+        if _find_plan(plan_id) is None and not _active_plan(plan_id):
+            return jsonify({"error": "Plan not found"}), 404
+        out = _end_plan(plan_id, reason="stopped")
+    if out is None:
+        return jsonify({"error": "The plan is not running"}), 409
+    return jsonify({"stopped": plan_id, "summary": out})
+
+
+def _job_view(job: dict) -> dict:
+    out = dict(job)
+    out["repeat_label"] = plan_logic.describe_repeat(job.get("repeat"))
+    if job["type"] in ("plan_launch", "plan_end"):
+        plan = _find_plan(job["params"].get("plan_id"))
+        out["plan_name"] = plan["name"] if plan else None
+    return out
+
+
 @app.get("/api/schedule")
 def api_schedule_list():
     with _schedule_lock:
-        jobs = list(_schedule)
+        jobs = [_job_view(j) for j in _schedule]
     return jsonify(jobs)
 
 
 @app.post("/api/schedule")
 def api_schedule_add():
+    """Body: {type, params, run_at | delay_seconds | (repeat alone), repeat?, label?}.
+    repeat: "daily" | "weekdays" | {"days": [0..6] (Mon=0), "time": "HH:MM"}."""
     body = request.get_json(silent=True) or {}
     job_type = body.get("type", "")
-    valid_types = {"module_start", "module_stop", "global_start", "global_stop",
-                   "scenario", "rate_change"}
-    if job_type not in valid_types:
+    if job_type not in _JOB_TYPES - {"plan_end"}:
         return jsonify({"error": f"Unknown job type '{job_type}'"}), 400
+    params = body.get("params") or {}
+    if not isinstance(params, dict):
+        return jsonify({"error": "params must be an object"}), 400
+    label = body.get("label")
+    if job_type == "plan_launch":
+        plan = _find_plan(params.get("plan_id"))
+        if plan is None:
+            return jsonify({"error": "params.plan_id must name a saved plan"}), 404
+        if params.get("mode") is not None and params["mode"] not in plan_logic.MODES:
+            return jsonify({"error": f"params.mode must be one of {list(plan_logic.MODES)}"}), 400
+        label = label or f'Launch "{plan["name"]}"'
+    err = _job_params_error(job_type, params)
+    if err:
+        return jsonify({"error": err}), 400
+
+    repeat, err = plan_logic.normalize_repeat(body.get("repeat"))
+    if err:
+        return jsonify({"error": err}), 400
 
     # Resolve run_at
     if "run_at" in body:
@@ -2450,21 +3386,78 @@ def api_schedule_add():
             run_at = time.time() + float(body["delay_seconds"])
         except (ValueError, TypeError):
             return jsonify({"error": "delay_seconds must be numeric"}), 400
+    elif repeat and repeat.get("time"):
+        run_at = plan_logic.next_occurrence(repeat, time.time())
     else:
-        return jsonify({"error": "provide run_at (epoch) or delay_seconds"}), 400
+        return jsonify({"error": "provide run_at (epoch), delay_seconds, or repeat with a time"}), 400
+
+    if repeat:
+        if not repeat.get("time"):
+            repeat["time"] = time.strftime("%H:%M", time.localtime(run_at))
+        # The first run is the first matching day and time from run_at (or now) on.
+        run_at = plan_logic.next_occurrence(repeat, max(run_at - 1, time.time()))
 
     job = {
         "id":     str(_uuid.uuid4()),
-        "label":  body.get("label", job_type),
+        "label":  label or _default_job_label(job_type, params),
         "type":   job_type,
-        "params": body.get("params", {}),
+        "params": params,
         "run_at": run_at,
         "status": "pending",
         "result": "",
+        "repeat": repeat,
+        "skip_next": False,
+        "created": time.time(),
     }
     with _schedule_lock:
         _schedule.append(job)
-    return jsonify(job), 201
+        _save_schedule()
+        return jsonify(_job_view(job)), 201
+
+
+def _job_params_error(job_type: str, params: dict) -> str | None:
+    """Why a job's params cannot run, checked when it is added rather than when it fires."""
+    name = params.get("name")
+    if job_type in ("module_start", "module_stop") and name not in MODULE_STATES:
+        return "params.name must name a module"
+    if job_type == "rate_change":
+        if name and name not in MODULE_STATES:
+            return "params.name must name a module, or be left out for every module"
+        try:
+            if float(params.get("event_interval")) < _MIN_EVENT_INTERVAL:
+                raise ValueError
+        except (TypeError, ValueError):
+            return f"params.event_interval must be a number >= {_MIN_EVENT_INTERVAL}"
+    if job_type in ("module_start", "global_start"):
+        level = params.get("threat_level")
+        if level is not None and level not in THREAT_LEVELS:
+            return f"Unknown threat level '{level}'"
+        iv = params.get("event_interval")
+        if iv is not None:
+            try:
+                if float(iv) < _MIN_EVENT_INTERVAL:
+                    raise ValueError
+            except (TypeError, ValueError):
+                return f"params.event_interval must be a number >= {_MIN_EVENT_INTERVAL}"
+    if job_type == "scenario":
+        sid = str(params.get("scenario_id") or "")
+        if not any(s["id"] == sid for s in _get_scenarios()):
+            return "params.scenario_id must name a scenario"
+    return None
+
+
+def _default_job_label(job_type: str, params: dict) -> str:
+    """Words for a job added without a label, as Up next and the classic page show it."""
+    name = params.get("name")
+    if job_type == "module_start":
+        return f"Start {name}" if name else "Start a source"
+    if job_type == "module_stop":
+        return f"Stop {name}" if name else "Stop a source"
+    if job_type == "rate_change":
+        return f"Change the rate of {name}" if name else "Change every source's rate"
+    if job_type == "scenario":
+        return f"Run scenario {params.get('scenario_id', '')}".strip()
+    return {"global_start": "Start all sources", "global_stop": "Stop all sources"}.get(job_type, job_type)
 
 
 @app.delete("/api/schedule/<job_id>")
@@ -2476,7 +3469,31 @@ def api_schedule_cancel(job_id: str):
         if job["status"] != "pending":
             return jsonify({"error": f"Cannot cancel job with status '{job['status']}'"}), 409
         _schedule.remove(job)
+        _save_schedule()
+    if job["type"] == "plan_end":
+        # Cancelling a plan's end leaves the plan running until someone stops it.
+        with _plan_lock:
+            act = _active_plan(job["params"].get("plan_id"))
+            if act and act.get("end_job_id") == job_id:
+                act["end_job_id"] = None
+                act["ends_at"] = None
+                _save_plans()
     return jsonify({"cancelled": job_id})
+
+
+@app.post("/api/schedule/<job_id>/skip")
+def api_schedule_skip(job_id: str):
+    """Skip the job's next run (a repeating job then carries on as usual). {skip: false} undoes it."""
+    body = request.get_json(silent=True) or {}
+    with _schedule_lock:
+        job = next((j for j in _schedule if j["id"] == job_id), None)
+        if not job:
+            return jsonify({"error": "Job not found"}), 404
+        if job["status"] != "pending":
+            return jsonify({"error": f"Cannot skip job with status '{job['status']}'"}), 409
+        job["skip_next"] = bool(body.get("skip", True))
+        _save_schedule()
+        return jsonify(_job_view(job))
 
 
 @app.delete("/api/schedule")
@@ -2485,7 +3502,52 @@ def api_schedule_clear():
         before = len(_schedule)
         _schedule[:] = [j for j in _schedule if j["status"] != "pending"]
         removed = before - len(_schedule)
+        _save_schedule()
+    with _plan_lock:
+        for act in _plans_data["active"].values():
+            act["end_job_id"] = None
+            act["ends_at"] = None
+        _save_plans()
     return jsonify({"cleared": removed})
+
+
+@app.get("/api/schedule/upcoming")
+def api_schedule_upcoming():
+    """Every run in the next ?hours= (1-336, default 168), repeating jobs expanded,
+    plus the plans running now. For the week view and Up next."""
+    try:
+        hours = float(request.args.get("hours", 168))
+    except ValueError:
+        return jsonify({"error": "hours must be a number"}), 400
+    hours = min(max(hours, 1), 336)
+    now = time.time()
+    end = now + hours * 3600
+    items = []
+    with _schedule_lock:
+        jobs = [j for j in _schedule if j["status"] == "pending"]
+    for job in jobs:
+        view = _job_view(job)
+        plan = _find_plan(job["params"].get("plan_id")) if job["type"] in ("plan_launch", "plan_end") else None
+        times = (plan_logic.occurrences(job["repeat"], job["run_at"], now - 60, end)
+                 if job.get("repeat") else ([job["run_at"]] if job["run_at"] < end else []))
+        for i, at in enumerate(times):
+            item = {"job_id": job["id"], "at": at, "label": view["label"], "type": job["type"],
+                    "repeat_label": view["repeat_label"], "repeating": bool(job.get("repeat")),
+                    "skipped": bool(job.get("skip_next")) and i == 0,
+                    "plan_id": plan["id"] if plan else None, "plan_name": plan["name"] if plan else None,
+                    "ends_at": None}
+            if job["type"] == "plan_launch" and plan and plan.get("run_for"):
+                item["ends_at"] = at + plan["run_for"]
+            items.append(item)
+    items.sort(key=lambda x: x["at"])
+    with _plan_lock:
+        active = [{"plan_id": pid, "name": (_find_plan(pid) or {}).get("name", "deleted plan"),
+                   "started": a["started"], "ends_at": a["ends_at"], "mode": a["mode"],
+                   "modules": a["modules"]} for pid, a in _plans_data["active"].items()]
+    return jsonify({"now": now, "end": end, "items": items, "active": active})
+
+
+_load_plans_and_schedule()
 
 
 # ── Health / preflight checks ─────────────────────────────────────────────────
@@ -3468,13 +4530,27 @@ def api_stream():
 
 
 # ── Docs for the in-app docs panel ───────────────────────────────────────────
-# Only the user guides (docs/using) and module pages (docs/modules) are served, and a
-# page is served only if it is in that index: the path a caller sends is matched against
-# the list, never joined onto the filesystem. Training-mode pages are left out because
-# training has no place in the new UI (its code and routes stay).
+# Only the user guides (docs/using), module pages (docs/modules), setup steps (docs/setup)
+# and the named top-level pages below are served, and a page is served only if it is in
+# that index: the path a caller sends is matched against the list, never joined onto the
+# filesystem. The Health screen links each failed check to its setup page. Training-mode
+# pages are left out because training has no place in the new UI (its code and routes stay).
 _DOCS_ROOT = os.path.join(PROJECT_ROOT, "docs")
-_DOCS_SECTIONS = (("using", "Using LogSim"), ("modules", "Modules"))
+_DOCS_SECTIONS = (("using", "Using LogSim"), ("modules", "Modules"), ("setup", "Setting up"))
+_DOCS_EXTRA = (("transports.md", "Setting up"),)
 _DOCS_HIDDEN = {"using/5-training-mode.md"}
+
+
+def _doc_title(path: str, fallback: str) -> str | None:
+    """The page's first "# " heading, or None when the file cannot be read."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                if line.startswith("# "):
+                    return line[2:].strip()
+    except OSError:
+        return None
+    return fallback
 
 
 def _docs_index() -> list[dict]:
@@ -3487,15 +4563,12 @@ def _docs_index() -> list[dict]:
             rel = f"{folder}/{fname}"
             if not fname.endswith(".md") or rel in _DOCS_HIDDEN:
                 continue
-            title = fname[:-3]
-            try:
-                with open(os.path.join(base, fname), encoding="utf-8") as f:
-                    for line in f:
-                        if line.startswith("# "):
-                            title = line[2:].strip()
-                            break
-            except OSError:
-                continue
+            title = _doc_title(os.path.join(base, fname), fname[:-3])
+            if title is not None:
+                pages.append({"path": rel, "title": title, "section": section})
+    for rel, section in _DOCS_EXTRA:
+        title = _doc_title(os.path.join(_DOCS_ROOT, rel), rel[:-3])
+        if title is not None:
             pages.append({"path": rel, "title": title, "section": section})
     return pages
 
@@ -3666,6 +4739,10 @@ def _register_v1_aliases():
         ("/api/v1/modules/<name>/start",      "api_start_module",    ["POST"]),
         ("/api/v1/modules/<name>/stop",       "api_stop_module",     ["POST"]),
         ("/api/v1/modules/<name>/fire",       "api_fire_threat",     ["POST"]),
+        ("/api/v1/techniques",                "api_techniques",      ["GET"]),
+        ("/api/v1/techniques/fire",           "api_fire_technique",  ["POST"]),
+        ("/api/v1/techniques/<technique_id>/sample", "api_technique_sample", ["GET"]),
+        ("/api/v1/events",                    "api_events",          ["GET"]),
         ("/api/v1/modules/start_all",         "api_start_all",       ["POST"]),
         ("/api/v1/modules/stop_all",          "api_stop_all",        ["POST"]),
         # Fine-grained module control. Note reset_all sits under /modules/ here for
@@ -3687,6 +4764,24 @@ def _register_v1_aliases():
         ("/api/v1/threat_levels",             "api_threat_levels",   ["GET"]),
         ("/api/v1/timeline",                  "api_timeline",        ["GET"]),
         ("/api/v1/stream",                    "api_stream",          ["GET"]),
+        # Run control (the Sources screen): batch actions, run log with undo, schedule.
+        ("/api/v1/modules/batch",             "api_modules_batch",   ["POST"]),
+        ("/api/v1/runlog",                    "api_runlog",          ["GET"]),
+        ("/api/v1/runlog/<entry_id>/undo",    "api_runlog_undo",     ["POST"]),
+        ("/api/v1/threat_scheduler",          "api_threat_scheduler", ["GET"]),
+        ("/api/v1/schedule",                  "api_schedule_list",   ["GET"]),
+        ("/api/v1/schedule/<job_id>",         "api_schedule_cancel", ["DELETE"]),
+        # Plans & schedule screen.
+        ("/api/v1/schedule",                  "api_schedule_add",    ["POST"]),
+        ("/api/v1/schedule",                  "api_schedule_clear",  ["DELETE"]),
+        ("/api/v1/schedule/<job_id>/skip",    "api_schedule_skip",   ["POST"]),
+        ("/api/v1/schedule/upcoming",         "api_schedule_upcoming", ["GET"]),
+        ("/api/v1/plans",                     "api_plans_list",      ["GET"]),
+        ("/api/v1/plans",                     "api_plans_create",    ["POST"]),
+        ("/api/v1/plans/<plan_id>",           "api_plans_update",    ["PUT"]),
+        ("/api/v1/plans/<plan_id>",           "api_plans_delete",    ["DELETE"]),
+        ("/api/v1/plans/<plan_id>/launch",    "api_plans_launch",    ["POST"]),
+        ("/api/v1/plans/<plan_id>/stop",      "api_plans_stop",      ["POST"]),
         ("/api/v1/docs",                      "api_docs_index",      ["GET"]),
         ("/api/v1/docs/page",                 "api_docs_page",       ["GET"]),
         # XDR attack orchestration (purple-team console tab)

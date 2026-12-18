@@ -2,6 +2,11 @@
 
 ## 1. Run the health check
 
+In the new dashboard, open the **Health** screen. The worst areas are listed first, and
+each failing area has a **How to fix** link that opens the right guide beside it. The
+screen first shows the last result the server kept. Click **Check again** to run every
+check now.
+
 Open the dashboard and click the **Health** tab. Each connection you set up in `.env`
 shows a result. Fix anything red before going on; the message says what is wrong.
 

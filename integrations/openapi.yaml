@@ -708,3 +708,404 @@ paths:
                   section:  { type: string }
                   markdown: { type: string }
         "404": { description: Not a listed doc page }
+  /modules/batch:
+    post:
+      summary: Apply one action to several modules (one run-log entry, one undo)
+      description: >
+        start starts the stopped modules and updates the running ones live; anything left
+        out keeps each module's own setting. With start_at it schedules the start instead.
+        update changes level, rate or run time without starting anything. scale multiplies
+        the rate of the running ones by factor. stop stops them.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [names, action]
+              properties:
+                names:          { type: array, items: { type: string } }
+                action:         { type: string, enum: [start, stop, update, scale] }
+                threat_level:   { type: string }
+                event_interval: { type: number, description: Seconds between generator calls (rate = 1 / interval) }
+                stop_after:     { type: number, description: Run for this many seconds, then stop }
+                stop_at:        { type: number, description: Stop at this unix time }
+                clear_stop:     { type: boolean, description: "update only: remove the run time" }
+                start_at:       { type: number, description: "start only: schedule the start for this unix time" }
+                factor:         { type: number, description: "scale only: 0.01 to 1000" }
+      responses:
+        "200": { description: The modules after the change, and the run-log entry (null if nothing changed) }
+        "400": { description: Bad input }
+        "404": { description: Unknown module }
+        "409": { description: A training run is active }
+  /runlog:
+    get:
+      summary: Run log, newest first
+      description: Every start, stop and live change, with where it came from (dashboard, classic, mcp, api or schedule).
+      parameters:
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id:       { type: string }
+                    ts:       { type: number }
+                    origin:   { type: string, enum: [dashboard, classic, mcp, api, schedule] }
+                    summary:  { type: string }
+                    modules:  { type: array, items: { type: string } }
+                    undo_of:  { type: string, nullable: true }
+                    undone:   { type: boolean }
+                    can_undo: { type: boolean }
+  /runlog/{entry_id}/undo:
+    post:
+      summary: Undo one run-log entry
+      description: Restores the modules in that entry to their settings before it, starting or stopping them as needed.
+      parameters:
+        - { name: entry_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: The new run-log entry that records the undo }
+        "404": { description: No such entry }
+        "409": { description: Already undone, nothing to restore, or a training run is active }
+  /threat_scheduler:
+    get:
+      summary: Tenant-wide threat budget and each running module's share
+      responses: { "200": { description: OK } }
+  /schedule:
+    get:
+      summary: Scheduled jobs (pending, and the last 20 finished)
+      description: >-
+        Jobs are kept in state/schedule.json, so they survive a restart. A repeating job stays
+        pending with run_at set to its next run. A one-off job whose time passed while LogSim was
+        down is marked missed, never run late.
+      responses: { "200": { description: OK } }
+    post:
+      summary: Schedule a job, once or repeating
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type]
+              properties:
+                type:
+                  type: string
+                  enum: [module_start, module_stop, global_start, global_stop, scenario, rate_change, plan_launch]
+                params:
+                  type: object
+                  description: >-
+                    module_start/module_stop {name, threat_level?, event_interval?, stop_after?};
+                    scenario {scenario_id}; rate_change {event_interval, name?};
+                    plan_launch {plan_id, mode?: layer|replace}.
+                run_at:        { type: number, description: Unix time of the (first) run }
+                delay_seconds: { type: number }
+                repeat:
+                  description: >-
+                    "daily", "weekdays", or {days, time}. days are 0 (Mon) to 6 (Sun); time is local
+                    HH:MM. With repeat and a time, run_at may be left out.
+                  oneOf:
+                    - { type: string, enum: [daily, weekdays] }
+                    - type: object
+                      properties:
+                        days: { type: array, items: { type: integer, minimum: 0, maximum: 6 } }
+                        time: { type: string, example: "08:00" }
+                label: { type: string }
+      responses:
+        "201": { description: Scheduled job }
+        "400": { description: Bad type, time or repeat }
+        "404": { description: plan_launch names no saved plan }
+    delete:
+      summary: Cancel every pending job
+      responses: { "200": { description: "{cleared: n}" } }
+  /schedule/{job_id}/skip:
+    post:
+      summary: Skip a pending job's next run
+      description: A repeating job carries on with the run after. Send skip false to undo.
+      parameters:
+        - { name: job_id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { type: object, properties: { skip: { type: boolean, default: true } } }
+      responses:
+        "200": { description: The job }
+        "404": { description: No such job }
+        "409": { description: The job is no longer pending }
+  /schedule/upcoming:
+    get:
+      summary: Every run in the next hours, repeating jobs expanded, and the plans running now
+      parameters:
+        - { name: hours, in: query, required: false, schema: { type: number, minimum: 1, maximum: 336, default: 168 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  now:   { type: number }
+                  end:   { type: number }
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        job_id:       { type: string }
+                        at:           { type: number }
+                        label:        { type: string }
+                        type:         { type: string }
+                        repeat_label: { type: string }
+                        repeating:    { type: boolean }
+                        skipped:      { type: boolean }
+                        plan_id:      { type: string, nullable: true }
+                        plan_name:    { type: string, nullable: true }
+                        ends_at:      { type: number, nullable: true }
+                  active:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        plan_id: { type: string }
+                        name:    { type: string }
+                        started: { type: number }
+                        ends_at: { type: number, nullable: true }
+                        mode:    { type: string }
+                        modules: { type: array, items: { type: string } }
+        "400": { description: hours is not a number }
+  /schedule/{job_id}:
+    delete:
+      summary: Cancel a pending scheduled job
+      parameters:
+        - { name: job_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Cancelled }
+        "404": { description: No such job }
+        "409": { description: The job is no longer pending }
+  /techniques:
+    get:
+      summary: ATT&CK techniques LogSim can produce, with counts and last-seen times
+      description: >-
+        Every technique tagged on a threat of an installed module (modules/attack_tags.py), plus
+        "unmapped" for threats with no single technique. count covers the last 24 hours;
+        count_window covers the last `window` seconds.
+      parameters:
+        - { name: window, in: query, required: false, schema: { type: integer, minimum: 60, maximum: 86400, default: 3600 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  now:            { type: number }
+                  window:         { type: integer }
+                  attack_version: { type: string }
+                  tactics:        { type: array, items: { type: object, properties: { id: { type: string }, name: { type: string } } } }
+                  techniques:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:           { type: string }
+                        name:         { type: string }
+                        tactic:       { type: string }
+                        tactic_id:    { type: string }
+                        url:          { type: string, nullable: true }
+                        count:        { type: integer }
+                        count_window: { type: integer }
+                        last_seen:    { type: number, nullable: true }
+                        seen_sources: { type: array, items: { type: object } }
+                        seen_threats: { type: array, items: { type: object } }
+                        sources:      { type: array, items: { type: string } }
+                        fireable:     { type: integer }
+  /techniques/fire:
+    post:
+      summary: Fire one threat for a technique, or a random one
+      description: >-
+        Picks a threat that can be fired on demand, preferring running sources and threats tied to
+        an XSIAM analytic. With no technique, any fireable threat. The logs are sent to the tenant.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                technique: { type: string, description: "Technique ID, e.g. T1110.003" }
+                module:    { type: string, description: Only fire from this module }
+      responses:
+        "200": { description: Fired; the body names the module, threat, alert and techniques }
+        "404": { description: No threat is tagged with that technique }
+        "409": { description: Nothing for that technique can be fired on demand }
+  /techniques/{technique_id}/sample:
+    get:
+      summary: The last raw log line sent for a technique
+      parameters:
+        - { name: technique_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  t:          { type: number }
+                  module:     { type: string }
+                  threat:     { type: string }
+                  techniques: { type: array, items: { type: string } }
+                  text:       { type: string }
+        "404": { description: Nothing sent for that technique yet }
+  /events:
+    get:
+      summary: Fired threats over a window, for the storyboard's event lanes
+      parameters:
+        - { name: window,  in: query, required: false, schema: { type: integer, minimum: 60, maximum: 86400, default: 900 } }
+        - { name: buckets, in: query, required: false, schema: { type: integer, minimum: 12, maximum: 288, default: 96 } }
+        - { name: limit,   in: query, required: false, schema: { type: integer, minimum: 0, maximum: 5000, default: 2000 } }
+      responses:
+        "200":
+          description: Per-module counts per time slice, and the newest events
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  window:         { type: number }
+                  now:            { type: number }
+                  start:          { type: number }
+                  buckets:        { type: integer }
+                  bucket_seconds: { type: number }
+                  total:          { type: integer }
+                  totals:         { type: array, items: { type: integer } }
+                  lanes:          { type: array, items: { type: object } }
+                  events:         { type: array, items: { type: object } }
+                  truncated:      { type: boolean }
+        "400": { description: buckets or limit is not a number }
+  /plans:
+    get:
+      summary: Saved plans, with which are running and when each is scheduled
+      description: Plans are kept in state/plans.json.
+      responses: { "200": { description: "{plans: [...], sources_total}" } }
+    post:
+      summary: Save a new plan
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:           { type: string, maxLength: 80 }
+                description:    { type: string }
+                all_sources:    { type: boolean, description: Every source, now and any added later }
+                sources:
+                  type: array
+                  description: Source names, or {name, threat_level?, event_interval?} to set one source apart.
+                  items: {}
+                threat_level:   { type: string, nullable: true, description: For every source in the plan. Left out, each keeps its own. }
+                event_interval: { type: number, nullable: true, description: Seconds between events per source. Left out, each keeps its own rate. }
+                run_for:        { type: number, nullable: true, minimum: 60, description: Seconds the plan runs before its sources go back. Left out, until stopped. }
+                mode:           { type: string, enum: [layer, replace], default: layer }
+                confirm:        { type: boolean, description: The dashboard asks before launching it. }
+      responses:
+        "201": { description: The plan }
+        "400": { description: Bad name, source, level, rate or run time }
+  /plans/{plan_id}:
+    put:
+      summary: Edit a plan (send the whole plan)
+      parameters:
+        - { name: plan_id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:           { type: string, maxLength: 80 }
+                description:    { type: string }
+                all_sources:    { type: boolean, description: Every source, now and any added later }
+                sources:
+                  type: array
+                  description: Source names, or {name, threat_level?, event_interval?} to set one source apart.
+                  items: {}
+                threat_level:   { type: string, nullable: true, description: For every source in the plan. Left out, each keeps its own. }
+                event_interval: { type: number, nullable: true, description: Seconds between events per source. Left out, each keeps its own rate. }
+                run_for:        { type: number, nullable: true, minimum: 60, description: Seconds the plan runs before its sources go back. Left out, until stopped. }
+                mode:           { type: string, enum: [layer, replace], default: layer }
+                confirm:        { type: boolean, description: The dashboard asks before launching it. }
+      responses:
+        "200": { description: The plan }
+        "400": { description: Bad input }
+        "404": { description: No such plan }
+    delete:
+      summary: Delete a plan and its scheduled launches
+      parameters:
+        - { name: plan_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: "{deleted, jobs_removed}" }
+        "404": { description: No such plan }
+        "409": { description: The plan is running; stop it first }
+  /plans/{plan_id}/launch:
+    post:
+      summary: Launch a plan, or preview what launching it would change
+      description: >-
+        layer applies the plan to its sources and leaves the rest; when it ends or is stopped, its
+        sources go back to what they were. replace also stops every source outside the plan.
+        Each row's action is start, change, leave or stop. A conflict is a running source the plan
+        would turn down to a lower threat level; name it in keep to leave it as it is.
+        dry_run changes nothing.
+      parameters:
+        - { name: plan_id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                mode:    { type: string, enum: [layer, replace], description: Defaults to the plan's mode }
+                dry_run: { type: boolean, default: false }
+                keep:    { type: array, items: { type: string } }
+      responses:
+        "200":
+          description: The preview (dry_run) or what was done
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  plan_id:   { type: string }
+                  mode:      { type: string }
+                  rows:      { type: array, items: { type: object } }
+                  counts:    { type: object, properties: { start: { type: integer }, change: { type: integer }, leave: { type: integer }, stop: { type: integer } } }
+                  conflicts: { type: array, items: { type: string } }
+                  ends_at:   { type: number, nullable: true }
+                  dry_run:   { type: boolean }
+                  launched:  { type: boolean }
+                  summary:   { type: string }
+                  log:       { type: object, nullable: true }
+        "400": { description: Bad mode or keep }
+        "404": { description: No such plan }
+        "409": { description: The plan is already running, or a training run is active }
+  /plans/{plan_id}/stop:
+    post:
+      summary: Stop a running plan; its sources go back to their earlier settings
+      parameters:
+        - { name: plan_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: "{stopped, summary}" }
+        "404": { description: No such plan }
+        "409": { description: The plan is not running }

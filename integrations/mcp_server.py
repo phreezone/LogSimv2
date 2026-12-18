@@ -46,7 +46,8 @@ mcp = FastMCP("logsim")
 
 
 def _headers() -> dict:
-    h = {"Content-Type": "application/json"}
+    # Tells the dashboard's run log that a change came from an MCP tool.
+    h = {"Content-Type": "application/json", "X-LogSim-Client": "mcp"}
     if API_KEY:
         h["X-API-Key"] = API_KEY
     return h

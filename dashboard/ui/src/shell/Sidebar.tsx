@@ -1,6 +1,7 @@
 import { NavLink } from 'react-router-dom';
 import { useLive } from '../live/LiveProvider';
 import { ExternalIcon } from './Icons';
+import { LogoMark } from './LogoMark';
 import { GROUPS, SCREENS } from './screens';
 import { ThemeToggle } from './ThemeToggle';
 
@@ -11,8 +12,8 @@ export function Sidebar() {
   return (
     <nav className="sidebar" aria-label="Screens">
       <div className="brand">
-        <span className="brand-mark" aria-hidden="true" />
-        LogSim
+        <LogoMark />
+        <span className="brand-name">LogSim</span>
       </div>
       {GROUPS.map((group) => (
         <div className="nav-group" key={group}>
@@ -20,7 +21,6 @@ export function Sidebar() {
           {SCREENS.filter((s) => s.group === group).map((s) => (
             <NavLink key={s.id} to={s.path} end className="nav-item">
               <span>{s.label}</span>
-              {s.phase && <span className="badge" title={`Arrives in phase ${s.phase}`}>soon</span>}
             </NavLink>
           ))}
         </div>

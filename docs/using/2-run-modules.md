@@ -62,4 +62,22 @@ XSIAM's analytics compare new activity with what is normal. Run on **Benign Traf
 for at least a day before you raise the threat level. Without that baseline, many
 detections will not fire.
 
+## In the new dashboard (preview)
+
+The new dashboard's **Sources** screen does the same jobs, plus a few the classic page
+can't do.
+
+| To | Do |
+|---|---|
+| Start or stop one source | Click its switch. It starts at its own level and rate |
+| Change a level or rate | Edit it in the source's row. Running sources change at once, with no restart |
+| Start several at once | Tick them, click **Start…**, and choose a level, rate, run time and start time. Leave a choice on **Keep each** to keep every source's own setting |
+| Run for a set time | In **Start…**, pick **A set time** or **Until a time**. For sources already running, tick them and use **Run for…** |
+| Start later | In **Start…**, pick **At a time**. A restart of LogSim before then cancels it |
+| Speed everything up or down | Use **Scale running rates** (×½, ×2, ×10) |
+| Undo a change | Click **Undo** next to it in the **Run log** |
+
+The run log lists every start, stop and change, from the new dashboard, the classic
+page, the MCP tools or the schedule, and keeps it across restarts.
+
 **Next:** [Fire threats and run scenarios](3-threats-and-scenarios.md)
