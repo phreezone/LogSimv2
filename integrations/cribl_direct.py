@@ -31,11 +31,14 @@ Cortex XSIAM "Data source UUIDs" page.
 Sources with no dedicated UUID (the syslog firewalls, Infoblox, Apache, ESXi) go under
 GENERIC_UUID with a Vendor and Product, which XSIAM turns into <vendor>_<product>_raw.
 Per that page, OOTB analytics only run on dedicated-UUID data; parsing and modeling rules
-still apply to generic data. Their records are text lines, sent as Format: raw.
+still apply to generic data. Their records are text lines: CEF lines are sent as
+Format: cef (the receiver then parses the CEF header, as a Broker CEF collector does),
+others as Format: raw.
 """
 import gzip
 import json
 import os
+import re
 import time
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -104,6 +107,7 @@ CATALOG = {
 }
 DEDICATED_UUIDS = {name: uuid for name, (uuid, _dataset) in CATALOG.items()}
 KNOWN_UUIDS = set(DEDICATED_UUIDS.values()) | {GENERIC_UUID}
+_CEF_HEADER = re.compile(r"CEF:\d+\|")
 
 
 def is_catalog_uuid(source_identifier: str) -> bool:
@@ -181,6 +185,24 @@ class CriblDirectSender:
               vendor=None, product=None, fmt=None):
         if not records:
             return 0, "no records", 0
+        if fmt is None and all(isinstance(r, str) for r in records):
+            # Text lines: CEF lines go as Format "cef" (lowercase), the rest as "raw".
+            # Measured 2026-12-18 with a Firepower line under GENERIC_UUID: only "cef"
+            # gets the header parsed (cefVersion/act/src/dst columns, _raw_log empty, as a
+            # Broker CEF collector delivers it); "raw", "CEF", "syslog" and "auto" land in
+            # _raw_log, where the Firepower rule's non-CEF branch runs parse_cisco and
+            # errors. A mixed batch is split into one request per format.
+            cef = [r for r in records if _CEF_HEADER.search(r)]
+            if cef and len(cef) < len(records):
+                rest = [r for r in records if not _CEF_HEADER.search(r)]
+                results = [self._post(cef, source_identifier, integration_identifier,
+                                      vendor, product, "cef"),
+                           self._post(rest, source_identifier, integration_identifier,
+                                      vendor, product, "raw")]
+                bad = [r for r in results if r[0] not in (200, 201, 202, 204)]
+                code, text, _ = (bad or results)[0]
+                return code, text, sum(r[2] for r in results)
+            fmt = "cef" if cef else "raw"
         now_ms = int(time.time() * 1000)
         ndjson = "\n".join(
             json.dumps({"data": r, "collector_ms": now_ms}, default=str) for r in records
