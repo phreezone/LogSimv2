@@ -16,6 +16,7 @@ and flush() (called once a second by the dashboard's scheduler thread) writes th
 
 from __future__ import annotations
 
+import gzip
 import json
 import os
 import threading
@@ -29,9 +30,37 @@ COMPACT_EVERY_S = 600
 UNMAPPED = "unmapped"
 
 
+def _unpack(data: bytes):
+    """A gzip payload (AWS sends CloudTrail as gzipped S3-style files) becomes the events
+    inside it: the first CloudTrail record, or the whole JSON document. Anything else is text."""
+    if data[:2] != b"\x1f\x8b":
+        return data.decode("utf-8", "replace")
+    try:
+        data = gzip.decompress(data)
+    except (OSError, EOFError):
+        return "(compressed payload that could not be unpacked)"
+    text = data.decode("utf-8", "replace")
+    try:
+        doc = json.loads(text)
+    except ValueError:
+        return text
+    records = doc.get("Records") if isinstance(doc, dict) else None
+    if isinstance(records, list) and records:
+        first = json.dumps(records[0], indent=2, default=str)
+        more = len(records) - 1
+        return first + (f"\n… and {more} more record{'s' if more != 1 else ''} in this file"
+                        if more else "")
+    return doc
+
+
+def _garbled(text) -> bool:
+    """A sample saved before gzip payloads were unpacked: gzip bytes read as UTF-8."""
+    return isinstance(text, str) and text.startswith("\x1f\ufffd")
+
+
 def _as_text(log) -> str:
     if isinstance(log, (bytes, bytearray)):
-        log = log.decode("utf-8", "replace")
+        log = _unpack(bytes(log))
     if not isinstance(log, str):
         try:
             log = json.dumps(log, indent=2, default=str)
@@ -124,7 +153,10 @@ class EventHistory:
         except OSError as exc:
             print(f"[event-history] compact failed: {exc}")
 
-    def load(self) -> None:
+    def load(self, canonical=None) -> None:
+        """Read the retained history. `canonical` maps a stored technique ID to its current
+        one, so events kept across an ATT&CK upgrade land on the current tiles."""
+        canon = canonical or (lambda t: t)
         cutoff = time.time() - self.retain_s
         events = []
         try:
@@ -133,7 +165,8 @@ class EventHistory:
                     try:
                         e = json.loads(line)
                         if e["t"] >= cutoff:
-                            events.append((e["t"], e["m"], e["k"], tuple(e.get("x") or ())))
+                            events.append((e["t"], e["m"], e["k"],
+                                           tuple(dict.fromkeys(canon(x) for x in e.get("x") or ()))))
                     except (ValueError, KeyError, TypeError):
                         continue
         except OSError:
@@ -142,6 +175,9 @@ class EventHistory:
         try:
             with open(self.samples_path, encoding="utf-8") as f:
                 for s in json.load(f):
+                    if _garbled(s.get("text")):
+                        continue
+                    s["techniques"] = list(dict.fromkeys(canon(x) for x in s.get("techniques") or ()))
                     samples[f"{s['module']}\x1f{s['threat']}"] = s
         except (OSError, ValueError, KeyError, TypeError):
             pass
