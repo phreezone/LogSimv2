@@ -665,16 +665,148 @@ def scenario_step_tags(module_key: str, label: str) -> list[str] | None:
     return None if tags is None else _resolve(tags, module_key)
 
 
+# Correlation rules a scenario step raises that no standalone fire does: the step is
+# scenario-only (LARGE_EGRESS), or the scenario shapes the event (a fixed web-server source,
+# a delivered rather than quarantined attachment), and multi-source chain rules, on the step
+# that completes the chain. {(module key, step label lower-cased): {scenario: [rule names]}},
+# where scenario is a log_simulator scenario function, "name#N" for only the Nth time that
+# step is recorded in the run (a scenario resolving a benign domain before the C2 one), or
+# "*" for any scenario. Checked 2026-12-18 against every log-only scenario's generated events
+# and each rule's query (joins, thresholds, the XTI lookup's categories).
+SCENARIO_STEP_RULES: dict[tuple[str, str], dict[str, list[str]]] = {
+    # --- Single-source steps a scenario shapes ----------------------------------------
+    # Every scenario brute force sends 15-36 failures: the Credential rule's >= 10, never
+    # the single-IP rule's slow 3-9.
+    ("cisco_asa", "vpn_bruteforce"): {"*": ["Cisco ASA — VPN Credential Brute Force"]},
+    # One session: 22-60 MB after the phishing click (C2 rule: 20-50 MB), 20-50 MB in the DNS
+    # C2 chain, 50-200 MB of insider / pre-ransomware exfil (exfil rule: >= 50 MB). The DNS C2
+    # chain's connection goes to the address its XTI C2 domain resolved to (the post-DNS rule);
+    # the ransomware host also opened SMB to >= 10 hosts in the hour (the precursor chain).
+    ("cisco_asa", "large_egress"): {
+        "run_phishing_kill_chain_scenario": ["Cisco ASA — Large Outbound C2 Callback Post-Click"],
+        "run_dns_c2_killchain_scenario": ["Cisco ASA — Large Outbound C2 Callback Post-Click",
+                                          "Cisco ASA — Outbound C2 Connection Allowed (Post DNS Resolve)"],
+        "run_insider_threat_scenario": ["Cisco ASA — Large Outbound Egress (Pre-Encryption Exfil)"],
+        "run_ransomware_precursor_scenario": ["Cisco ASA — Large Outbound Egress (Pre-Encryption Exfil)",
+                                              "Ransomware Precursor — SMB Enumeration + Large Outbound Egress"],
+    },
+    # The rule keys on the apache server IPs, which only these scenarios use as the source.
+    ("cisco_asa", "server_outbound_http"): {
+        "run_web_app_compromise_scenario": ["Cisco ASA — Internal Web Server Initiating Outbound Connection"],
+        "run_server_breach_cloud_scenario": ["Cisco ASA — Internal Web Server Initiating Outbound Connection"],
+    },
+    # The insider signs in from the office; the phishing victim's account signs in from the
+    # phishing mail's own sending IP after the click (1691).
+    ("okta_sso", "login"): {
+        "run_insider_threat_scenario": ["Okta — Sign-in From an Internal (RFC1918) Address"],
+        "run_phishing_kill_chain_scenario": [
+            "Threat Hunting - Proofpoint clicked and then user had a login shortly after - Okta possible compromised account"],
+    },
+    # The insider resolves mega.nz / transfer.fileshare.io. The DNS C2 and device-compromise
+    # chains resolve a benign domain first, then an XTI C2 domain (threat_domains draws it
+    # from the lookup's cache): only that second resolution is the C2 rule's.
+    ("infoblox_dns", "dns_query"): {
+        "run_insider_threat_scenario": ["Infoblox — DNS Resolution of Unsanctioned Cloud Storage"],
+        "run_dns_c2_killchain_scenario#2": ["Infoblox — C2 Domain Resolves NOERROR (New Infrastructure)"],
+        # The phishing victim looks up two malware domains (NXDOMAIN) and then the XTI
+        # phishing domain they reach, which resolves. The three lookups are one burst, which
+        # the storyboard records once, so the whole step carries the rule.
+        "run_phishing_kill_chain_scenario": ["Infoblox — DNS Resolution of Phishing or C2 Domain"],
+        "run_device_compromise_scenario#2": ["Infoblox — C2 Domain Resolves NOERROR (New Infrastructure)"],
+    },
+    # The cloud pentest signs in from 3-4 Tor exits on distinct /16 networks (rule: >= 3).
+    ("aws", "tor_login"): {
+        "run_aws_pentest_scenario": ["AWS — Console Login From Multiple External IPs"],
+    },
+    ("proofpoint_email", "malware_attachment"): {   # delivered here; quarantined elsewhere
+        "run_ransomware_precursor_scenario": ["Proofpoint — Malware Attachment Delivered"],
+    },
+    # Zscaler blocks the clicked phishing payload as Malicious Content: with no DNS RPZ block
+    # for the host that is the web-only rule, and the click joins it (Proofpoint / Zscaler).
+    # In the DNS C2 and device-compromise chains RPZ blocked the same host first.
+    ("zscaler", "threat_block"): {
+        "run_phishing_kill_chain_scenario": ["Zscaler — Malicious Web Content Blocked (Post-Phishing)",
+                                             "Proofpoint / Zscaler"],
+        "run_dns_c2_killchain_scenario": ["Zscaler — C2 / Malicious Domain Blocked (Post-DNS Beacon)"],
+        "run_device_compromise_scenario": ["Zscaler — C2 / Malicious Domain Blocked (Post-DNS Beacon)"],
+    },
+    # --- Chains, on the step that completes them ---------------------------------------
+    # The QR phishing kit that mailed the victim is the AiTM proxy that signs in as them, from
+    # the mail's sending IP, with no click (a click would be 1691's).
+    ("okta_sso", "aitm_phishing"): {
+        "run_aitm_session_hijack_scenario": ["Okta — Victim Successful Login From External IP (Post-Phishing)"],
+    },
+    # The clicker's own >= 10 MB Firepower session within the hour of the click.
+    ("cisco_firepower", "large_egress"): {
+        "run_phishing_kill_chain_scenario": [
+            "Threat Hunt - Proofpoint click permitted  - Cisco Firepower showing the connection after phishing click"],
+    },
+    # Third distinct kill-chain operation from the one attacker IP.
+    ("aws", "attach_admin_policy"): {
+        "run_aws_pentest_scenario": ["AWS — Cloud Pentest Kill Chain (Multi-Op Privilege Escalation + Defense Evasion)"],
+    },
+    ("aws", "stop_cloudtrail"): {   # brute-force login, admin attach, then CloudTrail off
+        "run_cloud_ransomware_scenario": ["AWS — Cloud Pentest Kill Chain (Multi-Op Privilege Escalation + Defense Evasion)"],
+    },
+    ("aws", "disable_security_hub"): {   # after the insider read credential-class secrets
+        "run_insider_threat_scenario": ["AWS — Insider Threat: Credential Access + Defense Evasion"],
+    },
+    ("gcp", "create_sa_key"): {   # second escalation / tamper operation by the one principal
+        "run_gcp_cloud_pentest_scenario": ["GCP — Cloud Pentest (IAM Escalation + Logging Tamper)"],
+    },
+    ("cisco_asa", "vpn_impossible_travel"): {   # the brute-forced user's session start
+        "run_vpn_compromise_scenario": ["VPN Compromise Confirmed — Brute Force + Successful Login Same User"],
+    },
+    ("infoblox_dns", "threat_protect"): {   # the RPZ-blocked client is also dropped
+        "run_device_compromise_scenario": ["Device Compromise Lifecycle — RPZ Block + Threat-Protect DROP Same IP"],
+    },
+}
+
+
+def scenario_rules(module_key: str, label: str, scenario: str | None,
+                   occurrence: int | None = None) -> list[str]:
+    """Rules a scenario's step raises (SCENARIO_STEP_RULES); [] outside a scenario.
+    `occurrence` is which recording of this step in the run this is (1 = first)."""
+    if not scenario:
+        return []
+    by = SCENARIO_STEP_RULES.get((module_key, (label or "").lower()), {})
+    out = list(by.get("*", ()))
+    for key in (scenario, f"{scenario}#{occurrence}" if occurrence else None):
+        out += [r for r in by.get(key, ()) if r not in out]
+    return out
+
+
+def with_rules(rules, tags) -> list[str]:
+    """The rules' techniques first, then `tags`, without repeats."""
+    out: list[str] = []
+    for r in rules or ():
+        for t in detection_techniques(r) or ():
+            if t not in out:
+                out.append(t)
+    for t in tags or ():
+        if t not in out:
+            out.append(t)
+    return out
+
+
 def detections_for(module) -> dict[str, list[str]]:
     """{threat key: [detection names]} for a module object: the Cortex analytic each threat
-    targets, then every LogSim correlation rule that catches it."""
+    targets, the further alerts the tenant raised for it (ANALYTIC_ALERTS_SECONDARY), then
+    every LogSim correlation rule that catches it."""
     from modules import threat_catalog
     out: dict[str, list[str]] = {}
     try:
         for t in threat_catalog.analytic_threats(module):
             out.setdefault(t["event"], []).append(t["alert"])
+        keys = {n.lower(): n for n in threat_catalog._threat_names(module)}
+        for threat, names in (getattr(module, "ANALYTIC_ALERTS_SECONDARY", None) or {}).items():
+            key = keys.get(threat.lower())
+            if key:
+                have = out.setdefault(key, [])
+                have.extend(n for n in names if n not in have)
         for t in threat_catalog.correlation_threats(module):
-            out.setdefault(t["event"], []).extend(t["rules"])
+            have = out.setdefault(t["event"], [])
+            have.extend(r for r in t["rules"] if r not in have)
     except Exception:
         pass
     return out
@@ -779,6 +911,7 @@ def check() -> list[str]:
                     problems.append(f"OVERRIDES {th}: {t} is revoked: use {canonical(t)}")
 
     rules = sync.load_rules()
+    modules_seen: set[str] = set()
     if _RULE_MITRE != sync.build_rules():
         problems.append("modules/detection_mitre.json rules are stale: run "
                         "python integrations/attack_mitre_sync.py")
@@ -822,6 +955,28 @@ def check() -> list[str]:
             for t in tags:
                 if not is_valid_id(t):
                     problems.append(f"{key}:{threat} -> {t} is not a current technique ID")
+        # A misspelled key would drop its rules without a word: threat_catalog matches keys.
+        names = {n.lower() for n in threat_catalog._threat_names(mod)}
+        for threat, linked in (getattr(mod, "CORRELATION_RULES", None) or {}).items():
+            if threat.lower() not in names and f"wip_{threat.lower()}" not in names:
+                problems.append(f"{key}.CORRELATION_RULES: {threat!r} is not a threat of the module")
+            for r in linked:
+                if not (rules.get(r) or {}).get("is_enabled"):
+                    problems.append(f"{key}.CORRELATION_RULES[{threat!r}]: '{r}' is not an enabled rule")
+        modules_seen.add(key)
+
+    sim = open(os.path.join(os.path.dirname(_HERE), "log_simulator.py"), encoding="utf-8").read()
+    for (mk, label), by in SCENARIO_STEP_RULES.items():
+        if mk not in modules_seen:
+            problems.append(f"SCENARIO_STEP_RULES: {mk!r} is not a LogSim module")
+        for scen, linked in by.items():
+            if scen != "*" and f"def {scen.split('#')[0]}(" not in sim:
+                problems.append(f"SCENARIO_STEP_RULES[{mk!r}, {label!r}]: no scenario {scen}() "
+                                "in log_simulator.py")
+            for r in linked:
+                if not (rules.get(r) or {}).get("is_enabled"):
+                    problems.append(f"SCENARIO_STEP_RULES[{mk!r}, {label!r}]: '{r}' is not an "
+                                    "enabled rule")
     return problems
 
 
@@ -829,7 +984,9 @@ def coverage() -> dict:
     """How many threats light a technique, and from where. For --check's summary."""
     import importlib
     from modules import threat_catalog
+    from integrations import attack_mitre_sync as sync
     c = {"threats": 0, "from_detection": 0, "own_only": 0, "unmapped": 0}
+    linked = {r for by in SCENARIO_STEP_RULES.values() for rs in by.values() for r in rs}
     for fn in sorted(os.listdir(_HERE)):
         if not fn.endswith(".py") or fn.startswith("__"):
             continue
@@ -839,6 +996,7 @@ def coverage() -> dict:
         key = fn[:-3]
         alerts = {t["event"]: t["alert"] for t in threat_catalog.on_demand_threats(mod, correlation=True)}
         dets = detections_for(mod)
+        linked.update(d for ds in dets.values() for d in ds)
         for threat in threat_catalog._threat_names(mod):
             c["threats"] += 1
             if any(detection_techniques(d) for d in dets.get(threat, [])):
@@ -847,6 +1005,9 @@ def coverage() -> dict:
                 c["own_only"] += 1
             else:
                 c["unmapped"] += 1
+    c["rules_unlinked"] = sorted(n for n, r in sync.load_rules().items()
+                                 if r.get("is_enabled") and n not in _NOT_DETECTIONS
+                                 and n not in linked)
     return c
 
 
@@ -865,5 +1026,9 @@ if __name__ == "__main__":
         c = coverage()
         print(f"ATT&CK {ATTACK_VERSION}: {c['threats']} threats, {c['from_detection']} mapped by "
               f"their detection, {c['own_only']} by own tags only, {c['unmapped']} unmapped")
+        print(f"{len(c['rules_unlinked'])} enabled correlation rule(s) no threat or scenario step "
+              "is linked to (their techniques light only through the threat's own tags):")
+        for n in c["rules_unlinked"]:
+            print("   ", n)
         print(f"ATT&CK tags: {'FAIL' if found else 'OK'} ({len(found)} problem(s))")
         sys.exit(1 if found else 0)

@@ -6233,6 +6233,26 @@ ANALYTIC_ALERTS = {
     "GCS_BULK_DOWNLOAD_EXFIL":         "An identity initiated a download of multiple cloud objects",
 }
 
+# LogSim correlation rules (XSIAM imports) one fire of the threat raises, checked 2026-12-18
+# against a generated fire and the rule's threshold. Read by threat_catalog (on-demand
+# targets) and attack_tags (the storyboard lights each rule's mitre_defs).
+# Left out: GCS_BUCKET_CONFIG_MODIFY, ADMIN_ROLE_GRANTED, SENSITIVE_ROLE_TO_GROUP and
+# CLI_FROM_SERVERLESS reach their rule only on some fires (random role / method).
+CORRELATION_RULES = {
+    "LOGGING_SINK_DELETE":            ["GCP — Cloud Logging Sink Modified or Deleted"],
+    "LOGGING_SINK_MODIFY":            ["GCP — Cloud Logging Sink Modified or Deleted"],
+    "LOGGING_BUCKET_DELETE":          ["GCP — Cloud Logging Sink Modified or Deleted"],
+    "DISABLE_AUDIT_LOGGING":          ["GCP — Cloud Logging Sink Modified or Deleted"],
+    "MAKE_GCS_PUBLIC":                ["GCP — Cloud Storage Bucket Made Publicly Accessible"],
+    "SNAPSHOT_EXFIL":                 ["GCP — Disk Snapshot or Instance Creation (Potential Data Staging)"],
+    "COMPUTE_INSTANCE_INSERT":        ["GCP — Disk Snapshot or Instance Creation (Potential Data Staging)"],
+    "IAM_PRIVILEGE_ESCALATION":       ["GCP — IAM Privilege Escalation via SetIamPolicy"],
+    "EXTERNAL_USER_ADDED":            ["GCP — IAM Privilege Escalation via SetIamPolicy"],
+    "DISABLE_SCC":                    ["GCP — Security Command Center Notification Disabled"],
+    "CREATE_SA_KEY":                  ["GCP — Service Account Key Created (Persistence)"],
+    "SA_CREATE_KEY_IMPERSONATE_CHAIN": ["GCP — Service Account Key Created (Persistence)"],
+}
+
 def get_threat_names():
     """Return available threat names dynamically from SCENARIO_FUNCTIONS.
     Adding a new entry to SCENARIO_FUNCTIONS automatically surfaces it here."""

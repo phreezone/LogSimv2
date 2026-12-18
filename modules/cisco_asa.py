@@ -301,6 +301,23 @@ def _strip_non_analytic_prefix(name):
     return name
 
 
+# LogSim correlation rules (XSIAM imports) one fire of the threat raises, checked 2026-12-18
+# against a generated fire and the rule's threshold. Read by threat_catalog (on-demand
+# targets) and attack_tags (the storyboard lights each rule's mitre_defs).
+# server_outbound_http and the scenario-only steps (vpn_bruteforce, LARGE_EGRESS) are
+# linked per scenario in attack_tags.SCENARIO_STEP_RULES.
+CORRELATION_RULES = {
+    "failed_connections_burst": ["Cisco ASA — High Volume of Denied Inbound Connections from One IP",
+                                 "Cisco ASA — High Volume of Failed Inbound Connections from One IP (v2)"],
+    "port_scan":                ["Cisco ASA — Internal Port Scan Against Internal Host"],
+    "smtp_spray":               ["Cisco ASA — Outbound SMTP Spam Bot Activity"],
+    "smb_new_host_lateral":     ["Cisco ASA — SMB Lateral Movement to Previously Unseen Internal Hosts"],
+    "smb_share_enumeration":    ["Cisco ASA — SMB Share Enumeration"],
+    "smb_rare_file_transfer":   ["Cisco ASA — Large SMB Session (Pre-Encryption Data Staging)"],
+    "ssh_proxy_attack":         ["Cisco ASA — SSH Proxy / Tunnel-Like Activity"],
+    "vpn_impossible_travel":    ["Cisco ASA — VPN Login From ≥2 Distinct IPs for Same User"],
+}
+
 def get_threat_names():
     """Return every threat name in _DEFAULT_THREAT_NAMES (analytic or not)."""
     return list(_DEFAULT_THREAT_NAMES)

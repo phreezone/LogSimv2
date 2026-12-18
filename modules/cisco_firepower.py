@@ -209,6 +209,14 @@ for _e in _DEFAULT_THREAT_EVENTS:
     _DISPLAY_TO_EVENT[_key]     = _key      # also accept raw key for back-compat
 
 
+# LogSim correlation rules (XSIAM imports) one fire of the threat raises, checked 2026-12-18
+# against a generated fire and the rule's threshold. Read by threat_catalog (on-demand
+# targets) and attack_tags (the storyboard lights each rule's mitre_defs).
+# Left out: ips is critical (severity >= 9) on some fires only.
+CORRELATION_RULES = {
+    "malware": ["Cisco Firepower — Malicious File Transferred (v2)"],
+}
+
 def get_threat_names():
     """Return every threat name in _DEFAULT_THREAT_EVENTS (analytic or not).
 
@@ -4254,6 +4262,10 @@ def generate_log(config, scenario=None, threat_level="Realistic",
             user, src_ip, shost = _get_user_and_ip(config, session_context)
             if context.get('src_ip'):
                 src_ip = context['src_ip']
+            # The scenario's victim, so the session stitches to them (suser/shost), not
+            # to a random user who happens to be logged against the victim's address.
+            if context.get('user'):
+                user, shost = context['user'], context.get('hostname') or shost
             dest  = random.choice(config.get('exfiltration_destinations', [{}]))
             # Pinned by the scenario to the address Infoblox answered for the name.
             dest_ip = context.get('dst_ip')

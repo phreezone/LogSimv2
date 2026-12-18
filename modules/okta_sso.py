@@ -6032,7 +6032,7 @@ def _generate_sign_on_policy_downgrade(config, user_info, session_context=None):
     return logs
 
 
-def _generate_aitm_phishing(config, user_info, session_context=None):
+def _generate_aitm_phishing(config, user_info, session_context=None, proxy_ip=None):
     """AiTM (Adversary-in-the-Middle) phishing — attacker proxies the Okta login page, relays
     credentials in real-time, and steals the resulting session token.
 
@@ -6041,13 +6041,16 @@ def _generate_aitm_phishing(config, user_info, session_context=None):
       2. Immediate burst of user.authentication.sso to multiple sensitive apps (attacker pivoting)
       3. security.session.detect_client_roaming — token reused from a second IP
 
-    Hunt: session.start from anomalous IP + SSO burst to sensitive apps within 60s + session roaming."""
+    Hunt: session.start from anomalous IP + SSO burst to sensitive apps within 60s + session roaming.
+
+    proxy_ip: a scenario's attacker address. The phishing kit that sent the mail is the proxy that
+    signs in, so the sign-in comes from the mail's sending IP (Okta Victim Login Post-Phishing)."""
     print("    - Okta Module simulating: AiTM phishing attack (session token theft)...")
     logs = []
     # Step 1: session.start via phishing proxy IP (high-risk country, anonymized via VPN/Tor)
     anon = _anon_ip_ctx(config)
     ip_ctx = _make_ip_ctx_from(random.choice(_HIGH_RISK_COUNTRIES),
-                               {"ip": anon["ip"], "isp": anon["isp"], "asn": anon["asn"],
+                               {"ip": proxy_ip or anon["ip"], "isp": anon["isp"], "asn": anon["asn"],
                                 "domain": anon["domain"], "is_proxy": True})
     actor   = _build_actor(user_info["username"], user_info["full_name"])
     client  = _build_client(ip_ctx, config, interactive_only=True,
@@ -7360,6 +7363,22 @@ ANALYTIC_ALERTS = {
     "sign_on_policy_downgrade": "A user modified an Okta policy rule",
 }
 
+# LogSim correlation rules (XSIAM imports) one fire of the threat raises, checked 2026-12-18
+# against a generated fire and the rule's threshold. Read by threat_catalog (on-demand
+# targets) and attack_tags (the storyboard lights each rule's mitre_defs).
+# Left out: impossible_travel's second hop is a random TOR exit, sometimes in the home
+# country, so "Same User Authenticated From >=2 Countries" fires on some runs only.
+CORRELATION_RULES = {
+    "brute_force":          ["Okta — Authentication Brute Force From Single IP",
+                             "Okta - Alert on User Account Lockouts"],
+    "aitm_phishing":        ["Okta — Adversary-in-the-Middle Authentication Indicator"],
+    "session_roaming":      ["Okta — Client Roaming Detected (Native AiTM Signal)"],
+    "token_reuse":          ["Okta — OAuth Token Reuse Detected (Session Hijack)"],
+    "mfa_reset":            ["Okta — MFA Factor Reset or Deactivation"],
+    "bulk_mfa_reset":       ["Okta — MFA Factor Reset or Deactivation"],
+    "mfa_downgrade_access": ["Okta — MFA Factor Reset or Deactivation"],
+}
+
 def get_threat_names():
     """Return available threat names dynamically from _make_threat_dict.
     Adding a new entry to _make_threat_dict automatically surfaces it here."""
@@ -7369,11 +7388,13 @@ def get_threat_names():
 _THREAT_KEYS = get_threat_names()
 
 
-def _generate_threat_log(config, session_context=None, forced_event=None, forced_user=None):
+def _generate_threat_log(config, session_context=None, forced_event=None, forced_user=None,
+                         forced_ip=None):
     """Return a list of threat-level JSON event strings.
     If forced_event is a known threat key, that specific threat is generated instead of a random one.
     If forced_user is provided, the threat targets that user instead of a fresh random one —
     lets a scenario thread one consistent victim across multiple Okta steps.
+    forced_ip: a scenario's attacker address, for the threats that take one (aitm_phishing).
     """
     user_info = forced_user or _get_random_user_info(config, session_context)
     label = (forced_event if (forced_event and forced_event in _THREAT_KEYS)
@@ -7383,6 +7404,9 @@ def _generate_threat_log(config, session_context=None, forced_event=None, forced
         # A Tor sign-in is only anomalous for a user who has not had one before.
         user_info = _fresh_tor_user(session_context) or user_info
     threats = _make_threat_dict(config, user_info, session_context)
+    if forced_ip:
+        threats["aitm_phishing"] = lambda: _generate_aitm_phishing(config, user_info, session_context,
+                                                                   proxy_ip=forced_ip)
     _THREAT_STATE.allow_tor = allow_tor
     try:
         result = threats[label]()
@@ -7480,7 +7504,8 @@ def generate_log(config, scenario=None, threat_level="Realistic",
             # means a user with no Tor history, so the sign-in stays anomalous.
             pinned = user_info if (context and "user" in context) else None
             return _generate_threat_log(config, session_context,
-                                        forced_event=scenario_event, forced_user=pinned)
+                                        forced_event=scenario_event, forced_user=pinned,
+                                        forced_ip=(context or {}).get("ip"))
 
     if benign_only:
         result = _generate_background_log(config, session_context)

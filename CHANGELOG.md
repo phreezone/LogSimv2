@@ -7,7 +7,7 @@ Notable changes to LogSim, newest first.
 - **Techniques come from the detection.** A threat now lights the techniques its detection
   reports first: the Cortex analytic it targets (as Palo Alto's analytics docs map it) and
   every LogSim correlation rule that catches it (the rule's `mitre_defs`). Its own keyword
-  tags follow. 860 of 1,452 threats are now mapped by their detection.
+  tags follow. 872 of 1,452 threats are now mapped by their detection.
   `modules/detection_mitre.json` holds both maps; `integrations/attack_mitre_sync.py`
   rebuilds it (`--analytics` re-reads the docs; run it with no flags after editing a rule).
 - **ATT&CK v20.1.** The board moves from v18 to the release the Cortex docs use: 15 tactic
@@ -27,9 +27,28 @@ Notable changes to LogSim, newest first.
   `mitre_defs` (`rule_generator_common.mitre_defs_for` / `mitre_text`), and a rule spanning
   tactics declares `mitre_defs`. The four Infoblox DHCP rules had no mapping and now do
   (T1498, T1200, T1557). Push the rules to the tenant with the usual deploy.
+- **59 more rules linked to the threats and scenario steps that raise them.** AWS, GCP, Okta,
+  Cisco ASA, Firepower, Zscaler and Windows now list the rules one fire raises in
+  `CORRELATION_RULES`, each checked against a generated fire and the rule's threshold; links
+  that fire only some of the time are left out and say why. Alerts the tenant raised for a
+  threat (`ANALYTIC_ALERTS_SECONDARY`) now count too. `attack_tags.SCENARIO_STEP_RULES` links
+  rules to scenario steps: steps a scenario shapes (an insider's office sign-in, a delivered
+  rather than quarantined attachment) and multi-source chains (AWS and GCP kill chains, VPN
+  compromise, ransomware precursor, phishing click → Okta sign-in, DNS → firewall C2), each on
+  the step that completes it. An entry can name the Nth time a step is recorded in a run, for
+  scenarios that resolve a benign domain before the C2 one. `--check` lists the enabled rules
+  still unlinked: 12, each needing a generator change.
+- **Three scenario chains now complete.** The AiTM scenario's Okta sign-ins come from the
+  QR phishing mail's sending IP (`aitm_phishing` takes the scenario's attacker IP), which is
+  the Okta victim-login rule's join. The phishing kill chain resolves real XTI phishing and
+  malware domains instead of three fixed keyword names the XTI version of the Infoblox rule
+  never matched, and sends its egress through Firepower as well as ASA, as the victim
+  (`LARGE_EGRESS` now takes the scenario's user and host), which the click → Firepower hunt
+  joins on.
 - **CI.** `python -m modules.attack_tags --check` now also fails on an enabled rule without a
   technique, a revoked ID or a technique under the wrong tactic in a rule, a revoked tag, and
-  a stale `detection_mitre.json`.
+  a stale `detection_mitre.json`, a `CORRELATION_RULES` key that is not a threat, a linked
+  rule that is not enabled, and a scenario step entry naming a scenario that does not exist.
 
 ## A New Dashboard: ATT&CK Storyboard, Run Control and Plans
 

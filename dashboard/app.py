@@ -106,7 +106,8 @@ def _run_scenario_and_flush(func, modules, cfg, run_id=None):
     if run_id:
         _update_run(run_id, status="running", started_at=time.time())
     try:
-        with ctx, threat_events.scenario_run():
+        name = getattr(getattr(func, "func", func), "__name__", None)   # partial or function
+        with ctx, threat_events.scenario_run(name):
             func(modules, cfg)
     except Exception as e:
         if run_id:
@@ -640,17 +641,22 @@ def _record_story_fire(module, threat, sample=None):
         return
     if isinstance(sample, list):
         sample = next((s for s in sample if s), None)
+    # A scenario step can raise rules no standalone fire does (SCENARIO_STEP_RULES).
+    rules = attack_tags.scenario_rules(st.module_key, threat, threat_events.current_scenario(),
+                                       threat_events.step_occurrence(module, threat))
     if threat not in st.threat_names:
         # Scenarios spell some threats in another case (CLICK_PERMITTED) and name other sends
         # by step (LARGE_EGRESS): resolve those; drop context steps (BENIGN_TRAFFIC).
         key = next((t for t in st.threat_names if t.lower() == threat.lower()), None)
         if key is None:
             tags = attack_tags.scenario_step_tags(st.module_key, threat)
-            if tags is not None:
-                EVENT_HISTORY.record(st.name, threat, tags, sample, time.time())
+            if tags is not None or rules:
+                EVENT_HISTORY.record(st.name, threat, attack_tags.with_rules(rules, tags),
+                                     sample, time.time())
             return
         threat = key
-    EVENT_HISTORY.record(st.name, threat, st.tags_for(threat), sample, time.time())
+    EVENT_HISTORY.record(st.name, threat, attack_tags.with_rules(rules, st.tags_for(threat)),
+                         sample, time.time())
 
 
 threat_events.set_listener(_record_story_fire)
