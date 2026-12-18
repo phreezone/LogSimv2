@@ -8,7 +8,7 @@
     "alert_name": "Linux \u2014 System Clock Set by Hand on $linux_host",
     "alert_category": "EVASION",
     "alert_type": null,
-    "alert_description": "What fired: A person set the system clock by hand (date -s, timedatectl set-time, hwclock --set) through sudo on a Linux host.\n\nWhy it matters: Moving the clock back makes new log lines and file times look old, hiding activity among older records and breaking correlation and certificate checks. Assessed severity: Low.\n\nMITRE ATT&CK: T1070.006 - Indicator Removal: Timestomp (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Read commands for the time it was set to and actors for who did it.\n  - Treat linux_host's timestamps after the change as unreliable.\n  - Tune: exclude a lab host that is reset by hand on linux_host.",
+    "alert_description": "What fired: A person set the system clock by hand (date -s, timedatectl set-time, hwclock --set) through sudo on a Linux host.\n\nWhy it matters: Moving the clock back makes new log lines and file times look old, hiding activity among older records and breaking correlation and certificate checks. Assessed severity: Low.\n\nMITRE ATT&CK: T1070.006 - Indicator Removal: Timestomp (TA0005 - Stealth).\n\nInvestigate:\n  - Read commands for the time it was set to and actors for who did it.\n  - Treat linux_host's timestamps after the change as unreliable.\n  - Tune: exclude a lab host that is reset by hand on linux_host.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "agent_hostname": "linux_host",
@@ -30,7 +30,7 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0005 - Defense Evasion": [
+      "TA0005 - Stealth": [
         "T1070.006 - Indicator Removal: Timestomp"
       ]
     },

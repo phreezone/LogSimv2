@@ -8,7 +8,7 @@
     "alert_name": "Microsoft DNS \u2014 Internal Name Enumeration (Authoritative NXDOMAIN Burst) on $client_ip",
     "alert_category": "DISCOVERY",
     "alert_type": null,
-    "alert_description": "What fired: One client got authoritative NXDOMAIN answers for 10 or more distinct names in the AD-integrated zone within 10 minutes.\n\nWhy it matters: Authoritative NXDOMAIN (not public recursion) means the client is guessing server names directly against the internal zone \u2014 brute-force enumeration of the AD namespace to map targets. Assessed severity: Low.\n\nMITRE ATT&CK: T1590.002 - Gather Victim Network Information: DNS; T1087 - Account Discovery (TA0007 - Discovery).\n\nInvestigate:\n  - Read events_seen for the exact raw log lines (client, MAC/query name, rcode).\n  - Confirm with the network/AD owner whether the client and activity were expected (new device onboarding, a monitoring tool, an authorized scan).\n  - Pivot on the alert's key (client_ip) to the firewall, proxy, Windows and identity activity from the same host in the same window.\n  - Check the host for other alerts (lateral movement, credential access) that would make this part of a chain rather than noise.",
+    "alert_description": "What fired: One client got authoritative NXDOMAIN answers for 10 or more distinct names in the AD-integrated zone within 10 minutes.\n\nWhy it matters: Authoritative NXDOMAIN (not public recursion) means the client is guessing server names directly against the internal zone \u2014 brute-force enumeration of the AD namespace to map targets. Assessed severity: Low.\n\nMITRE ATT&CK: T1590.002 - Gather Victim Network Information: DNS (TA0043 - Reconnaissance); T1087 - Account Discovery (TA0007 - Discovery).\n\nInvestigate:\n  - Read events_seen for the exact raw log lines (client, MAC/query name, rcode).\n  - Confirm with the network/AD owner whether the client and activity were expected (new device onboarding, a monitoring tool, an authorized scan).\n  - Pivot on the alert's key (client_ip) to the firewall, proxy, Windows and identity activity from the same host in the same window.\n  - Check the host for other alerts (lateral movement, credential access) that would make this part of a chain rather than noise.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "action_remote_ip": "client_ip",
@@ -30,8 +30,10 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
+      "TA0043 - Reconnaissance": [
+        "T1590.002 - Gather Victim Network Information: DNS"
+      ],
       "TA0007 - Discovery": [
-        "T1590.002 - Gather Victim Network Information: DNS",
         "T1087 - Account Discovery"
       ]
     },

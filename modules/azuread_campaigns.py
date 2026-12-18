@@ -17,9 +17,11 @@ Design / safety:
   WEC steps no-op cleanly when WEC_BROKER_URL/WEC_PFX_PATH aren't set.
 """
 import random
+import sys
 
 from modules import azure_common as ac
 from modules import azuread_threat_sequences as seqs
+from modules import threat_events
 
 NAME = "Identity Threat Campaigns"
 DESCRIPTION = ("Fires multi-stage cross-feed identity campaigns (BEC, ransomware, OAuth abuse, "
@@ -94,6 +96,8 @@ def get_threat_names():
 def _fire(name, config, context):
     try:
         seqs.fire(name, config, context=context)   # self-sends cloud (Cribl) + on-prem (WEC)
+        # Nothing goes through the dispatcher, so announce the launch to the storyboard.
+        threat_events.emit(sys.modules[__name__], name)
         return (seqs.build, name)
     except Exception as e:   # never let a campaign error kill the module loop
         print(f"[{NAME}] campaign '{name}' error: {str(e)[:160]}")

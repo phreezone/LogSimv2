@@ -3,13 +3,25 @@
 The dashboard storyboard shows threats as ATT&CK techniques: a tile per technique that lights
 up when one of its threats fires. This module says which techniques each threat represents.
 
-Tagged against Enterprise ATT&CK v18. A threat gets one or more technique IDs; the first is
-its primary technique (the tile it lights). A threat that represents no single technique
-(a generic "IPS event" or "URL blocked" feed) is tagged [] and shows as Unmapped. Every
-threat must resolve to a list, even an empty one: tests/test_attack_tags.py fails on a
-threat no rule covers, so a new threat cannot slip in untagged.
+Techniques come from the current Enterprise ATT&CK (modules/attack_catalog.json, built from
+MITRE's STIX data by integrations/attack_mitre_sync.py); a revoked ID anywhere resolves to its
+replacement, so a rule still saying T1562.008 lights T1685.002 (v19 Defense Impairment).
 
-How a threat is resolved, first match wins:
+A threat's techniques are, in order:
+
+  1. what its DETECTION reports: the Cortex analytic it targets, as Palo Alto's analytics docs
+     map it, and every LogSim correlation rule that catches it (the rule's mitre_defs);
+     modules/detection_mitre.json holds both. A fired event so lights the tile its alert
+     carries in XSIAM.
+  2. the threat's own tags (below), which name what the threat itself is when the detection
+     is coarse (one Entra "user left at risk" rule covers 30 risk types).
+
+A threat with neither is tagged [] and shows as Unmapped (a generic "IPS event" or "URL
+blocked" feed). Every threat must resolve to a list, even an empty one:
+`python -m modules.attack_tags --check` (CI) fails on a threat no rule covers, so a new
+threat cannot slip in untagged.
+
+The threat's own tags, first match wins:
 
   1. OVERRIDES[module][threat]   hand tags for keys whose words would mislead the rules
   2. _module_rule(module, ...)   per-module logic (PAN vulnerability signatures by category)
@@ -26,212 +38,61 @@ Placeholders in a rule's tags resolve per module, so one rule fits every source:
 
 from __future__ import annotations
 
+import json
+import os
 import re
 
-ATTACK_VERSION = "v18"
+_HERE = os.path.dirname(os.path.abspath(__file__))
 
-# Tactic columns, in kill-chain order.
-TACTICS = [
-    ("TA0043", "Reconnaissance"),
-    ("TA0001", "Initial Access"),
-    ("TA0002", "Execution"),
-    ("TA0003", "Persistence"),
-    ("TA0004", "Privilege Escalation"),
-    ("TA0005", "Defense Evasion"),
-    ("TA0006", "Credential Access"),
-    ("TA0007", "Discovery"),
-    ("TA0008", "Lateral Movement"),
-    ("TA0009", "Collection"),
-    ("TA0011", "Command and Control"),
-    ("TA0010", "Exfiltration"),
-    ("TA0040", "Impact"),
-]
+
+def _load(name: str) -> dict:
+    with open(os.path.join(_HERE, name), encoding="utf-8") as f:
+        return json.load(f)
+
+
+# The current Enterprise ATT&CK, from MITRE's STIX bundle (integrations/attack_mitre_sync.py).
+_CATALOG = _load("attack_catalog.json")
+ATTACK_VERSION = "v" + str(_CATALOG["version"])
+
+# Tactic columns, in matrix (kill-chain) order.
+TACTICS: list[tuple[str, str]] = [(i, n) for i, n in _CATALOG["tactics"]]
 _TACTIC_NAME = dict(TACTICS)
+_TACTIC_ORDER = [i for i, _ in TACTICS]
 
-# id -> (name, primary tactic id). Several techniques belong to more than one tactic in
-# ATT&CK; the column shown is the tactic the threats here most often represent.
+# id -> (name, column tactic id). A technique in several tactics shows in the first of them
+# in matrix order (Valid Accounts: Initial Access).
 TECHNIQUES: dict[str, tuple[str, str]] = {
-    # Reconnaissance
-    "T1595": ("Active Scanning", "TA0043"),
-    "T1595.001": ("Active Scanning: Scanning IP Blocks", "TA0043"),
-    "T1595.002": ("Active Scanning: Vulnerability Scanning", "TA0043"),
-    "T1590.002": ("Gather Victim Network Information: DNS", "TA0043"),
-    # Initial Access
-    "T1078": ("Valid Accounts", "TA0001"),
-    "T1078.001": ("Valid Accounts: Default Accounts", "TA0001"),
-    "T1078.002": ("Valid Accounts: Domain Accounts", "TA0001"),
-    "T1078.003": ("Valid Accounts: Local Accounts", "TA0001"),
-    "T1078.004": ("Valid Accounts: Cloud Accounts", "TA0001"),
-    "T1133": ("External Remote Services", "TA0001"),
-    "T1190": ("Exploit Public-Facing Application", "TA0001"),
-    "T1199": ("Trusted Relationship", "TA0001"),
-    "T1200": ("Hardware Additions", "TA0001"),
-    "T1566": ("Phishing", "TA0001"),
-    "T1566.001": ("Phishing: Spearphishing Attachment", "TA0001"),
-    "T1566.002": ("Phishing: Spearphishing Link", "TA0001"),
-    "T1566.004": ("Phishing: Spearphishing Voice", "TA0001"),
-    # Execution
-    "T1059": ("Command and Scripting Interpreter", "TA0002"),
-    "T1059.001": ("Command and Scripting Interpreter: PowerShell", "TA0002"),
-    "T1059.004": ("Command and Scripting Interpreter: Unix Shell", "TA0002"),
-    "T1059.009": ("Command and Scripting Interpreter: Cloud API", "TA0002"),
-    "T1059.012": ("Command and Scripting Interpreter: Hypervisor CLI", "TA0002"),
-    "T1053.003": ("Scheduled Task/Job: Cron", "TA0002"),
-    "T1053.005": ("Scheduled Task/Job: Scheduled Task", "TA0002"),
-    "T1053.007": ("Scheduled Task/Job: Container Orchestration Job", "TA0002"),
-    "T1204.001": ("User Execution: Malicious Link", "TA0002"),
-    "T1204.002": ("User Execution: Malicious File", "TA0002"),
-    "T1569.002": ("System Services: Service Execution", "TA0002"),
-    "T1609": ("Container Administration Command", "TA0002"),
-    "T1610": ("Deploy Container", "TA0002"),
-    "T1648": ("Serverless Execution", "TA0002"),
-    "T1651": ("Cloud Administration Command", "TA0002"),
-    # Persistence
-    "T1098": ("Account Manipulation", "TA0003"),
-    "T1098.001": ("Account Manipulation: Additional Cloud Credentials", "TA0003"),
-    "T1098.002": ("Account Manipulation: Additional Email Delegate Permissions", "TA0003"),
-    "T1098.003": ("Account Manipulation: Additional Cloud Roles", "TA0003"),
-    "T1098.004": ("Account Manipulation: SSH Authorized Keys", "TA0003"),
-    "T1098.005": ("Account Manipulation: Device Registration", "TA0003"),
-    "T1098.007": ("Account Manipulation: Additional Local or Domain Groups", "TA0003"),
-    "T1136.001": ("Create Account: Local Account", "TA0003"),
-    "T1136.002": ("Create Account: Domain Account", "TA0003"),
-    "T1136.003": ("Create Account: Cloud Account", "TA0003"),
-    "T1543.002": ("Create or Modify System Process: Systemd Service", "TA0003"),
-    "T1543.003": ("Create or Modify System Process: Windows Service", "TA0003"),
-    "T1547.006": ("Boot or Logon Autostart Execution: Kernel Modules and Extensions", "TA0003"),
-    "T1556": ("Modify Authentication Process", "TA0003"),
-    "T1556.003": ("Modify Authentication Process: Pluggable Authentication Modules", "TA0003"),
-    "T1556.006": ("Modify Authentication Process: Multi-Factor Authentication", "TA0003"),
-    "T1556.007": ("Modify Authentication Process: Hybrid Identity", "TA0003"),
-    "T1556.009": ("Modify Authentication Process: Conditional Access Policies", "TA0003"),
-    "T1505.003": ("Server Software Component: Web Shell", "TA0003"),
-    "T1574.006": ("Hijack Execution Flow: Dynamic Linker Hijacking", "TA0003"),
-    "T1574.007": ("Hijack Execution Flow: Path Interception by PATH Environment Variable", "TA0003"),
-    # Privilege Escalation
-    "T1068": ("Exploitation for Privilege Escalation", "TA0004"),
-    "T1134.005": ("Access Token Manipulation: SID-History Injection", "TA0004"),
-    "T1484.001": ("Domain or Tenant Policy Modification: Group Policy Modification", "TA0004"),
-    "T1484.002": ("Domain or Tenant Policy Modification: Trust Modification", "TA0004"),
-    "T1548.001": ("Abuse Elevation Control Mechanism: Setuid and Setgid", "TA0004"),
-    "T1548.003": ("Abuse Elevation Control Mechanism: Sudo and Sudo Caching", "TA0004"),
-    "T1548.005": ("Abuse Elevation Control Mechanism: Temporary Elevated Cloud Access", "TA0004"),
-    "T1611": ("Escape to Host", "TA0004"),
-    # Defense Evasion
-    "T1027": ("Obfuscated Files or Information", "TA0005"),
-    "T1036": ("Masquerading", "TA0005"),
-    "T1070": ("Indicator Removal", "TA0005"),
-    "T1070.002": ("Indicator Removal: Clear Linux or Mac System Logs", "TA0005"),
-    "T1070.008": ("Indicator Removal: Clear Mailbox Data", "TA0005"),
-    "T1207": ("Rogue Domain Controller", "TA0005"),
-    "T1218": ("System Binary Proxy Execution", "TA0005"),
-    "T1535": ("Unused/Unsupported Cloud Regions", "TA0005"),
-    "T1550.001": ("Use Alternate Authentication Material: Application Access Token", "TA0005"),
-    "T1550.003": ("Use Alternate Authentication Material: Pass the Ticket", "TA0005"),
-    "T1550.004": ("Use Alternate Authentication Material: Web Session Cookie", "TA0005"),
-    "T1562": ("Impair Defenses", "TA0005"),
-    "T1562.001": ("Impair Defenses: Disable or Modify Tools", "TA0005"),
-    "T1562.002": ("Impair Defenses: Disable Windows Event Logging", "TA0005"),
-    "T1562.004": ("Impair Defenses: Disable or Modify System Firewall", "TA0005"),
-    "T1562.006": ("Impair Defenses: Indicator Blocking", "TA0005"),
-    "T1562.007": ("Impair Defenses: Disable or Modify Cloud Firewall", "TA0005"),
-    "T1562.008": ("Impair Defenses: Disable or Modify Cloud Logs", "TA0005"),
-    "T1562.012": ("Impair Defenses: Disable or Modify Linux Audit System", "TA0005"),
-    "T1564.008": ("Hide Artifacts: Email Hiding Rules", "TA0005"),
-    "T1578": ("Modify Cloud Compute Infrastructure", "TA0005"),
-    "T1578.001": ("Modify Cloud Compute Infrastructure: Create Snapshot", "TA0005"),
-    "T1578.002": ("Modify Cloud Compute Infrastructure: Create Cloud Instance", "TA0005"),
-    "T1578.003": ("Modify Cloud Compute Infrastructure: Delete Cloud Instance", "TA0005"),
-    "T1578.005": ("Modify Cloud Compute Infrastructure: Modify Cloud Compute Configurations", "TA0005"),
-    "T1620": ("Reflective Code Loading", "TA0005"),
-    "T1666": ("Modify Cloud Resource Hierarchy", "TA0005"),
-    # Credential Access
-    "T1003.001": ("OS Credential Dumping: LSASS Memory", "TA0006"),
-    "T1003.006": ("OS Credential Dumping: DCSync", "TA0006"),
-    "T1003.007": ("OS Credential Dumping: Proc Filesystem", "TA0006"),
-    "T1003.008": ("OS Credential Dumping: /etc/passwd and /etc/shadow", "TA0006"),
-    "T1040": ("Network Sniffing", "TA0006"),
-    "T1110": ("Brute Force", "TA0006"),
-    "T1110.001": ("Brute Force: Password Guessing", "TA0006"),
-    "T1110.003": ("Brute Force: Password Spraying", "TA0006"),
-    "T1110.004": ("Brute Force: Credential Stuffing", "TA0006"),
-    "T1528": ("Steal Application Access Token", "TA0006"),
-    "T1539": ("Steal Web Session Cookie", "TA0006"),
-    "T1552.001": ("Unsecured Credentials: Credentials In Files", "TA0006"),
-    "T1552.004": ("Unsecured Credentials: Private Keys", "TA0006"),
-    "T1552.005": ("Unsecured Credentials: Cloud Instance Metadata API", "TA0006"),
-    "T1552.007": ("Unsecured Credentials: Container API", "TA0006"),
-    "T1555.006": ("Credentials from Password Stores: Cloud Secrets Management Stores", "TA0006"),
-    "T1557": ("Adversary-in-the-Middle", "TA0006"),
-    "T1557.001": ("Adversary-in-the-Middle: LLMNR/NBT-NS Poisoning and SMB Relay", "TA0006"),
-    "T1557.003": ("Adversary-in-the-Middle: DHCP Spoofing", "TA0006"),
-    "T1558": ("Steal or Forge Kerberos Tickets", "TA0006"),
-    "T1558.001": ("Steal or Forge Kerberos Tickets: Golden Ticket", "TA0006"),
-    "T1558.003": ("Steal or Forge Kerberos Tickets: Kerberoasting", "TA0006"),
-    "T1558.004": ("Steal or Forge Kerberos Tickets: AS-REP Roasting", "TA0006"),
-    "T1606.002": ("Forge Web Credentials: SAML Tokens", "TA0006"),
-    "T1621": ("Multi-Factor Authentication Request Generation", "TA0006"),
-    "T1649": ("Steal or Forge Authentication Certificates", "TA0006"),
-    # Discovery
-    "T1018": ("Remote System Discovery", "TA0007"),
-    "T1046": ("Network Service Discovery", "TA0007"),
-    "T1069.002": ("Permission Groups Discovery: Domain Groups", "TA0007"),
-    "T1069.003": ("Permission Groups Discovery: Cloud Groups", "TA0007"),
-    "T1082": ("System Information Discovery", "TA0007"),
-    "T1087.002": ("Account Discovery: Domain Account", "TA0007"),
-    "T1087.003": ("Account Discovery: Email Account", "TA0007"),
-    "T1087.004": ("Account Discovery: Cloud Account", "TA0007"),
-    "T1135": ("Network Share Discovery", "TA0007"),
-    "T1526": ("Cloud Service Discovery", "TA0007"),
-    "T1580": ("Cloud Infrastructure Discovery", "TA0007"),
-    "T1613": ("Container and Resource Discovery", "TA0007"),
-    "T1619": ("Cloud Storage Object Discovery", "TA0007"),
-    "T1654": ("Log Enumeration", "TA0007"),
-    # Lateral Movement
-    "T1021.001": ("Remote Services: Remote Desktop Protocol", "TA0008"),
-    "T1021.002": ("Remote Services: SMB/Windows Admin Shares", "TA0008"),
-    "T1021.004": ("Remote Services: SSH", "TA0008"),
-    "T1021.007": ("Remote Services: Cloud Services", "TA0008"),
-    "T1021.008": ("Remote Services: Direct Cloud VM Connections", "TA0008"),
-    "T1570": ("Lateral Tool Transfer", "TA0008"),
-    # Collection
-    "T1114.002": ("Email Collection: Remote Email Collection", "TA0009"),
-    "T1114.003": ("Email Collection: Email Forwarding Rule", "TA0009"),
-    "T1213": ("Data from Information Repositories", "TA0009"),
-    "T1213.002": ("Data from Information Repositories: Sharepoint", "TA0009"),
-    "T1530": ("Data from Cloud Storage", "TA0009"),
-    # Command and Control
-    "T1071.001": ("Application Layer Protocol: Web Protocols", "TA0011"),
-    "T1071.003": ("Application Layer Protocol: Mail Protocols", "TA0011"),
-    "T1071.004": ("Application Layer Protocol: DNS", "TA0011"),
-    "T1090.003": ("Proxy: Multi-hop Proxy", "TA0011"),
-    "T1102": ("Web Service", "TA0011"),
-    "T1105": ("Ingress Tool Transfer", "TA0011"),
-    "T1568": ("Dynamic Resolution", "TA0011"),
-    "T1568.001": ("Dynamic Resolution: Fast Flux DNS", "TA0011"),
-    "T1568.002": ("Dynamic Resolution: Domain Generation Algorithms", "TA0011"),
-    "T1571": ("Non-Standard Port", "TA0011"),
-    "T1572": ("Protocol Tunneling", "TA0011"),
-    # Exfiltration
-    "T1041": ("Exfiltration Over C2 Channel", "TA0010"),
-    "T1048": ("Exfiltration Over Alternative Protocol", "TA0010"),
-    "T1048.003": ("Exfiltration Over Alternative Protocol: Exfiltration Over Unencrypted Non-C2 Protocol", "TA0010"),
-    "T1537": ("Transfer Data to Cloud Account", "TA0010"),
-    "T1567.002": ("Exfiltration Over Web Service: Exfiltration to Cloud Storage", "TA0010"),
-    # Impact
-    "T1485": ("Data Destruction", "TA0040"),
-    "T1486": ("Data Encrypted for Impact", "TA0040"),
-    "T1489": ("Service Stop", "TA0040"),
-    "T1490": ("Inhibit System Recovery", "TA0040"),
-    "T1496.001": ("Resource Hijacking: Compute Hijacking", "TA0040"),
-    "T1496.003": ("Resource Hijacking: SMS Pumping", "TA0040"),
-    "T1496.004": ("Resource Hijacking: Cloud Service Hijacking", "TA0040"),
-    "T1498": ("Network Denial of Service", "TA0040"),
-    "T1499": ("Endpoint Denial of Service", "TA0040"),
-    "T1529": ("System Shutdown/Reboot", "TA0040"),
-    "T1531": ("Account Access Removal", "TA0040"),
-    "T1565.001": ("Data Manipulation: Stored Data Manipulation", "TA0040"),
+    tid: (name, tactics[0]) for tid, (name, tactics) in _CATALOG["techniques"].items()}
+# Revoked id -> its replacement (ATT&CK v19 moved Impair Defenses to T1685/T1686, etc.).
+_REVOKED: dict[str, str] = _CATALOG["revoked"]
+
+# What each detection reports (integrations/attack_mitre_sync.py): Cortex analytics as Palo
+# Alto's docs publish them, and LogSim's correlation rules' mitre_defs.
+_DETECTIONS = _load("detection_mitre.json")
+_ANALYTIC_MITRE = {k.lower(): v for k, v in _DETECTIONS.get("analytics", {}).items()}
+_RULE_MITRE: dict[str, list[str]] = _DETECTIONS.get("rules", {})
+# A module's analytic name -> the name the analytics docs publish, where they differ only in
+# wording (the module keeps the name the tenant raises).
+_ANALYTIC_ALIASES = {
+    "user mail items accessed from multiple ips":
+        "user mail items accessed from multiple ips in the same subnet",
+    "user moved sent items to deleted items": "user moved exchange sent messages to deleted items",
+    "azure domain federation settings modification":
+        "azure domain federation settings modification attempt",
 }
+# PAN NGFW threat-log signatures ("Name(ID)"): firewall threat alerts, not Cortex analytics,
+# so the docs map none of them; their threats keep their own tags.
+_SIGNATURE = re.compile(r"\(\d+\)|^Name\(ID\)")
+
+
+def canonical(tid: str) -> str:
+    """The current ID for a technique ID, following revocations (T1562.008 -> T1685.002)."""
+    seen = set()
+    while tid in _REVOKED and tid not in seen:
+        seen.add(tid)
+        tid = _REVOKED[tid]
+    return tid
+
 
 _ID_RE = re.compile(r"^T\d{4}(\.\d{3})?$")
 
@@ -296,8 +157,8 @@ RULES: list[tuple[str, list[str]]] = [
     (r"sensitive mail external", ["T1048"]),
     (r"cas mailbox changed|mailbox cas change", ["T1098"]),
     (r"anti phish policy|malware filter removed|safe attachment|safe link|dkim disabled|"
-     r"transport rule disabled|dlp policy disabled", ["T1562.001"]),
-    (r"exchange audit log disabled|audit bypass", ["T1562.008"]),
+     r"transport rule disabled|dlp policy disabled", ["T1685"]),
+    (r"exchange audit log disabled|audit bypass", ["T1685.002"]),
     (r"suspicious sending patterns|cloud email service abuse|ses sending enabled|"
      r"ses production request|ses activity|cloud email service activity", ["T1496.004"]),
 
@@ -310,16 +171,16 @@ RULES: list[tuple[str, list[str]]] = [
      r"kube events delete|kube events removed|eventbridge rule deleted|stop config recorder|"
      r"network watcher delete|alert rule delete|suppression rule create|budget alert delete|"
      r"pubsub (subscription|topic) delete|eventhub delete|vpc create flow log",
-     ["T1562.008"]),
-    (r"mgmt logging suppressed", ["T1562.006"]),
+     ["T1685.002"]),
+    (r"mgmt logging suppressed", ["T1685"]),
     (r"disable (guardduty|security hub|macie|inspector|scc)|"
      r"guardrail deleted|model armor delete|ai safeguard|ai safeguards modified",
-     ["T1562.001"]),
+     ["T1685"]),
     (r"delete waf rule|cloud armor delete|firewall (rule )?(delete|change|modify|expose all)|"
      r"firewall policy delete|firewall rule (collection|group)|nsg rule change|"
      r"security group open all|sg remote access unknown|kube network policy|app gateway change",
-     ["T1562.007"]),
-    (r"^firewall disable", ["T1562.004"]),
+     ["T1686.001"]),
+    (r"^firewall disable", ["T1686"]),
 
     # ── Kubernetes ───────────────────────────────────────────────────────────────────────
     (r"kube exec|gke exec into pod|kube ephemeral", ["T1609"]),
@@ -363,7 +224,7 @@ RULES: list[tuple[str, list[str]]] = [
     (r"keyvault certificate", ["T1649"]),
     (r"keyvault secret modified", ["T1565.001"]),
     (r"kms key policy foreign", ["T1537"]),
-    (r"disable encryption", ["T1562"]),
+    (r"disable encryption", ["T1685"]),
     (r"kms key (destruction|destroy|disabled|version disable)|keyvault key|"
      r"keyvault secret deleted", ["T1485"]),
     (r"backup vault (deleted|policy)|backup delete protection|backup policy change|"
@@ -456,7 +317,7 @@ RULES: list[tuple[str, list[str]]] = [
      r"admin role granted|iam role create|granting access account|iam persistence|"
      r"sp owner granted|owner added to application|app owner added)", ["T1098.003"]),
     (r"pim elevation request", ["T1548.005"]),
-    (r"pim alert disabled", ["T1562.001"]),
+    (r"pim alert disabled", ["T1685"]),
     (r"(pim role settings change|pim role change)", ["T1556.009", "T1098.003"]),
     (r"(admin role removals|multiple admin role removals|pim member removal|"
      r"owner removed from application|app owner removed|admin privilege revoke|"
@@ -561,9 +422,9 @@ RULES: list[tuple[str, list[str]]] = [
     (r"systemd persistence", ["T1543.002"]),
     (r"user backdoor|local account created", ["T1136.001"]),
     (r"kernel module load", ["T1547.006"]),
-    (r"audit tamper", ["T1562.012"]),
-    (r"disable security tools", ["T1562.001"]),
-    (r"selinux permissive", ["T1562.001"]),
+    (r"audit tamper", ["T1685.004"]),
+    (r"disable security tools", ["T1685"]),
+    (r"selinux permissive", ["T1685"]),
     (r"lolbin exec", ["T1218"]),
     (r"memfd exec", ["T1620"]),
     (r"credential harvest", ["T1552.001", "T1003.008"]),
@@ -578,7 +439,7 @@ RULES: list[tuple[str, list[str]]] = [
     (r"root password su", ["T1098"]),
     (r"sshd backdoor config", ["T1556"]),
     (r"pam backdoor", ["T1556.003"]),
-    (r"log clearing|wtmp tamper", ["T1070.002"]),
+    (r"log clearing|wtmp tamper", ["T1685.006"]),
     (r"account manipulation", ["T1098"]),
     (r"uncommon host command", ["T1059.012"]),
     (r"vuln scan", ["T1595.002"]),
@@ -586,7 +447,7 @@ RULES: list[tuple[str, list[str]]] = [
     (r"vm disk export", ["T1537"]),
     (r"guest ops exec", ["T1059.012"]),
     (r"datastore upload", ["T1105"]),
-    (r"snmp external target", ["T1562.006"]),
+    (r"snmp external target", ["T1685"]),
     (r"config harvest|mgmt config harvest", ["T1082"]),
     (r"permission denied burst", ["T1082"]),
 
@@ -648,7 +509,7 @@ RULES: list[tuple[str, list[str]]] = [
     (r"sandbox threat", ["T1204.002"]),
     (r"dlp (threat|block|exfil block|sharepoint block|sensitive external|match burst)",
      ["T1048"]),
-    (r"dlp undo after block", ["T1562.001"]),
+    (r"dlp undo after block", ["T1685"]),
     (r"\btor\b", ["T1090.003"]),
 
     # ── SharePoint, OneDrive, Power BI ───────────────────────────────────────────────────
@@ -689,10 +550,20 @@ OVERRIDES: dict[str, dict[str, list[str]]] = {
     "okta_sso": {
         "impersonation": ["T1550.004"],       # Okta session impersonation: a hijacked session
         "honey_auth": ["T1078.004"],
+        # Stolen credentials through residential proxy exits (External Proxy).
+        "residential_proxy_rotation": ["T1078.004", "T1090.002"],
     },
     "cisco_asa": {
         "ssh_proxy_attack": ["T1572"],
         "vpn_concurrent_sessions": ["T1133", "T1078"],
+        "vpn_slow_guessing": ["T1110.001", "T1133"],   # password guessing at the VPN
+    },
+    "cisco_firepower": {
+        "ips_critical_exploit": ["T1190"],             # inbound, against published services
+    },
+    "proofpoint_email": {
+        "targeted_phishing_repeat": ["T1566.002"],     # quarantined link phish, one target
+        "repeat_link_clicks": ["T1204.001", "T1566.002"],
     },
     "panw_ngfw": {
         "dns_tunnel_pattern": ["T1071.004", "T1572"],
@@ -729,7 +600,7 @@ def _resolve(tags: list[str], module_key: str) -> list[str]:
              else _VALID.get(module_key, "T1078"))
     out: list[str] = []
     for t in tags:
-        t = valid if t == "VALID" else t
+        t = canonical(valid if t == "VALID" else t)
         if t not in out:
             out.append(t)
     return out
@@ -779,13 +650,226 @@ def match(module_key: str, threat: str, alert: str = "") -> list[str] | None:
     return result
 
 
-def techniques_for(module_key: str, threat: str, alert: str = "") -> list[str]:
-    """Technique IDs for a threat, primary first; [] when unmapped or not covered."""
-    return match(module_key, threat, alert) or []
+# Scenario step labels that are not a threat key of their module (log_simulator scenarios
+# name some sends by step). Techniques match the scenario step rules in XSIAM imports
+# (e.g. "Cisco ASA — Large Outbound Egress" T1041). Context steps (BENIGN_TRAFFIC, DHCP_ACK)
+# are absent on purpose: they are not attack activity.
+SCENARIO_STEPS: dict[str, list[str]] = {
+    "phishing_delivered": ["T1566"],
+    "dns_query": ["T1071.004"],                # the phishing / C2 domain resolving
+    "threat_block": ["T1071.001"],
+    "c2_egress": ["T1071.001"],
+    "large_egress": ["T1041"],
+    "login": ["VALID"],                        # victim sign-in from the attacker's address
+    "vpn_bruteforce": ["T1110"],
+    "log_cleared": ["T1685.005"],
+    "network_logon": ["T1021.002"],
+    "process_tree": ["T1059"],
+    "service_install": ["T1543.003"],
+}
+
+
+def scenario_step_tags(module_key: str, label: str) -> list[str] | None:
+    """Techniques for a scenario step label that is not one of the module's threats."""
+    tags = SCENARIO_STEPS.get((label or "").lower())
+    return None if tags is None else _resolve(tags, module_key)
+
+
+# Correlation rules a scenario step raises that no standalone fire does: the step is
+# scenario-only (LARGE_EGRESS), or the scenario shapes the event (a fixed web-server source,
+# a delivered rather than quarantined attachment), and multi-source chain rules, on the step
+# that completes the chain. {(module key, step label lower-cased): {scenario: [rule names]}},
+# where scenario is a log_simulator scenario function, "name#N" for only the Nth time that
+# step is recorded in the run (a scenario resolving a benign domain before the C2 one), or
+# "*" for any scenario. Checked 2026-12-18 against every log-only scenario's generated events
+# and each rule's query (joins, thresholds, the XTI lookup's categories).
+SCENARIO_STEP_RULES: dict[tuple[str, str], dict[str, list[str]]] = {
+    # --- Single-source steps a scenario shapes ----------------------------------------
+    # Every scenario brute force sends 15-36 failures: the Credential rule's >= 10, never
+    # the single-IP rule's slow 3-9.
+    ("cisco_asa", "vpn_bruteforce"): {"*": ["Cisco ASA — VPN Credential Brute Force"]},
+    # One session: 22-60 MB after the phishing click (C2 rule: 20-50 MB), 20-50 MB in the DNS
+    # C2 chain, 50-200 MB of insider / pre-ransomware exfil (exfil rule: >= 50 MB). The DNS C2
+    # chain's connection goes to the address its XTI C2 domain resolved to (the post-DNS rule);
+    # the ransomware host also opened SMB to >= 10 hosts in the hour (the precursor chain).
+    ("cisco_asa", "large_egress"): {
+        "run_phishing_kill_chain_scenario": ["Cisco ASA — Large Outbound C2 Callback Post-Click"],
+        "run_dns_c2_killchain_scenario": ["Cisco ASA — Large Outbound C2 Callback Post-Click",
+                                          "Cisco ASA — Outbound C2 Connection Allowed (Post DNS Resolve)"],
+        "run_insider_threat_scenario": ["Cisco ASA — Large Outbound Egress (Pre-Encryption Exfil)"],
+        "run_ransomware_precursor_scenario": ["Cisco ASA — Large Outbound Egress (Pre-Encryption Exfil)",
+                                              "Ransomware Precursor — SMB Enumeration + Large Outbound Egress"],
+    },
+    # The rule keys on the apache server IPs, which only these scenarios use as the source.
+    ("cisco_asa", "server_outbound_http"): {
+        "run_web_app_compromise_scenario": ["Cisco ASA — Internal Web Server Initiating Outbound Connection"],
+        "run_server_breach_cloud_scenario": ["Cisco ASA — Internal Web Server Initiating Outbound Connection"],
+    },
+    # The insider signs in from the office; the phishing victim's account signs in from the
+    # phishing mail's own sending IP after the click (1691).
+    ("okta_sso", "login"): {
+        "run_insider_threat_scenario": ["Okta — Sign-in From an Internal (RFC1918) Address"],
+        "run_phishing_kill_chain_scenario": [
+            "Threat Hunting - Proofpoint clicked and then user had a login shortly after - Okta possible compromised account"],
+    },
+    # The insider resolves mega.nz / transfer.fileshare.io. The DNS C2 and device-compromise
+    # chains resolve a benign domain first, then an XTI C2 domain (threat_domains draws it
+    # from the lookup's cache): only that second resolution is the C2 rule's.
+    ("infoblox_dns", "dns_query"): {
+        "run_insider_threat_scenario": ["Infoblox — DNS Resolution of Unsanctioned Cloud Storage"],
+        "run_dns_c2_killchain_scenario#2": ["Infoblox — C2 Domain Resolves NOERROR (New Infrastructure)"],
+        # The phishing victim looks up two malware domains (NXDOMAIN) and then the XTI
+        # phishing domain they reach, which resolves. The three lookups are one burst, which
+        # the storyboard records once, so the whole step carries the rule.
+        "run_phishing_kill_chain_scenario": ["Infoblox — DNS Resolution of Phishing or C2 Domain"],
+        "run_device_compromise_scenario#2": ["Infoblox — C2 Domain Resolves NOERROR (New Infrastructure)"],
+    },
+    # The cloud pentest signs in from 3-4 Tor exits on distinct /16 networks (rule: >= 3).
+    ("aws", "tor_login"): {
+        "run_aws_pentest_scenario": ["AWS — Console Login From Multiple External IPs"],
+    },
+    ("proofpoint_email", "malware_attachment"): {   # delivered here; quarantined elsewhere
+        "run_ransomware_precursor_scenario": ["Proofpoint — Malware Attachment Delivered"],
+    },
+    # Zscaler blocks the clicked phishing payload as Malicious Content: with no DNS RPZ block
+    # for the host that is the web-only rule, and the click joins it (Proofpoint / Zscaler).
+    # In the DNS C2 and device-compromise chains RPZ blocked the same host first.
+    ("zscaler", "threat_block"): {
+        "run_phishing_kill_chain_scenario": ["Zscaler — Malicious Web Content Blocked (Post-Phishing)",
+                                             "Proofpoint / Zscaler"],
+        "run_dns_c2_killchain_scenario": ["Zscaler — C2 / Malicious Domain Blocked (Post-DNS Beacon)"],
+        "run_device_compromise_scenario": ["Zscaler — C2 / Malicious Domain Blocked (Post-DNS Beacon)"],
+    },
+    # The implant's HTTPS callbacks: 11-16 small sessions (<= 1,000 bytes each way) from the
+    # host to one C2 address and name on every firewall (beacon rules: >= 8 in 15 minutes).
+    ("checkpoint_firewall", "c2_egress"): {
+        "run_beaconing_implant_scenario": ["Check Point — Web C2 Beacon (entity-mapped v2)"],
+    },
+    ("cisco_firepower", "c2_egress"): {
+        "run_beaconing_implant_scenario": ["Cisco Firepower — Web C2 Beacon (entity-mapped v2)"],
+    },
+    ("fortinet_fortigate", "c2_egress"): {
+        "run_beaconing_implant_scenario": ["Fortinet FortiGate — Web C2 Beacon (entity-mapped v2)"],
+    },
+    # --- Chains, on the step that completes them ---------------------------------------
+    # The QR phishing kit that mailed the victim is the AiTM proxy that signs in as them, from
+    # the mail's sending IP, with no click (a click would be 1691's).
+    ("okta_sso", "aitm_phishing"): {
+        "run_aitm_session_hijack_scenario": ["Okta — Victim Successful Login From External IP (Post-Phishing)"],
+    },
+    # The clicker's own >= 10 MB Firepower session within the hour of the click.
+    ("cisco_firepower", "large_egress"): {
+        "run_phishing_kill_chain_scenario": [
+            "Threat Hunt - Proofpoint click permitted  - Cisco Firepower showing the connection after phishing click"],
+    },
+    # Third distinct kill-chain operation from the one attacker IP.
+    ("aws", "attach_admin_policy"): {
+        "run_aws_pentest_scenario": ["AWS — Cloud Pentest Kill Chain (Multi-Op Privilege Escalation + Defense Evasion)"],
+    },
+    ("aws", "stop_cloudtrail"): {   # brute-force login, admin attach, then CloudTrail off
+        "run_cloud_ransomware_scenario": ["AWS — Cloud Pentest Kill Chain (Multi-Op Privilege Escalation + Defense Evasion)"],
+    },
+    ("aws", "disable_security_hub"): {   # after the insider read credential-class secrets
+        "run_insider_threat_scenario": ["AWS — Insider Threat: Credential Access + Defense Evasion"],
+    },
+    ("gcp", "create_sa_key"): {   # second escalation / tamper operation by the one principal
+        "run_gcp_cloud_pentest_scenario": ["GCP — Cloud Pentest (IAM Escalation + Logging Tamper)"],
+    },
+    ("cisco_asa", "vpn_impossible_travel"): {   # the brute-forced user's session start
+        "run_vpn_compromise_scenario": ["VPN Compromise Confirmed — Brute Force + Successful Login Same User"],
+    },
+    ("infoblox_dns", "threat_protect"): {   # the RPZ-blocked client is also dropped
+        "run_device_compromise_scenario": ["Device Compromise Lifecycle — RPZ Block + Threat-Protect DROP Same IP"],
+    },
+}
+
+
+def scenario_rules(module_key: str, label: str, scenario: str | None,
+                   occurrence: int | None = None) -> list[str]:
+    """Rules a scenario's step raises (SCENARIO_STEP_RULES); [] outside a scenario.
+    `occurrence` is which recording of this step in the run this is (1 = first)."""
+    if not scenario:
+        return []
+    by = SCENARIO_STEP_RULES.get((module_key, (label or "").lower()), {})
+    out = list(by.get("*", ()))
+    for key in (scenario, f"{scenario}#{occurrence}" if occurrence else None):
+        out += [r for r in by.get(key, ()) if r not in out]
+    return out
+
+
+def with_rules(rules, tags) -> list[str]:
+    """The rules' techniques first, then `tags`, without repeats."""
+    out: list[str] = []
+    for r in rules or ():
+        for t in detection_techniques(r) or ():
+            if t not in out:
+                out.append(t)
+    for t in tags or ():
+        if t not in out:
+            out.append(t)
+    return out
+
+
+def detections_for(module) -> dict[str, list[str]]:
+    """{threat key: [detection names]} for a module object: the Cortex analytic each threat
+    targets, the further alerts the tenant raised for it (ANALYTIC_ALERTS_SECONDARY), then
+    every LogSim correlation rule that catches it."""
+    from modules import threat_catalog
+    out: dict[str, list[str]] = {}
+    try:
+        for t in threat_catalog.analytic_threats(module):
+            out.setdefault(t["event"], []).append(t["alert"])
+        keys = {n.lower(): n for n in threat_catalog._threat_names(module)}
+        for threat, names in (getattr(module, "ANALYTIC_ALERTS_SECONDARY", None) or {}).items():
+            key = keys.get(threat.lower())
+            if key:
+                have = out.setdefault(key, [])
+                have.extend(n for n in names if n not in have)
+        for t in threat_catalog.correlation_threats(module):
+            have = out.setdefault(t["event"], [])
+            have.extend(r for r in t["rules"] if r not in have)
+    except Exception:
+        pass
+    return out
+
+
+def detection_techniques(name: str) -> list[str] | None:
+    """Current technique IDs a detection reports, or None when LogSim does not know the
+    detection: a LogSim correlation rule by exact name, else a Cortex analytic (or one of its
+    variations) by name, case ignored."""
+    tids = _RULE_MITRE.get(name)
+    if tids is None:
+        low = (name or "").lower()
+        tids = _ANALYTIC_MITRE.get(_ANALYTIC_ALIASES.get(low, low))
+    if tids is None:
+        return None
+    out: list[str] = []
+    for t in tids:
+        t = canonical(t)
+        if t in TECHNIQUES and t not in out:
+            out.append(t)
+    return out
+
+
+def techniques_for(module_key: str, threat: str, alert: str = "",
+                   detections=()) -> list[str]:
+    """Technique IDs for a threat: its detections' techniques first, then its own tags.
+    [] when it has neither. `detections` names the analytic and rules that catch it
+    (detections_for); `alert` is the on-demand alert name the keyword rules may read."""
+    out: list[str] = []
+    for name in detections or ():
+        for t in detection_techniques(name) or ():
+            if t not in out:
+                out.append(t)
+    for t in match(module_key, threat, alert) or ():
+        if t not in out:
+            out.append(t)
+    return out
 
 
 def technique_info(tid: str) -> dict:
     """{"id", "name", "tactic", "tactic_id", "url"} for a technique ID."""
+    tid = canonical(tid)
     name, tactic = TECHNIQUES.get(tid, (tid, ""))
     return {"id": tid, "name": name, "tactic_id": tactic, "tactic": _TACTIC_NAME.get(tactic, ""),
             "url": "https://attack.mitre.org/techniques/" + tid.replace(".", "/") + "/"}
@@ -795,19 +879,88 @@ def is_valid_id(tid: str) -> bool:
     return bool(_ID_RE.match(tid)) and tid in TECHNIQUES
 
 
-def check() -> list[str]:
-    """Problems with the tags of every installed module: a threat no rule covers, or a tag that
-    is malformed or missing from TECHNIQUES. Empty list = all good."""
+# Enabled rules in XSIAM imports that are not LogSim detections, so carry no ATT&CK mapping.
+_NOT_DETECTIONS = {"Performance Monitoring Alert"}   # Cortex data-feed health rule
+
+
+def unknown_detections() -> list[str]:
+    """Analytics a threat targets that the docs do not publish (renamed, tenant-observed or
+    provisional names). Not an error: the threat still shows through its own tags."""
     import importlib
-    import os
+    out = []
+    for fn in sorted(os.listdir(_HERE)):
+        if not fn.endswith(".py") or fn.startswith("__"):
+            continue
+        mod = importlib.import_module(f"modules.{fn[:-3]}")
+        if not hasattr(mod, "NAME") or not callable(getattr(mod, "generate_log", None)):
+            continue
+        for threat, names in detections_for(mod).items():
+            for d in names:
+                if not _SIGNATURE.search(d) and d not in _RULE_MITRE \
+                        and detection_techniques(d) is None:
+                    out.append(f"{fn[:-3]}:{threat} -> '{d}'")
+    return out
+
+
+def check() -> list[str]:
+    """Problems with ATT&CK coverage. Empty list = all good. Reports:
+      - a threat no tag rule covers (add a rule, or tag it [] for Unmapped)
+      - a tag that is malformed, unknown, or a revoked/deprecated ID
+      - an enabled correlation rule with no technique in mitre_defs, or an unknown one
+      - detection_mitre.json rules out of step with XSIAM imports
+    Analytics the docs do not publish are listed by unknown_detections(), not failed."""
+    import importlib
     from modules import threat_catalog
+    from integrations import attack_mitre_sync as sync
 
     problems: list[str] = []
     for tid, (name, tactic) in TECHNIQUES.items():
         if not _ID_RE.match(tid) or tactic not in _TACTIC_NAME or not name:
-            problems.append(f"TECHNIQUES[{tid!r}] is malformed")
-    here = os.path.dirname(os.path.abspath(__file__))
-    for fn in sorted(os.listdir(here)):
+            problems.append(f"attack_catalog.json: {tid!r} is malformed")
+    for _rx, tags in RULES:
+        for t in tags:
+            if t != "VALID" and t != canonical(t):
+                problems.append(f"RULES tag {t} is revoked: use {canonical(t)}")
+    for label, tags in SCENARIO_STEPS.items():
+        for t in tags:
+            if t != "VALID" and not is_valid_id(t):
+                problems.append(f"SCENARIO_STEPS[{label!r}]: {t} is not a current technique ID")
+    for mod_over in OVERRIDES.values():
+        for th, tags in mod_over.items():
+            for t in tags:
+                if t != canonical(t):
+                    problems.append(f"OVERRIDES {th}: {t} is revoked: use {canonical(t)}")
+
+    rules = sync.load_rules()
+    modules_seen: set[str] = set()
+    if _RULE_MITRE != sync.build_rules():
+        problems.append("modules/detection_mitre.json rules are stale: run "
+                        "python integrations/attack_mitre_sync.py")
+    for name, r in rules.items():
+        if not r.get("is_enabled") or name in _NOT_DETECTIONS:
+            continue
+        tids = sync.rule_techniques(r.get("mitre_defs"))
+        if not tids:
+            problems.append(f"rule '{name}' has no ATT&CK technique in mitre_defs")
+        for t in tids:
+            if canonical(t) not in TECHNIQUES:
+                problems.append(f"rule '{name}': {t} is not an ATT&CK technique")
+            elif canonical(t) != t:
+                problems.append(f"rule '{name}': {t} is revoked in ATT&CK {ATTACK_VERSION}: "
+                                f"use {canonical(t)}")
+        # Each technique must sit under a tactic it belongs to, labelled with the current name.
+        for label, techs in (r.get("mitre_defs") or {}).items():
+            m = re.match(r"\s*(TA\d{4})\s*-\s*(.+?)\s*$", label)
+            if not m or _TACTIC_NAME.get(m.group(1)) != m.group(2):
+                problems.append(f"rule '{name}': tactic '{label}' is not a current ATT&CK tactic")
+                continue
+            for t in techs or ():
+                tm = re.match(r"\s*(T\d{4}(?:\.\d{3})?)", t)
+                tid = canonical(tm.group(1)) if tm else ""
+                if tid in TECHNIQUES and m.group(1) not in _CATALOG["techniques"][tid][1]:
+                    problems.append(f"rule '{name}': {tid} is not in tactic {label}")
+
+    for fn in sorted(os.listdir(_HERE)):
         if not fn.endswith(".py") or fn.startswith("__"):
             continue
         mod = importlib.import_module(f"modules.{fn[:-3]}")
@@ -822,8 +975,61 @@ def check() -> list[str]:
                 continue
             for t in tags:
                 if not is_valid_id(t):
-                    problems.append(f"{key}:{threat} -> {t} is not a known technique ID")
+                    problems.append(f"{key}:{threat} -> {t} is not a current technique ID")
+        # A misspelled key would drop its rules without a word: threat_catalog matches keys.
+        names = {n.lower() for n in threat_catalog._threat_names(mod)}
+        for threat, linked in (getattr(mod, "CORRELATION_RULES", None) or {}).items():
+            if threat.lower() not in names and f"wip_{threat.lower()}" not in names:
+                problems.append(f"{key}.CORRELATION_RULES: {threat!r} is not a threat of the module")
+            for r in linked:
+                if not (rules.get(r) or {}).get("is_enabled"):
+                    problems.append(f"{key}.CORRELATION_RULES[{threat!r}]: '{r}' is not an enabled rule")
+        modules_seen.add(key)
+
+    sim = open(os.path.join(os.path.dirname(_HERE), "log_simulator.py"), encoding="utf-8").read()
+    for (mk, label), by in SCENARIO_STEP_RULES.items():
+        if mk not in modules_seen:
+            problems.append(f"SCENARIO_STEP_RULES: {mk!r} is not a LogSim module")
+        for scen, linked in by.items():
+            if scen != "*" and f"def {scen.split('#')[0]}(" not in sim:
+                problems.append(f"SCENARIO_STEP_RULES[{mk!r}, {label!r}]: no scenario {scen}() "
+                                "in log_simulator.py")
+            for r in linked:
+                if not (rules.get(r) or {}).get("is_enabled"):
+                    problems.append(f"SCENARIO_STEP_RULES[{mk!r}, {label!r}]: '{r}' is not an "
+                                    "enabled rule")
     return problems
+
+
+def coverage() -> dict:
+    """How many threats light a technique, and from where. For --check's summary."""
+    import importlib
+    from modules import threat_catalog
+    from integrations import attack_mitre_sync as sync
+    c = {"threats": 0, "from_detection": 0, "own_only": 0, "unmapped": 0}
+    linked = {r for by in SCENARIO_STEP_RULES.values() for rs in by.values() for r in rs}
+    for fn in sorted(os.listdir(_HERE)):
+        if not fn.endswith(".py") or fn.startswith("__"):
+            continue
+        mod = importlib.import_module(f"modules.{fn[:-3]}")
+        if not hasattr(mod, "NAME") or not callable(getattr(mod, "generate_log", None)):
+            continue
+        key = fn[:-3]
+        alerts = {t["event"]: t["alert"] for t in threat_catalog.on_demand_threats(mod, correlation=True)}
+        dets = detections_for(mod)
+        linked.update(d for ds in dets.values() for d in ds)
+        for threat in threat_catalog._threat_names(mod):
+            c["threats"] += 1
+            if any(detection_techniques(d) for d in dets.get(threat, [])):
+                c["from_detection"] += 1
+            elif techniques_for(key, threat, alerts.get(threat, "")):
+                c["own_only"] += 1
+            else:
+                c["unmapped"] += 1
+    c["rules_unlinked"] = sorted(n for n, r in sync.load_rules().items()
+                                 if r.get("is_enabled") and n not in _NOT_DETECTIONS
+                                 and n not in linked)
+    return c
 
 
 if __name__ == "__main__":
@@ -832,5 +1038,18 @@ if __name__ == "__main__":
         found = check()
         for p in found:
             print(p)
+        unknown = unknown_detections()
+        if unknown:
+            print(f"note: {len(unknown)} analytic name(s) not in the Cortex analytics docs "
+                  "(those threats map by their own tags):")
+            for u in unknown:
+                print("   ", u)
+        c = coverage()
+        print(f"ATT&CK {ATTACK_VERSION}: {c['threats']} threats, {c['from_detection']} mapped by "
+              f"their detection, {c['own_only']} by own tags only, {c['unmapped']} unmapped")
+        print(f"{len(c['rules_unlinked'])} enabled correlation rule(s) no threat or scenario step "
+              "is linked to (their techniques light only through the threat's own tags):")
+        for n in c["rules_unlinked"]:
+            print("   ", n)
         print(f"ATT&CK tags: {'FAIL' if found else 'OK'} ({len(found)} problem(s))")
         sys.exit(1 if found else 0)

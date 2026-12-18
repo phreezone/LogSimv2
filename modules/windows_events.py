@@ -10963,6 +10963,13 @@ ANALYTIC_ALERTS_SECONDARY = {
     ],
 }
 
+# LogSim correlation rules (XSIAM imports) one fire of the threat raises, checked 2026-12-18
+# against a generated fire and the rule's threshold. Read by threat_catalog (on-demand
+# targets) and attack_tags (the storyboard lights each rule's mitre_defs).
+CORRELATION_RULES = {
+    "suspicious_account_creation": ["New Active Directory User Created"],
+}
+
 def get_threat_names():
     """Expose named threats to the dashboard / CLI 'fire threat' mode."""
     return list(_THREAT_GENERATORS.keys())

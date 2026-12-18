@@ -8,7 +8,7 @@
     "alert_name": "Linux \u2014 setuid Bit Set on a File Through sudo on $linux_host",
     "alert_category": "PERSISTENCE",
     "alert_type": null,
-    "alert_description": "What fired: A person set the setuid (or setgid) bit on a file with chmod through sudo on a Linux host.\n\nWhy it matters: A setuid-root copy of a shell lets any account become root later without sudo or a password, and survives the removal of the person's own access. Assessed severity: High.\n\nMITRE ATT&CK: T1548.001 - Abuse Elevation Control Mechanism: Setuid and Setgid (TA0003 - Persistence).\n\nInvestigate:\n  - Read files: a shell copy in /tmp, /dev/shm or a hidden name is a backdoor.\n  - Remove the bit and look for who has run that file since.\n  - Tune: exclude a vendor installer's known path on files.",
+    "alert_description": "What fired: A person set the setuid (or setgid) bit on a file with chmod through sudo on a Linux host.\n\nWhy it matters: A setuid-root copy of a shell lets any account become root later without sudo or a password, and survives the removal of the person's own access. Assessed severity: High.\n\nMITRE ATT&CK: T1548.001 - Abuse Elevation Control Mechanism: Setuid and Setgid (TA0004 - Privilege Escalation).\n\nInvestigate:\n  - Read files: a shell copy in /tmp, /dev/shm or a hidden name is a backdoor.\n  - Remove the bit and look for who has run that file since.\n  - Tune: exclude a vendor installer's known path on files.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "agent_hostname": "linux_host",
@@ -30,7 +30,7 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0003 - Persistence": [
+      "TA0004 - Privilege Escalation": [
         "T1548.001 - Abuse Elevation Control Mechanism: Setuid and Setgid"
       ]
     },

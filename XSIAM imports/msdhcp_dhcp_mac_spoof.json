@@ -8,7 +8,7 @@
     "alert_name": "Microsoft DHCP \u2014 DHCP Lease to Spoofed MAC with Address Conflict on $client_host",
     "alert_category": "TAMPERING",
     "alert_type": null,
-    "alert_description": "What fired: One host name leased from two or more MAC addresses in a day, with a new lease (event 10) and an address conflict (event 13).\n\nWhy it matters: A host's NIC keeps one MAC. A lease for that name from a second MAC, followed by an address conflict while the genuine host is still online, is MAC/NIC spoofing \u2014 identity impersonation or an adversary-in-the-middle setup. Assessed severity: Low.\n\nMITRE ATT&CK: T1021 - Remote Services; T1557 - Adversary-in-the-Middle (TA0040 - Impact).\n\nInvestigate:\n  - Read events_seen for the exact raw log lines (client, MAC/query name, rcode).\n  - Confirm with the network/AD owner whether the client and activity were expected (new device onboarding, a monitoring tool, an authorized scan).\n  - Pivot on the alert's key (client_host) to the firewall, proxy, Windows and identity activity from the same host in the same window.\n  - Check the host for other alerts (lateral movement, credential access) that would make this part of a chain rather than noise.",
+    "alert_description": "What fired: One host name leased from two or more MAC addresses in a day, with a new lease (event 10) and an address conflict (event 13).\n\nWhy it matters: A host's NIC keeps one MAC. A lease for that name from a second MAC, followed by an address conflict while the genuine host is still online, is MAC/NIC spoofing \u2014 identity impersonation or an adversary-in-the-middle setup. Assessed severity: Low.\n\nMITRE ATT&CK: T1021 - Remote Services (TA0008 - Lateral Movement); T1557 - Adversary-in-the-Middle (TA0006 - Credential Access).\n\nInvestigate:\n  - Read events_seen for the exact raw log lines (client, MAC/query name, rcode).\n  - Confirm with the network/AD owner whether the client and activity were expected (new device onboarding, a monitoring tool, an authorized scan).\n  - Pivot on the alert's key (client_host) to the firewall, proxy, Windows and identity activity from the same host in the same window.\n  - Check the host for other alerts (lateral movement, credential access) that would make this part of a chain rather than noise.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "agent_hostname": "client_host",
@@ -32,8 +32,10 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0040 - Impact": [
-        "T1021 - Remote Services",
+      "TA0008 - Lateral Movement": [
+        "T1021 - Remote Services"
+      ],
+      "TA0006 - Credential Access": [
         "T1557 - Adversary-in-the-Middle"
       ]
     },

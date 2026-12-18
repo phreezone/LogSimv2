@@ -784,10 +784,12 @@ def _strip_none_threat_fields(msg):
             msg.pop(f, None)
 
 
-def _generate_phishing_url(config, session_context=None):
-    """URL-based phishing — message-blocked, URL rewrote, high phishScore."""
+def _generate_phishing_url(config, session_context=None, target_email=None):
+    """URL-based phishing — message-blocked, URL rewrote, high phishScore.
+    target_email pins the one recipient (wip_targeted_phishing_repeat)."""
     all_emails  = _get_all_emails(config, session_context)
-    recipients  = _pick_recipients(all_emails, count=random.randint(1, 2))
+    recipients  = ([target_email] if target_email
+                   else _pick_recipients(all_emails, count=random.randint(1, 2)))
     guid        = _make_guid()
     sender, subject = _themed_lure(config)
     sender_ip   = _random_external_ip()
@@ -1423,6 +1425,43 @@ def _generate_scenario_event(scenario_event, config, context):
     return None, None
 
 
+def _pick_target_email(config, session_context=None):
+    """One recipient for a threat that singles out a user."""
+    if session_context:
+        u = get_random_user(session_context)
+        if u and u.get("email"):
+            return u["email"]
+    all_emails = _get_all_emails(config, session_context)
+    return random.choice(all_emails) if all_emails else "user@examplecorp.com"
+
+
+def _generate_targeted_phishing_repeat(config, session_context=None):
+    """One user singled out: 3-5 separate phishing messages to them alone, each a new
+    lure from a new sender, all quarantined. A spear-phisher retrying a person until
+    something gets through. Rule: "Proofpoint - Same user receiving multiple risky
+    emails" (>= 3 quarantined phishing messages to one recipient in a day).
+
+    Returns a list of JSON strings."""
+    target = _pick_target_email(config, session_context)
+    return [_generate_phishing_url(config, session_context, target_email=target)
+            for _ in range(random.randint(3, 5))]
+
+
+def _generate_repeat_link_clicks(config, session_context=None):
+    """One user clicks the rewritten links in 2-3 different threat messages: TAP blocked
+    the first click(s); the last one was still permitted. A habitual clicker, the user
+    awareness training is for. Rule: "Proofpoint - User has clicked multiple links"
+    (>= 2 threat clicks by one recipient in 7 days).
+
+    Returns a list of JSON strings."""
+    target = _pick_target_email(config, session_context)
+    n = random.randint(2, 3)
+    clicks = [_generate_click_blocked(config, session_context, target_email=target)
+              for _ in range(n - 1)]
+    clicks.append(_generate_click_permitted(config, session_context, target_email=target))
+    return clicks
+
+
 # Threat dispatcher
 
 _THREAT_GENERATORS = {
@@ -1437,6 +1476,8 @@ _THREAT_GENERATORS = {
     "qr_code_phishing":    _generate_qr_code_phishing,
     "callback_phishing":   _generate_callback_phishing,
     "phishing_campaign":   _generate_phishing_campaign,
+    "wip_targeted_phishing_repeat": _generate_targeted_phishing_repeat,
+    "wip_repeat_link_clicks":       _generate_repeat_link_clicks,
 }
 
 
@@ -1457,6 +1498,10 @@ CORRELATION_RULES = {
     # which a single fire does not reach.
     "bec_impostor":       ["Proofpoint — Phishing or Impostor Email Delivered"],
     "phishing_campaign":  ["Proofpoint - Multiple users receiving the same high-risk email"],
+    "wip_targeted_phishing_repeat": ["Proofpoint - Same user receiving multiple risky emails"],
+    "wip_repeat_link_clicks":       ["Proofpoint - User has clicked multiple links"],
+    # 12-18 quarantined spam messages from one sending IP (rule: >= 5 non-phishing).
+    "spam_campaign":      ["Proofpoint - High Volume of Blocked Emails from a Single IP"],
 }
 
 def get_threat_names():

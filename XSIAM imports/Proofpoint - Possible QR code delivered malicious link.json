@@ -8,7 +8,7 @@
     "alert_name": "Proofpoint - Possible malicious QR code in the mail that was delivered to the user",
     "alert_category": "INFILTRATION",
     "alert_type": null,
-    "alert_description": "What fired: Proofpoint's QR scanner found a QR code in an email also classified phishing/malware - a quishing attempt.\n\nWhy it matters: QR codes move the attack onto the user's (often unmanaged) mobile device, bypassing endpoint and URL controls.\n\nInvestigate:\n  - Review the mapped recipient, sender, subject and threat details.\n  - Warn the user not to scan the code; check whether other users received the same campaign.\n\nMITRE ATT&CK: T1566.002 - Spearphishing Link (TA0001 - Initial Access).",
+    "alert_description": "What fired: Proofpoint's QR scanner found a QR code in an email also classified phishing/malware - a quishing attempt.\n\nWhy it matters: QR codes move the attack onto the user's (often unmanaged) mobile device, bypassing endpoint and URL controls.\n\nInvestigate:\n  - Review the mapped recipient, sender, subject and threat details.\n  - Warn the user not to scan the code; check whether other users received the same campaign.\n\nMITRE ATT&CK: T1566.002 - Phishing: Spearphishing Link (TA0001 - Initial Access).",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "emailsenderip": "senderIP",
@@ -61,7 +61,7 @@
     "user_defined_category": null,
     "mitre_defs": {
       "TA0001 - Initial Access": [
-        "T1566.002 - Spearphishing Link"
+        "T1566.002 - Phishing: Spearphishing Link"
       ]
     },
     "investigation_query_link": "",

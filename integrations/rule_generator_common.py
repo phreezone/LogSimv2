@@ -8,6 +8,18 @@ import json
 import os
 import re
 
+def mitre_defs_for(r):
+    """A rule spec's ATT&CK mapping: its own mitre_defs when it spans several tactics, else
+    {tactic: techniques}. IDs and names follow the current ATT&CK (modules/attack_catalog.json;
+    `python -m modules.attack_tags --check` fails on a revoked ID)."""
+    return r.get("mitre_defs") or {r["tactic"]: list(r["techniques"])}
+
+
+def mitre_text(mitre_defs):
+    """The alert description's ATT&CK line: "T1 - a; T2 - b (TA1 - x); T3 - c (TA2 - y)"."""
+    return "; ".join(f"{'; '.join(techs)} ({tactic})" for tactic, techs in mitre_defs.items())
+
+
 HOST_LIST_NOTE = (
     "// host_list is the hosts as one comma-separated string: the alert's host name field is a "
     "single string, and a\n"

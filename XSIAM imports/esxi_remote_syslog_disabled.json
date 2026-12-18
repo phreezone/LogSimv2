@@ -8,7 +8,7 @@
     "alert_name": "VMware ESXi \u2014 Remote Syslog Forwarding Disabled on $esxi_host",
     "alert_category": "EVASION",
     "alert_type": null,
-    "alert_description": "What fired: Syslog.global.logHost was set to empty, so the host stopped forwarding logs.\n\nWhy it matters: Cutting log forwarding blinds the SIEM to everything the attacker does next on the host. Assessed severity: Low.\n\nMITRE ATT&CK: T1562.006 - Impair Defenses: Indicator Blocking (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Read events_seen for the exact host log lines and the acting user / source.\n  - Confirm with the ESXi owner whether the change or access was planned (change ticket, maintenance window).\n  - Pivot on the alert's key (esxi_host) and the source IP to firewall, VPN, and identity activity in the same window.\n  - Check the same host for other ESXi alerts (shell enabled, uncommon commands, syslog changes, VM power-offs) that would make this part of a ransomware chain.",
+    "alert_description": "What fired: Syslog.global.logHost was set to empty, so the host stopped forwarding logs.\n\nWhy it matters: Cutting log forwarding blinds the SIEM to everything the attacker does next on the host. Assessed severity: Low.\n\nMITRE ATT&CK: T1685 - Disable or Modify Tools (TA0112 - Defense Impairment).\n\nInvestigate:\n  - Read events_seen for the exact host log lines and the acting user / source.\n  - Confirm with the ESXi owner whether the change or access was planned (change ticket, maintenance window).\n  - Pivot on the alert's key (esxi_host) and the source IP to firewall, VPN, and identity activity in the same window.\n  - Check the same host for other ESXi alerts (shell enabled, uncommon commands, syslog changes, VM power-offs) that would make this part of a ransomware chain.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "agent_hostname": "esxi_host",
@@ -43,8 +43,8 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0005 - Defense Evasion": [
-        "T1562.006 - Impair Defenses: Indicator Blocking"
+      "TA0112 - Defense Impairment": [
+        "T1685 - Disable or Modify Tools"
       ]
     },
     "investigation_query_link": "",

@@ -2,6 +2,67 @@
 
 Notable changes to LogSim, newest first.
 
+## Storyboard Follows Each Alert's ATT&CK Mapping (ATT&CK v20.1)
+
+- **Techniques come from the detection.** A threat now lights the techniques its detection
+  reports first: the Cortex analytic it targets (as Palo Alto's analytics docs map it) and
+  every LogSim correlation rule that catches it (the rule's `mitre_defs`). Its own keyword
+  tags follow. 872 of 1,452 threats are now mapped by their detection.
+  `modules/detection_mitre.json` holds both maps; `integrations/attack_mitre_sync.py`
+  rebuilds it (`--analytics` re-reads the docs; run it with no flags after editing a rule).
+- **ATT&CK v20.1.** The board moves from v18 to the release the Cortex docs use: 15 tactic
+  columns, with Defense Evasion split into Stealth and Defense Impairment, and Resource
+  Development added. `modules/attack_catalog.json` is built from MITRE's STIX data. A revoked
+  ID resolves to its replacement wherever it appears (a rule still saying T1562.008 lights
+  T1685.002), including events already stored in `state/events.jsonl`.
+- **Every fire path reaches the board.** Scenarios, identity campaigns and Bad User fires used
+  to be missing from the storyboard; only the module loop and on-demand fire were recorded.
+  They now report through `modules/threat_events.py`. Scenario steps that aren't a module
+  threat (`LARGE_EGRESS`, `C2_EGRESS`) map through `attack_tags.SCENARIO_STEPS`.
+- **Rules on ATT&CK v20.1.** Every correlation rule's `mitre_defs` now uses current IDs,
+  names and tactics: 57 rules changed (47 enabled). Revoked IDs are replaced (T1562.008 →
+  T1685.002 under Defense Impairment), techniques are filed under a tactic they belong to
+  (T1090 Proxy moves from Defense Evasion to Command and Control), and each alert
+  description's "MITRE ATT&CK:" line matches. The rule generators build both from one
+  `mitre_defs` (`rule_generator_common.mitre_defs_for` / `mitre_text`), and a rule spanning
+  tactics declares `mitre_defs`. The four Infoblox DHCP rules had no mapping and now do
+  (T1498, T1200, T1557). Push the rules to the tenant with the usual deploy.
+- **Every enabled correlation rule is now linked to the threats and scenario steps that raise it** (71 more). AWS, GCP, Okta,
+  Cisco ASA, Firepower, Zscaler and Windows now list the rules one fire raises in
+  `CORRELATION_RULES`, each checked against a generated fire and the rule's threshold; links
+  that fire only some of the time are left out and say why. Alerts the tenant raised for a
+  threat (`ANALYTIC_ALERTS_SECONDARY`) now count too. `attack_tags.SCENARIO_STEP_RULES` links
+  rules to scenario steps: steps a scenario shapes (an insider's office sign-in, a delivered
+  rather than quarantined attachment) and multi-source chains (AWS and GCP kill chains, VPN
+  compromise, ransomware precursor, phishing click → Okta sign-in, DNS → firewall C2), each on
+  the step that completes it. An entry can name the Nth time a step is recorded in a run, for
+  scenarios that resolve a benign domain before the C2 one. `--check` lists the enabled rules
+  still unlinked; there are none now.
+- **Five new threats for rules nothing could raise** (each `wip_` until it alerts in the
+  tenant): Firepower `wip_ips_critical_exploit` (an IPS hit rated severity 9-10; plain `ips`
+  is critical on ~40% of fires), ASA `wip_vpn_slow_guessing` (3-9 VPN auth failures from one
+  IP, under the brute-force bar), Okta `wip_residential_proxy_rotation` (sign-ins through
+  3-5 home-broadband exits in one country, kept inside one 30-minute bin), Proofpoint
+  `wip_targeted_phishing_repeat` (3-5 quarantined phishing mails to one user) and
+  `wip_repeat_link_clicks` (one user clicking 2-3 threat links). Each raised its rule on 20 of
+  20 local fires; they are in the config mixes and Bad User's outside-source lists.
+- **Seven rules linked to threats that already raised them:** Zscaler anomalous firewall
+  denies (port scan, brute force, port sweep, VPN brute force, RDP lateral), Proofpoint high
+  volume of blocked mail (spam campaign), Okta two countries (the two SSO travel threats),
+  GCP external IP (the two Tor threats), and the Check Point, Firepower and FortiGate web
+  beacon rules (the beaconing-implant scenario's callbacks).
+- **Three scenario chains now complete.** The AiTM scenario's Okta sign-ins come from the
+  QR phishing mail's sending IP (`aitm_phishing` takes the scenario's attacker IP), which is
+  the Okta victim-login rule's join. The phishing kill chain resolves real XTI phishing and
+  malware domains instead of three fixed keyword names the XTI version of the Infoblox rule
+  never matched, and sends its egress through Firepower as well as ASA, as the victim
+  (`LARGE_EGRESS` now takes the scenario's user and host), which the click → Firepower hunt
+  joins on.
+- **CI.** `python -m modules.attack_tags --check` now also fails on an enabled rule without a
+  technique, a revoked ID or a technique under the wrong tactic in a rule, a revoked tag, and
+  a stale `detection_mitre.json`, a `CORRELATION_RULES` key that is not a threat, a linked
+  rule that is not enabled, and a scenario step entry naming a scenario that does not exist.
+
 ## A New Dashboard: ATT&CK Storyboard, Run Control and Plans
 
 The web UI at `/` is now a React + TypeScript app (`dashboard/ui`). The old page is still

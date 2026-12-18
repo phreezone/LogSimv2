@@ -106,7 +106,8 @@ def _run_scenario_and_flush(func, modules, cfg, run_id=None):
     if run_id:
         _update_run(run_id, status="running", started_at=time.time())
     try:
-        with ctx:
+        name = getattr(getattr(func, "func", func), "__name__", None)   # partial or function
+        with ctx, threat_events.scenario_run(name):
             func(modules, cfg)
     except Exception as e:
         if run_id:
@@ -319,6 +320,7 @@ from modules import domain_corpus
 from modules import threat_catalog
 from modules import threat_scheduler
 from modules import attack_tags
+from modules import threat_events
 domain_corpus.load(CONFIG)
 
 # Fired-threat history with ATT&CK tags, for the storyboard (24 hours, kept in state/).
@@ -326,7 +328,7 @@ from dashboard.event_history import EventHistory
 from dashboard import plans as plan_logic
 EVENT_HISTORY = EventHistory(os.path.join(PROJECT_ROOT, "state", "events.jsonl"),
                              os.path.join(PROJECT_ROOT, "state", "samples.json"))
-EVENT_HISTORY.load()
+EVENT_HISTORY.load(attack_tags.canonical)
 
 # One name->address table shared by Infoblox and the firewall modules, so a DNS
 # answer and the connection that follows it carry the same destination.
@@ -512,6 +514,7 @@ class ModuleState:
         self.module_key = getattr(module, "__name__", self.name).rsplit(".", 1)[-1]
         self._tags: dict = {}
         self._alerts: dict | None = None
+        self._detections: dict = {}
 
     # ── Metric helpers ────────────────────────────────────────────────────────
 
@@ -525,9 +528,13 @@ class ModuleState:
                                     threat_catalog.on_demand_threats(self.module, correlation=True)}
                 except Exception:
                     self._alerts = {}
+                # The analytic and correlation rules that catch each threat: their ATT&CK
+                # mapping is what the alert will carry, so it leads the threat's tags.
+                self._detections = attack_tags.detections_for(self.module)
             alert = self._alerts.get(threat, "")
             try:
-                tags = attack_tags.techniques_for(self.module_key, threat, alert)
+                tags = attack_tags.techniques_for(self.module_key, threat, alert,
+                                                  self._detections.get(threat, ()))
             except Exception:
                 tags = []
             self._tags[threat] = tags
@@ -608,6 +615,51 @@ MODULE_STATES: dict[str, ModuleState] = {
     name: ModuleState(mod) for name, mod in MODULES.items()
     if getattr(mod, "DASHBOARD_MODULE", True)
 }
+
+# Threats fired outside the module loop and on-demand fire (scenarios, campaigns, Bad User)
+# reach the storyboard through modules/threat_events.py. A module with no card (Identity
+# Threat Campaigns) gets a detached state, used only to resolve its threats' tags.
+_DETACHED_STATES: dict[str, ModuleState] = {}
+
+
+def _state_for_module(module) -> "ModuleState | None":
+    for st in MODULE_STATES.values():
+        if st.module is module:
+            return st
+    name = getattr(module, "NAME", None)
+    if not name:
+        return None
+    st = MODULE_STATES.get(name) or _DETACHED_STATES.get(name)
+    if st is None:
+        st = _DETACHED_STATES[name] = ModuleState(module)
+    return st
+
+
+def _record_story_fire(module, threat, sample=None):
+    st = _state_for_module(module)
+    if st is None or not threat:
+        return
+    if isinstance(sample, list):
+        sample = next((s for s in sample if s), None)
+    # A scenario step can raise rules no standalone fire does (SCENARIO_STEP_RULES).
+    rules = attack_tags.scenario_rules(st.module_key, threat, threat_events.current_scenario(),
+                                       threat_events.step_occurrence(module, threat))
+    if threat not in st.threat_names:
+        # Scenarios spell some threats in another case (CLICK_PERMITTED) and name other sends
+        # by step (LARGE_EGRESS): resolve those; drop context steps (BENIGN_TRAFFIC).
+        key = next((t for t in st.threat_names if t.lower() == threat.lower()), None)
+        if key is None:
+            tags = attack_tags.scenario_step_tags(st.module_key, threat)
+            if tags is not None or rules:
+                EVENT_HISTORY.record(st.name, threat, attack_tags.with_rules(rules, tags),
+                                     sample, time.time())
+            return
+        threat = key
+    EVENT_HISTORY.record(st.name, threat, attack_tags.with_rules(rules, st.tags_for(threat)),
+                         sample, time.time())
+
+
+threat_events.set_listener(_record_story_fire)
 
 
 # ── Bad User mode ─────────────────────────────────────────────────────────────
@@ -807,6 +859,10 @@ def _baduser_emit(module, config, context, threat_name, threat_level, is_target,
     # A campaign sends itself (Cribl + WEC) and returns nothing: count it as fired.
     fired = bool(threat_name) and (bool(valid) or (
         result is None and module.NAME == "Identity Threat Campaigns"))
+    if threat_name and valid:
+        # Bad User's sends are not a scenario run: record its fired threat here. A campaign
+        # (no records returned) announces itself through threat_events.
+        _record_story_fire(module, threat_name, valid[0])
     if valid or fired:
         with _baduser_lock:
             m = _baduser_state["metrics"].get(metrics_key, {"logs": 0, "threats": 0})

@@ -99,6 +99,10 @@ _DEFAULT_THREAT_EVENTS = [
     # analytic successor to app_control (see each generator's docstring).
     {"event": "ips",                   "weight": 18, "analytic": False,
      "xsiam_alert": None},
+    # 2026-12-18: an exploit attempt the IPS rates critical (severity 9-10), for the
+    # "IPS Event with Critical Severity" rule; plain ips is critical on ~40% of fires.
+    {"event": "wip_ips_critical_exploit", "weight": 3, "analytic": False,
+     "xsiam_alert": None},
     {"event": "malware",               "weight": 15, "analytic": False,
      "xsiam_alert": None},
     {"event": "url_filtering",         "weight": 10, "analytic": False,
@@ -208,6 +212,16 @@ for _e in _DEFAULT_THREAT_EVENTS:
     _DISPLAY_TO_EVENT[_name]    = _key
     _DISPLAY_TO_EVENT[_key]     = _key      # also accept raw key for back-compat
 
+
+# LogSim correlation rules (XSIAM imports) one fire of the threat raises, checked 2026-12-18
+# against a generated fire and the rule's threshold. Read by threat_catalog (on-demand
+# targets) and attack_tags (the storyboard lights each rule's mitre_defs).
+# Plain ips is critical (severity >= 9) on ~40% of fires only, so the critical-severity
+# rule is linked to wip_ips_critical_exploit, which always is.
+CORRELATION_RULES = {
+    "wip_ips_critical_exploit": ["Cisco Firepower — IPS Event with Critical Severity (v2)"],
+    "malware": ["Cisco Firepower — Malicious File Transferred (v2)"],
+}
 
 def get_threat_names():
     """Return every threat name in _DEFAULT_THREAT_EVENTS (analytic or not).
@@ -1594,8 +1608,12 @@ def _generate_benign_log(config, session_context=None):
 
 # Threat event generators
 
-def _generate_ips_event(config):
+def _generate_ips_event(config, critical=False):
     """Inbound IPS event — external attacker targeting an internal server.
+
+    critical=True: a priority-1 rule (user / admin privilege gain, web application attack)
+    against a host the FMC host map knows is vulnerable or running the targeted service
+    (impact 1, 2 or 5), which eNcore rates severity 9 or 10.
 
     Primary IPS pattern: EXTERNAL source → INTERNAL server (inbound attack).
     Zones and interfaces are swapped vs. outbound events to reflect inbound flow.
@@ -1608,7 +1626,10 @@ def _generate_ips_event(config):
     """
     print("    - Firepower Module simulating: IPS (inbound external -> internal server)")
     firepower_conf = _get_config(config)
-    rule_id, classtype, rule_name, ports = random.choice(_fp_ips_rules(config))
+    rules = _fp_ips_rules(config)
+    if critical:
+        rules = [r for r in rules if _SNORT_CLASSTYPES[r[1]][0] == 1] or rules
+    rule_id, classtype, rule_name, ports = random.choice(rules)
     priority, category = _SNORT_CLASSTYPES[classtype]
 
     internal_servers = config.get('internal_servers', ['10.0.10.50'])
@@ -1628,7 +1649,9 @@ def _generate_ips_event(config):
     fields['deviceOutboundInterface'] = firepower_conf.get('inbound_interface',  'inside')
 
     gen_id  = 1   # text (signature) rules; preprocessor/decoder events are _generate_network_anomaly
-    ips_sev, _prio, impact = _fp_ips_rating(priority=priority)
+    ips_sev, _prio, impact = _fp_ips_rating(
+        priority=priority,
+        impact=random.choices([1, 2, 5], weights=[50, 35, 15], k=1)[0] if critical and priority == 1 else None)
     fields.update({
         "_sig_id": f"INTRUSION:400:{gen_id}:{rule_id}",
         "act": "Blocked",
@@ -4163,6 +4186,8 @@ def _generate_threat_log(config, session_context=None, forced_event=None):
     # --- Single-event generators -- return via (fields, cef_name) path ---
     elif chosen == 'ips':
         fields, cef_name = _generate_ips_event(config)
+    elif chosen == 'wip_ips_critical_exploit':
+        fields, cef_name = _generate_ips_event(config, critical=True)
     elif chosen == 'url_filtering':
         fields, cef_name = _generate_url_filtering_event(config, src_ip, user, shost, session_context)
     elif chosen == 'security_intel':
@@ -4254,6 +4279,10 @@ def generate_log(config, scenario=None, threat_level="Realistic",
             user, src_ip, shost = _get_user_and_ip(config, session_context)
             if context.get('src_ip'):
                 src_ip = context['src_ip']
+            # The scenario's victim, so the session stitches to them (suser/shost), not
+            # to a random user who happens to be logged against the victim's address.
+            if context.get('user'):
+                user, shost = context['user'], context.get('hostname') or shost
             dest  = random.choice(config.get('exfiltration_destinations', [{}]))
             # Pinned by the scenario to the address Infoblox answered for the name.
             dest_ip = context.get('dst_ip')

@@ -1,0 +1,6117 @@
+{
+ "analytics_source": "https://cortex-docs.paloaltonetworks.com/analytics-alerts/alerts-by-data-source",
+ "analytics": {
+  "A Backup vault policy was modified": [
+   "T1537"
+  ],
+  "A breach in access limits within Okta, accompanied by suspicious characteristics": [
+   "T1119",
+   "T1078"
+  ],
+  "A cloud API call was executed from an unusual country": [
+   "T1078"
+  ],
+  "A cloud compute instance was created in a dormant region": [
+   "T1535"
+  ],
+  "A cloud compute service had escalated its permissions": [
+   "T1078.004",
+   "T1098"
+  ],
+  "A Cloud DB instance was exported to an unknown destination": [
+   "T1537"
+  ],
+  "A cloud function was created with a custom runtime": [
+   "T1648"
+  ],
+  "A cloud function was created with a runtime that was not seen in the organization": [
+   "T1648"
+  ],
+  "A cloud function was created with an unusual runtime": [
+   "T1648"
+  ],
+  "A cloud function was created with an unusual runtime by a known cloud identity": [
+   "T1648"
+  ],
+  "A cloud identity created or modified a security group": [
+   "T1686.001"
+  ],
+  "A cloud identity escalated its permissions to a high privilege role/policy": [
+   "T1078.004",
+   "T1098"
+  ],
+  "A cloud identity executed an API call from a country that was not seen in the organization": [
+   "T1078"
+  ],
+  "A cloud identity executed an API call from an unusual country": [
+   "T1078"
+  ],
+  "A cloud identity executed an API call from an unusual country using a compromised AWS access key": [
+   "T1078"
+  ],
+  "A cloud identity had escalated its permissions": [
+   "T1078.004",
+   "T1098"
+  ],
+  "A cloud identity invoked compute function related persistence operations": [
+   "T1546"
+  ],
+  "A cloud identity invoked compute instance related persistence operations": [
+   "T1546",
+   "T1525",
+   "T1098.001"
+  ],
+  "A cloud identity invoked IAM related persistence operations": [
+   "T1098",
+   "T1136.003",
+   "T1078.004",
+   "T1098.001"
+  ],
+  "A cloud identity opened a security group to an unknown IP": [
+   "T1686.001"
+  ],
+  "A cloud identity opened a security group to the Internet": [
+   "T1686.001"
+  ],
+  "A cloud identity performed multiple suspicious activities": [
+   "T1204"
+  ],
+  "A cloud identity performed multiple unusual activities": [
+   "T1204"
+  ],
+  "A cloud identity started a Cloud Shell session": [
+   "T1059.009"
+  ],
+  "A cloud identity with high administrative activity had escalated its permissions": [
+   "T1078.004",
+   "T1098"
+  ],
+  "A cloud instance was stopped": [
+   "T1529"
+  ],
+  "A cloud non-human identity had escalated its permissions": [
+   "T1078.004",
+   "T1098"
+  ],
+  "A cloud snapshot of AWS database or storage was modified or shared": [
+   "T1537"
+  ],
+  "A cloud storage configuration was modified": [
+   "T1578"
+  ],
+  "A cloud storage object from a sensitive bucket was copied to a foreign cloud account from a production account": [
+   "T1537"
+  ],
+  "A cloud storage object was copied to a foreign cloud account": [
+   "T1537"
+  ],
+  "A cloud storage object was copied to a foreign cloud account from a production account": [
+   "T1537"
+  ],
+  "A Command Line Interface (AWS-CLI) command was executed from an AWS serverless compute service": [
+   "T1078.004",
+   "T1528",
+   "T1552",
+   "T1059.009"
+  ],
+  "A Command Line Interface (CLI) command was executed from a GCP Cloud Build service": [
+   "T1078.004",
+   "T1528",
+   "T1552"
+  ],
+  "A Command Line Interface (CLI) command was executed from a GCP serverless compute service": [
+   "T1078.004",
+   "T1528",
+   "T1552"
+  ],
+  "A Command Line Interface (CLI) command was executed from an AWS serverless compute service": [
+   "T1078.004",
+   "T1528",
+   "T1552",
+   "T1059.009"
+  ],
+  "A compute-attached identity executed API calls outside the instance's region": [
+   "T1078.004",
+   "T1528",
+   "T1552"
+  ],
+  "A compute-attached identity executed API calls outside the instance's region from an unusual ASN": [
+   "T1078.004",
+   "T1528",
+   "T1552"
+  ],
+  "A compute-attached identity executed API calls outside the instance's region from an unusual geolocation": [
+   "T1078.004",
+   "T1528",
+   "T1552"
+  ],
+  "A compute-attached identity executed API calls outside the instance's region from an unusual geolocation and ASN": [
+   "T1078.004",
+   "T1528",
+   "T1552"
+  ],
+  "A compute-attached identity executed API calls outside the Lambda function's region": [
+   "T1078.004",
+   "T1528",
+   "T1552"
+  ],
+  "A compute-attached identity failed to execute API calls outside the instance's region": [
+   "T1078.004",
+   "T1528",
+   "T1552"
+  ],
+  "A computer account was promoted to DC": [
+   "T1098",
+   "T1078"
+  ],
+  "A container registry was created or deleted": [
+   "T1485"
+  ],
+  "A disabled user attempted to authenticate via SSO": [
+   "T1078.002"
+  ],
+  "A disabled user attempted to authenticate via SSO from a suspicious IP": [
+   "T1078.002"
+  ],
+  "A disabled user attempted to log in to a VPN": [
+   "T1078.002"
+  ],
+  "A Failed API call from a Tor exit node": [
+   "T1090.003",
+   "T1078.004"
+  ],
+  "A first seen external user with a suspicious name initiated a Microsoft Teams call": [
+   "T1566.004"
+  ],
+  "A GCP Cloud SQL DB instance was exported from a production account": [
+   "T1537"
+  ],
+  "A Host Performed an SSH Downgrade For The First Time In The Last 30 Days": [
+   "T1021",
+   "T1689"
+  ],
+  "A Kubernetes API call was executed from an unusual country": [
+   "T1078"
+  ],
+  "A Kubernetes API operation was successfully invoked by an anonymous user": [
+   "T1078.001"
+  ],
+  "A Kubernetes API operation was successfully invoked by an anonymous user outside the cluster": [
+   "T1078.001"
+  ],
+  "A Kubernetes cluster role binding was created or deleted": [
+   "T1098.006"
+  ],
+  "A Kubernetes cluster role was created": [
+   "T1098.006"
+  ],
+  "A Kubernetes cluster role was created for the first time by the identity": [
+   "T1098.006"
+  ],
+  "A Kubernetes cluster role with administrative permissions was created": [
+   "T1098.006"
+  ],
+  "A Kubernetes cluster was created or deleted": [
+   "T1485"
+  ],
+  "A Kubernetes ConfigMap was created or deleted": [
+   "T1078"
+  ],
+  "A Kubernetes Cronjob was created": [
+   "T1053.007"
+  ],
+  "A Kubernetes DaemonSet was created": [
+   "T1610"
+  ],
+  "A Kubernetes dashboard service account was unsuccessfully used outside the cluster": [
+   "T1133"
+  ],
+  "A Kubernetes dashboard service account was used outside the cluster": [
+   "T1133"
+  ],
+  "A Kubernetes deployment was created": [
+   "T1610"
+  ],
+  "A Kubernetes ephemeral container was created": [
+   "T1610"
+  ],
+  "A Kubernetes identity executed an API call from a country that was not seen in the organization": [
+   "T1078"
+  ],
+  "A Kubernetes namespace was created or deleted": [
+   "T1036"
+  ],
+  "A Kubernetes node service account activity from external IP": [
+   "T1078.001"
+  ],
+  "A Kubernetes node service account was used outside the cluster": [
+   "T1078.001"
+  ],
+  "A Kubernetes Pod was created with a sidecar container": [
+   "T1610"
+  ],
+  "A Kubernetes Pod was deleted": [
+   "T1485"
+  ],
+  "A Kubernetes ReplicaSet was created": [
+   "T1610"
+  ],
+  "A Kubernetes role binding was created or deleted": [
+   "T1098.006"
+  ],
+  "A Kubernetes secret was created or deleted": [
+   "T1552.007"
+  ],
+  "A Kubernetes service account attempted to enumerate its permissions": [
+   "T1613"
+  ],
+  "A Kubernetes service account executed an API call on a first-seen resource": [
+   "T1204"
+  ],
+  "A Kubernetes service account executed an API call on an unusual resource": [
+   "T1204"
+  ],
+  "A Kubernetes service account executed an API call on an unusual sensitive resource": [
+   "T1204"
+  ],
+  "A Kubernetes service account executed an unusual API call": [
+   "T1204"
+  ],
+  "A Kubernetes service account executed an unusual modification API call": [
+   "T1204"
+  ],
+  "A Kubernetes service account has enumerated its permissions": [
+   "T1613"
+  ],
+  "A Kubernetes service account was created or deleted": [
+   "T1078"
+  ],
+  "A Kubernetes service account was created or deleted in a default namespace": [
+   "T1078"
+  ],
+  "A Kubernetes service was created or deleted": [
+   "T1498"
+  ],
+  "A Kubernetes StatefulSet was created": [
+   "T1610"
+  ],
+  "A machine certificate was issued with a mismatch": [
+   "T1078.002"
+  ],
+  "A Microsoft Teams application was installed": [
+   "T1671"
+  ],
+  "A Microsoft Teams application was installed with special parameters": [
+   "T1671"
+  ],
+  "A Microsoft Teams application was published to the organization catalog by an unusual user": [
+   "T1098"
+  ],
+  "A Microsoft Teams bot was added to a team": [
+   "T1671"
+  ],
+  "A new Azure email domain verification was requested": [
+   "T1586.002"
+  ],
+  "A new Azure email domain verification was requested by an unusual identity": [
+   "T1586.002"
+  ],
+  "A new machine attempted Kerberos delegation": [
+   "T1548"
+  ],
+  "A New Server was Added to an Azure Active Directory Hybrid Health ADFS Environment": [
+   "T1087"
+  ],
+  "A non admin identity extracted multiple secrets within the organization across multiple regions": [
+   "T1552",
+   "T1530"
+  ],
+  "A non administrative identity deleted multiple S3 objects from a project": [
+   "T1490",
+   "T1485"
+  ],
+  "A non administrative identity successfully deleted multiple snapshots from a project": [
+   "T1490"
+  ],
+  "A non-browser process accessed a website UI": [
+   "T1102"
+  ],
+  "A non-user identity logged in to the AWS console for the first time": [
+   "T1078.004",
+   "T1098.001",
+   "T1021.007"
+  ],
+  "A Possible crypto miner was detected on a host": [
+   "T1496"
+  ],
+  "A possible risky login to Azure": [
+   "T1586",
+   "T1078"
+  ],
+  "A rare FTP user has been detected on an existing FTP server": [
+   "T1213",
+   "T1078"
+  ],
+  "A recently configured Exchange DKIM signing configuration was disabled": [
+   "T1685",
+   "T1566"
+  ],
+  "A sensitive account was modified to password never expires": [
+   "T1078"
+  ],
+  "A Service Principal was created in Azure": [
+   "T1078"
+  ],
+  "A Service Principal was removed from Azure": [
+   "T1036",
+   "T1578.003"
+  ],
+  "A successful Azure domain federation settings modification": [
+   "T1098.001",
+   "T1484"
+  ],
+  "A successful bypass of Okta MFA": [
+   "T1556",
+   "T1621"
+  ],
+  "A successful SSO sign-in from TOR": [
+   "T1090.003",
+   "T1078"
+  ],
+  "A successful SSO sign-in from TOR via Mobile Device": [
+   "T1090.003",
+   "T1078"
+  ],
+  "A Successful VPN connection from TOR": [
+   "T1090.003",
+   "T1078"
+  ],
+  "A Successful VPN connection from TOR via Mobile Device": [
+   "T1090.003",
+   "T1078"
+  ],
+  "A suspicious assignment of a mobile device to multiple users": [
+   "T1078"
+  ],
+  "A suspicious Azure account deletion by a non-standard account": [
+   "T1531"
+  ],
+  "A suspicious cloud identity executed an API call from an unusual country": [
+   "T1078"
+  ],
+  "A suspicious identity attached an administrative policy to an IAM user/role": [
+   "T1078.004",
+   "T1098.003"
+  ],
+  "A suspicious identity created or updated password for an IAM user": [
+   "T1078.004",
+   "T1098.001"
+  ],
+  "A suspicious Moniker link pointing to SMB detected": [
+   "T1566.002",
+   "T1204.001",
+   "T1187"
+  ],
+  "A suspicious Moniker link, SMB and suspicious extension detected": [
+   "T1566.002",
+   "T1204.001",
+   "T1187"
+  ],
+  "A suspicious SSH session was established": [
+   "T1071",
+   "T1571"
+  ],
+  "A Target Server Performed an SSH Downgrade For The First Time In The Last 30 Days": [
+   "T1021",
+   "T1689"
+  ],
+  "A TGT request was sent for a user who does not require Kerberos pre-authentication": [
+   "T1558.004"
+  ],
+  "A Torrent client was detected on a host": [
+   "T1048",
+   "T1566"
+  ],
+  "A user accessed an uncommon AppID": [
+   "T1567"
+  ],
+  "A user accessed an uncommon external file-sharing service": [
+   "T1567"
+  ],
+  "A user accessed an uncommon external peer-to-peer service": [
+   "T1567"
+  ],
+  "A user accessed an uncommon file-sharing service": [
+   "T1567"
+  ],
+  "A user accessed an uncommon peer-to-peer service": [
+   "T1567"
+  ],
+  "A user accessed an uncommon VPN service": [
+   "T1567"
+  ],
+  "A user accessed multiple resources via SSO using an anonymized proxy": [
+   "T1078",
+   "T1538",
+   "T1526"
+  ],
+  "A user accessed multiple time-consuming websites": [
+   "T1593"
+  ],
+  "A user accessed multiple unusual resources via SSO": [
+   "T1078",
+   "T1538",
+   "T1526"
+  ],
+  "A user accessed Okta's admin application": [
+   "T1098",
+   "T1484",
+   "T1078"
+  ],
+  "A user account was modified to password never expires": [
+   "T1078"
+  ],
+  "A user attempted to bypass Okta MFA": [
+   "T1556",
+   "T1621"
+  ],
+  "A user authenticated successfully via SSO from a suspicious tunnel operator": [
+   "T1090.003",
+   "T1078"
+  ],
+  "A user certificate was issued with a mismatch": [
+   "T1098",
+   "T1078",
+   "T1649"
+  ],
+  "A user changed the Microsoft Teams application setup policy for the first time": [
+   "T1685",
+   "T1671"
+  ],
+  "A user changed the Windows system time": [
+   "T1124"
+  ],
+  "A user connected from a new country": [
+   "T1586",
+   "T1110.001"
+  ],
+  "A user connected from a new country - suspicious characteristics detected": [
+   "T1586",
+   "T1110.001"
+  ],
+  "A user connected from a new country via a suspicious IP": [
+   "T1586",
+   "T1110.001"
+  ],
+  "A user connected to a VPN from a new country": [
+   "T1586",
+   "T1110.001"
+  ],
+  "A user connected to a VPN from a suspicious country": [
+   "T1586",
+   "T1110.001"
+  ],
+  "A user deleted multiple users for the first time": [
+   "T1078",
+   "T1531"
+  ],
+  "A user enabled a default local account": [
+   "T1078.001",
+   "T1098"
+  ],
+  "A user enabled the Windows default Guest account": [
+   "T1078.001",
+   "T1098"
+  ],
+  "A user enabled the Windows DefaultAccount": [
+   "T1078.001",
+   "T1098"
+  ],
+  "A user logged in at an unusual time via SSO": [
+   "T1078"
+  ],
+  "A user logged in at an unusual time via VPN": [
+   "T1078"
+  ],
+  "A user logged in to the AWS console for the first time": [
+   "T1078.004",
+   "T1098.001",
+   "T1021.007"
+  ],
+  "A user modified an Okta MFA factor": [
+   "T1556",
+   "T1556.006"
+  ],
+  "A user modified an Okta network zone": [
+   "T1685",
+   "T1686.001"
+  ],
+  "A user modified an Okta network zone with suspicious characteristics": [
+   "T1685",
+   "T1686.001"
+  ],
+  "A user modified an Okta policy rule": [
+   "T1685",
+   "T1484",
+   "T1556"
+  ],
+  "A user modified an Okta policy rule with suspicious characteristics": [
+   "T1685",
+   "T1484",
+   "T1556"
+  ],
+  "A user modified the CA audit policy": [
+   "T1685.001"
+  ],
+  "A user modified the Device Registration Policy for the first time": [
+   "T1556"
+  ],
+  "A user observed and reported unusual activity in Okta": [
+   "T1078"
+  ],
+  "A user printed an unusual number of files": [
+   "T1052"
+  ],
+  "A user received multiple weakly encrypted service tickets": [
+   "T1558.003"
+  ],
+  "A user rejected an SSO request from an unusual country": [
+   "T1586",
+   "T1110.001"
+  ],
+  "A user requested multiple service tickets": [
+   "T1558.003"
+  ],
+  "A user sent a TGT request to irregular service": [
+   "T1558.003"
+  ],
+  "A user sent an excessive number of TGT requests to irregular services": [
+   "T1558.003"
+  ],
+  "A user sent multiple TGT requests to irregular service": [
+   "T1558.003"
+  ],
+  "A user uploaded a malicious payload to SharePoint or OneDrive": [
+   "T1080",
+   "T1204.002"
+  ],
+  "A user uploaded malware to SharePoint or OneDrive": [
+   "T1080",
+   "T1204.002"
+  ],
+  "A user uploaded malware to SharePoint or OneDrive with suspicious characteristics": [
+   "T1080",
+   "T1204.002"
+  ],
+  "A user uploaded over 500 MB to a rare storage or mail domain": [
+   "T1567",
+   "T1567.002"
+  ],
+  "A user was added to a Windows security group": [
+   "T1098",
+   "T1078"
+  ],
+  "A user was removed from a Windows security group": [
+   "T1098",
+   "T1078"
+  ],
+  "Abnormal Allocation of compute resources in a high number of regions": [
+   "T1496",
+   "T1078"
+  ],
+  "Abnormal Allocation of compute resources in multiple regions": [
+   "T1496",
+   "T1078"
+  ],
+  "Abnormal Allocation of compute resources in multiple regions by an unusual identity": [
+   "T1496",
+   "T1078"
+  ],
+  "Abnormal authentication by a honey user": [
+   "T1078"
+  ],
+  "Abnormal Azure Temporary Access Pass (TAP) account registration": [
+   "T1078"
+  ],
+  "Abnormal Communication to a Rare Domain": [
+   "T1095"
+  ],
+  "Abnormal Communication to a Rare Domain to a Suspicious Autonomous System (AS)": [
+   "T1095"
+  ],
+  "Abnormal Communication to a Rare Domain With a Less Common Port": [
+   "T1095"
+  ],
+  "Abnormal Communication to a Rare Domain With a Port Commonly Used by Attack Platforms": [
+   "T1095"
+  ],
+  "Abnormal communication with a rare combination of TLS and HTTP User Agent": [
+   "T1102",
+   "T1567"
+  ],
+  "Abnormal communication with a rare combination of TLS and HTTP User Agent to a globally rare domain": [
+   "T1102",
+   "T1567"
+  ],
+  "Abnormal communication with a rare combination of TLS and HTTP User Agent to an instant messaging server": [
+   "T1102",
+   "T1567"
+  ],
+  "Abnormal connections to a dormant host": [
+   "T1018"
+  ],
+  "Abnormal connections to a dormant host from a newly seen endpoint": [
+   "T1018"
+  ],
+  "Abnormal deletion of AD CS certificate database entries": [
+   "T1070"
+  ],
+  "Abnormal Exchange email-hiding inbox rule": [
+   "T1564.008"
+  ],
+  "Abnormal first access to a resource via SSO in the organization": [
+   "T1078.002",
+   "T1526"
+  ],
+  "Abnormal issuance of service tickets to a user": [
+   "T1558.003"
+  ],
+  "Abnormal issuance of weakly encrypted service tickets to a user": [
+   "T1558.003"
+  ],
+  "Abnormal network communication with a rare combination of HTTP User Agent and HTTP Server": [
+   "T1102",
+   "T1567"
+  ],
+  "Abnormal network communication with a rare combination of HTTP User Agent and HTTP Server where both the User Agent and the HTTP Server are rare": [
+   "T1102",
+   "T1567"
+  ],
+  "Abnormal Okta admin privilege assignment with suspicious characteristics": [
+   "T1098.001"
+  ],
+  "Abnormal Okta MFA Factor Authentication Modification": [
+   "T1556",
+   "T1556.006"
+  ],
+  "Abnormal PKINIT TGT authentication request": [
+   "T1550",
+   "T1078"
+  ],
+  "Abnormal RDP session to a remote host from a rarely seen host": [
+   "T1021.001"
+  ],
+  "Abnormal Recurring Communications to a Rare Domain": [
+   "T1095"
+  ],
+  "Abnormal Recurring Communications to a Rare Domain to a Suspicious Autonomous System (AS)": [
+   "T1095"
+  ],
+  "Abnormal Recurring Communications to a Rare Domain With a Less Common Port": [
+   "T1095"
+  ],
+  "Abnormal Recurring Communications to a Rare Domain With a Port Commonly Used by Attack Platforms": [
+   "T1095"
+  ],
+  "Abnormal Recurring Communications to a Rare Domain With an Abnormal Domain Suffix": [
+   "T1095"
+  ],
+  "Abnormal RPC traffic to multiple hosts": [
+   "T1595",
+   "T1595.002"
+  ],
+  "Abnormal RPC traffic to multiple IPs": [
+   "T1595",
+   "T1595.002"
+  ],
+  "Abnormal sensitive RPC traffic to multiple hosts": [
+   "T1021"
+  ],
+  "Abnormal sensitive RPC traffic to multiple hosts from a rarely seen host": [
+   "T1021"
+  ],
+  "Abnormal sensitive RPC traffic to multiple IPs": [
+   "T1021"
+  ],
+  "Abnormal SharePoint Site Collection admin group addition": [
+   "T1098.003"
+  ],
+  "Abnormal Short-lived Azure AD user account": [
+   "T1078"
+  ],
+  "Abnormal short-lived user account": [
+   "T1078"
+  ],
+  "Abnormal SSO authentication by a honey user": [
+   "T1078"
+  ],
+  "Abnormal Suspicious allocation of compute resources in multiple regions": [
+   "T1496",
+   "T1078"
+  ],
+  "Abnormal Unusual allocation of compute resources in multiple regions": [
+   "T1496",
+   "T1078"
+  ],
+  "Abnormal VPN login by a honey user": [
+   "T1078"
+  ],
+  "Abnormal Weakly-Encrypted Kerberos TGT Response": [
+   "T1556.001"
+  ],
+  "Addition of Exchange mailbox delegation permissions with suspicious characteristics": [
+   "T1098.002"
+  ],
+  "ADFS DKM Key Access": [
+   "T1606.002"
+  ],
+  "Administrative IAM policy was attached to role": [
+   "T1098.003"
+  ],
+  "Administrative IAM User Created with Credentials": [
+   "T1136.003",
+   "T1136",
+   "T1098.001"
+  ],
+  "Administrative Kubernetes cluster role was created for the first time": [
+   "T1098.006"
+  ],
+  "Administrator groups enumerated via LDAP": [
+   "T1087"
+  ],
+  "AI model discovery": [
+   "T1526"
+  ],
+  "AI safeguards deletion attempt": [
+   "T1685"
+  ],
+  "AI safeguards were created or modified": [
+   "T1685"
+  ],
+  "AI safeguards were modified": [
+   "T1685"
+  ],
+  "AI safeguards were successfully deleted": [
+   "T1685"
+  ],
+  "Allocation of multiple cloud compute resources": [
+   "T1496",
+   "T1078"
+  ],
+  "Allocation of multiple cloud compute resources with accelerator gear": [
+   "T1496",
+   "T1078"
+  ],
+  "An AWS database service master user password was changed": [
+   "T1078.004"
+  ],
+  "An AWS Database Service master user password was changed by a non-DevOps identity": [
+   "T1078.004"
+  ],
+  "An AWS Database Service master user password was changed from an unusual country": [
+   "T1078.004"
+  ],
+  "An AWS EC2 instance containing sensitive data was exported": [
+   "T1537"
+  ],
+  "An AWS EC2 instance was exported from a production account": [
+   "T1537"
+  ],
+  "An AWS EC2 instance was exported into an unknown S3 bucket": [
+   "T1537"
+  ],
+  "An AWS EFS File-share mount was deleted": [
+   "T1485"
+  ],
+  "An AWS EFS file-share was deleted": [
+   "T1485"
+  ],
+  "An AWS EKS cluster was created or deleted": [
+   "T1485",
+   "T1078"
+  ],
+  "An AWS GuardDuty IP set was created": [
+   "T1685"
+  ],
+  "An AWS Lambda Function was created": [
+   "T1648",
+   "T1053.005"
+  ],
+  "An AWS Lambda function was modified": [
+   "T1648"
+  ],
+  "An AWS RDS Global Cluster Deletion": [
+   "T1485"
+  ],
+  "An AWS RDS instance was created from a snapshot": [
+   "T1537"
+  ],
+  "An AWS Route 53 domain was transferred to another AWS account": [
+   "T1583.001"
+  ],
+  "An AWS S3 bucket configuration was modified": [
+   "T1685",
+   "T1486"
+  ],
+  "An AWS SAML provider was modified": [
+   "T1199",
+   "T1556"
+  ],
+  "An AWS SES identity was deleted": [
+   "T1485"
+  ],
+  "An Azure application attempted multiple actions on resources that were denied": [
+   "T1087",
+   "T1069"
+  ],
+  "An Azure application performed multiple actions that were denied": [
+   "T1087",
+   "T1069"
+  ],
+  "An Azure application reached a throttling API rate": [
+   "T1526"
+  ],
+  "An Azure application reached an unusual throttling API rate": [
+   "T1526"
+  ],
+  "An Azure DNS Zone was modified": [
+   "T1071.004"
+  ],
+  "An Azure Firewall policy deletion": [
+   "T1685"
+  ],
+  "An Azure Firewall rule collection group was modified or deleted": [
+   "T1686.001"
+  ],
+  "An Azure firewall rule group was modified": [
+   "T1686.001"
+  ],
+  "An Azure Firewall was modified": [
+   "T1686.001"
+  ],
+  "An Azure identity attempted multiple actions on resources that were denied": [
+   "T1087",
+   "T1069"
+  ],
+  "An Azure identity performed multiple actions that were denied": [
+   "T1087",
+   "T1069"
+  ],
+  "An Azure Key Vault key was modified": [
+   "T1555.006"
+  ],
+  "An Azure Key Vault was modified": [
+   "T1552.001"
+  ],
+  "An Azure Kubernetes Cluster was created or deleted": [
+   "T1485"
+  ],
+  "An Azure Kubernetes Role or Cluster-Role was modified": [
+   "T1078"
+  ],
+  "An Azure Kubernetes Role-Binding or Cluster-Role-Binding was modified or deleted": [
+   "T1078"
+  ],
+  "An Azure Kubernetes Service Account was modified or deleted": [
+   "T1531"
+  ],
+  "An Azure Network Security Group was modified": [
+   "T1685"
+  ],
+  "An Azure Point-to-Site VPN was modified": [
+   "T1685"
+  ],
+  "An Azure SQL database was exported from a production subscription": [
+   "T1537"
+  ],
+  "An Azure Suppression Rule was created": [
+   "T1685"
+  ],
+  "An Azure virtual network Device was modified": [
+   "T1498"
+  ],
+  "An Azure virtual network was modified": [
+   "T1498"
+  ],
+  "An Azure VM snapshot SAS URL was generated": [
+   "T1537"
+  ],
+  "An Azure VM snapshot SAS URL was generated for export from a production subscription": [
+   "T1537"
+  ],
+  "An Azure VPN Connection was modified": [
+   "T1685"
+  ],
+  "An EBS snapshot block was downloaded": [
+   "T1530",
+   "T1020"
+  ],
+  "An EBS snapshot block was downloaded from a snapshot with sensitive data": [
+   "T1530",
+   "T1020"
+  ],
+  "An Email address was added to AWS SES": [
+   "T1078"
+  ],
+  "An excessive number of TGT requests were sent for users that do not require Kerberos pre-authentication": [
+   "T1558.004"
+  ],
+  "An external user created a chat and shortly after sent a link with a newly seen domain name": [
+   "T1566"
+  ],
+  "An external user created a chat and then sent a link via Microsoft Teams": [
+   "T1566"
+  ],
+  "An external user created a chat then sent a link via Microsoft Teams": [
+   "T1566"
+  ],
+  "An external user created a chat then sent a link with a file for the first time via Microsoft Teams": [
+   "T1566"
+  ],
+  "An external user created a chat with a suspicious user or chat name and then sent a link via Microsoft Teams": [
+   "T1566"
+  ],
+  "An external user initiated a Microsoft Teams chat in which a link was shared and a member was removed": [
+   "T1566"
+  ],
+  "An external user initiated a Microsoft Teams chat in which a suspicious link was shared and a member was removed": [
+   "T1566"
+  ],
+  "An external user sent a link via Microsoft Teams with suspicious parameters": [
+   "T1566"
+  ],
+  "An external user started a conversation in Microsoft Teams with a suspicious user or chat name": [
+   "T1566"
+  ],
+  "An external user started conversations in Microsoft Teams with many internal users": [
+   "T1566"
+  ],
+  "An external user started multiple conversations in Microsoft Teams": [
+   "T1566"
+  ],
+  "An external user started multiple conversations in Microsoft Teams with suspicious chat names": [
+   "T1566"
+  ],
+  "An external user with a suspicious name initiated a Microsoft Teams call": [
+   "T1566.004"
+  ],
+  "An IAM group was created": [
+   "T1136"
+  ],
+  "An identity accessed a backup cloud storage": [
+   "T1530",
+   "T1020"
+  ],
+  "An identity accessed a backup cloud storage which wasn't read recently": [
+   "T1530",
+   "T1020"
+  ],
+  "An identity accessed a cloud storage for the first time": [
+   "T1530",
+   "T1020"
+  ],
+  "An identity accessed Azure Kubernetes Secrets": [
+   "T1552.001"
+  ],
+  "An identity attached an administrative policy to an IAM user or role": [
+   "T1078.004",
+   "T1098.003"
+  ],
+  "An identity attached an administrative policy to itself": [
+   "T1078.004",
+   "T1098.003"
+  ],
+  "An identity created or updated password for an IAM user": [
+   "T1078.004",
+   "T1098.001"
+  ],
+  "An identity disabled bucket logging": [
+   "T1685.002"
+  ],
+  "An identity extracted every secret within the organization across multiple regions": [
+   "T1552",
+   "T1530",
+   "T1555.006"
+  ],
+  "An identity extracted multiple secrets within the organization across multiple regions": [
+   "T1552",
+   "T1530",
+   "T1555.006"
+  ],
+  "An identity failed to attach an administrative policy to an IAM user or role": [
+   "T1078.004",
+   "T1098.003"
+  ],
+  "An identity generated a SAS URL for an Azure VM snapshot with unusual characteristics": [
+   "T1537"
+  ],
+  "An identity initiated a download of multiple cloud objects": [
+   "T1530",
+   "T1537"
+  ],
+  "An identity initiated a download of multiple cloud objects in large volume compared to the bucket's usual volume": [
+   "T1530",
+   "T1537"
+  ],
+  "An identity initiated a download of multiple cloud objects in large volume compared to the project's usual volume": [
+   "T1530",
+   "T1537"
+  ],
+  "An identity performed a suspicious download of multiple cloud storage objects": [
+   "T1530",
+   "T1020"
+  ],
+  "An identity performed a suspicious download of multiple cloud storage objects from an internal IP": [
+   "T1530",
+   "T1020"
+  ],
+  "An identity performed a suspicious download of multiple cloud storage objects from multiple buckets": [
+   "T1530",
+   "T1020"
+  ],
+  "An identity permanently deleted multiple S3 objects from a project": [
+   "T1490",
+   "T1485"
+  ],
+  "An identity started an AWS SSM session": [
+   "T1021.008",
+   "T1021.007"
+  ],
+  "An identity started an unusual AWS SSM session": [
+   "T1021.008",
+   "T1021.007"
+  ],
+  "An identity successfully enumerated and extracted multiple secrets within the organization": [
+   "T1555.006"
+  ],
+  "An identity successfully extracted multiple secrets within the organization": [
+   "T1555.006"
+  ],
+  "An identity successfully extracted multiple secrets within the organization across multiple regions": [
+   "T1555.006"
+  ],
+  "An identity was granted permissions to manage user access to Azure resources": [
+   "T1078.004",
+   "T1548.005"
+  ],
+  "An Okta API token was generated with suspicious characteristics": [
+   "T1134.003",
+   "T1059.009",
+   "T1098.001"
+  ],
+  "An operation was performed by an identity from a domain that was not seen in the organization": [
+   "T1133"
+  ],
+  "An operation was performed by an identity from a domain that was not seen in the tenant": [
+   "T1133"
+  ],
+  "An RDS snapshot containing sensitive data was exported": [
+   "T1537"
+  ],
+  "An RDS snapshot was exported from a production account": [
+   "T1537"
+  ],
+  "An RDS snapshot was exported to an unknown bucket": [
+   "T1537"
+  ],
+  "An RDS snapshot was exported to an unknown S3 bucket": [
+   "T1537"
+  ],
+  "An RDS snapshot was exported to an unknown S3 bucket - denied attempt": [
+   "T1537"
+  ],
+  "An RDS snapshot was exported to an unknown S3 bucket by an admin identity": [
+   "T1537"
+  ],
+  "An RDS snapshot was exported to an unknown S3 bucket with suspicious indicators": [
+   "T1537"
+  ],
+  "An S3 replication policy to an unknown bucket was created": [
+   "T1537"
+  ],
+  "An S3 replication policy to an unknown bucket was created - denied attempt": [
+   "T1537"
+  ],
+  "An S3 replication policy to an unknown bucket was created by an admin identity": [
+   "T1537"
+  ],
+  "An uncommon network tunnel was established over the default SSH port": [
+   "T1572"
+  ],
+  "An Uncommon SSH session was established to a rare IP address": [
+   "T1071",
+   "T1571"
+  ],
+  "An Uncommon SSH session was established using a nonstandard SSH port": [
+   "T1071",
+   "T1571"
+  ],
+  "An Uncommon SSH session was established using a rare Client HASSH": [
+   "T1071",
+   "T1571"
+  ],
+  "An Uncommon SSH session was established using a rare client HASSH for the agent": [
+   "T1071",
+   "T1571"
+  ],
+  "An Uncommon SSH session was established using a rare request banner": [
+   "T1071",
+   "T1571"
+  ],
+  "An Uncommon SSH session was established using a rare request banner for the agent": [
+   "T1071",
+   "T1571"
+  ],
+  "An Uncommon SSH session was established using a rare Response banner": [
+   "T1071",
+   "T1571"
+  ],
+  "An Uncommon SSH session was established using a rare Response banner for the ssh server": [
+   "T1071",
+   "T1571"
+  ],
+  "An Uncommon SSH session was established using a rare Server HASSH": [
+   "T1071",
+   "T1571"
+  ],
+  "An Uncommon SSH session was established using a rare server HASSH for the ssh server": [
+   "T1071",
+   "T1571"
+  ],
+  "An unknown account was invited to the AWS organization": [
+   "T1098"
+  ],
+  "An unusual cloud identity was granted permissions to a BigQuery resource": [
+   "T1537",
+   "T1578"
+  ],
+  "An unusual creation of EBS snapshots from an EC2 instances": [
+   "T1530"
+  ],
+  "An unusual download of EBS snapshot block": [
+   "T1530",
+   "T1020"
+  ],
+  "An unusual identity started an AWS SSM session": [
+   "T1021.008",
+   "T1021.007"
+  ],
+  "An unusual read activity of cloud object": [
+   "T1530",
+   "T1020"
+  ],
+  "Analytics enhanced NGFW Threat Alert - Rare Internal Firewall Vulnerability Threat Alert": [
+   "T1595.002"
+  ],
+  "Analytics enhanced NGFW Threat Alert - Rare Internal Firewall Vulnerability Threat Alert Categorized as code-execution/info-leak": [
+   "T1595.002"
+  ],
+  "Attachment(s) with a potentially malicious file extension unusual for the organization": [
+   "T1566",
+   "T1204"
+  ],
+  "Attachment(s) with a potentially malicious file extension unusual for the recipient": [
+   "T1566",
+   "T1204"
+  ],
+  "Attachment(s) with a potentially malicious MIME type that is unusual for the recipient": [
+   "T1036.008",
+   "T1204"
+  ],
+  "Attachment(s) with potentially malicious MIME type unusual for the organization": [
+   "T1036.008",
+   "T1204"
+  ],
+  "Attempted Azure application access from an unusual tenant": [
+   "T1199"
+  ],
+  "Attempted Azure application access from unknown tenant": [
+   "T1199"
+  ],
+  "Aurora DB cluster stopped": [
+   "T1489"
+  ],
+  "Authentication attempt by a honey user": [
+   "T1078"
+  ],
+  "Authentication Attempt From a Dormant Account": [
+   "T1078"
+  ],
+  "Authentication Attempt From a Dormant Account to a sensitive server": [
+   "T1078"
+  ],
+  "Authentication method added to an Azure account": [
+   "T1078"
+  ],
+  "Authentication method was added to Azure account": [
+   "T1556"
+  ],
+  "AWS Backup recovery point deletion": [
+   "T1490"
+  ],
+  "AWS Backup vault was deleted": [
+   "T1490"
+  ],
+  "AWS Backup vault was deleted for the first time by this identity": [
+   "T1490"
+  ],
+  "AWS Backup vault was deleted from a production account": [
+   "T1490"
+  ],
+  "AWS Bedrock AI infrastructure enumeration activity": [
+   "T1526"
+  ],
+  "AWS Bedrock model invocation logging deletion": [
+   "T1685.002"
+  ],
+  "AWS Bedrock model invocation logging deletion by an identity with administrative activity": [
+   "T1685.002"
+  ],
+  "AWS Bedrock model invocation logging was successfully deleted": [
+   "T1685.002"
+  ],
+  "AWS CloudTrail has been stopped": [
+   "T1685",
+   "T1685.002"
+  ],
+  "AWS CloudTrail modification": [
+   "T1685",
+   "T1685.002"
+  ],
+  "AWS CloudWatch log group deletion": [
+   "T1485",
+   "T1685.002"
+  ],
+  "AWS CloudWatch log stream deletion": [
+   "T1485",
+   "T1685.002"
+  ],
+  "AWS Config Recorder stopped": [
+   "T1685.002"
+  ],
+  "AWS config resource deletion": [
+   "T1685"
+  ],
+  "AWS console login without MFA": [
+   "T1078.004",
+   "T1098.001",
+   "T1621"
+  ],
+  "AWS data asset shared public": [
+   "T1685"
+  ],
+  "AWS EBS enumeration activity": [
+   "T1580",
+   "T1526"
+  ],
+  "AWS EBS snapshot deletion": [
+   "T1490"
+  ],
+  "AWS EC2 infrastructure enumeration activity": [
+   "T1580"
+  ],
+  "AWS EC2 instance exported into S3": [
+   "T1537"
+  ],
+  "AWS Flow Logs deletion": [
+   "T1685"
+  ],
+  "AWS Guard-Duty detector deletion": [
+   "T1685"
+  ],
+  "AWS IAM resource group deletion": [
+   "T1531"
+  ],
+  "AWS IAM Role Created with Cross-Account Access": [
+   "T1098.003",
+   "T1098"
+  ],
+  "AWS IAM Role Created with Cross-Account Access using CloudFormation": [
+   "T1098.003",
+   "T1098"
+  ],
+  "AWS IAM Role's Trusted Policy Modification Allows Cross-Account Access": [
+   "T1098.003",
+   "T1098"
+  ],
+  "AWS Lambda Cross-Account permissions configured": [
+   "T1098.003",
+   "T1098"
+  ],
+  "AWS Lambda Cross-Account sensitive permissions configured": [
+   "T1098.003",
+   "T1098"
+  ],
+  "AWS Lambda infrastructure enumeration activity": [
+   "T1580"
+  ],
+  "AWS Lambda public permissions configured": [
+   "T1098.003",
+   "T1098"
+  ],
+  "AWS Lambda public sensitive permissions configured": [
+   "T1098.003",
+   "T1098"
+  ],
+  "AWS Multiple Security Services Enumeration": [
+   "T1518",
+   "T1518.001",
+   "T1580"
+  ],
+  "AWS network ACL rule creation": [
+   "T1133",
+   "T1048"
+  ],
+  "AWS network ACL rule deletion": [
+   "T1685"
+  ],
+  "AWS Password Policy Discovery": [
+   "T1201"
+  ],
+  "AWS principals discovery": [
+   "T1087.004"
+  ],
+  "AWS RDS cluster deletion": [
+   "T1485"
+  ],
+  "AWS resource discovery": [
+   "T1087.004"
+  ],
+  "AWS root account activity": [
+   "T1078.004"
+  ],
+  "AWS Route53 DNS Resolver query logging configuration deletion": [
+   "T1685.002"
+  ],
+  "AWS S3 bucket data retention policy change through S3 Lifecycle rule": [
+   "T1685.002"
+  ],
+  "AWS S3 bucket was exposed to public access": [
+   "T1685"
+  ],
+  "AWS S3 bucket was exposed to public access by admin cloud identity": [
+   "T1685"
+  ],
+  "AWS S3 bucket was exposed to public access containing sensitive information": [
+   "T1685"
+  ],
+  "AWS S3 Buckets enumeration activity": [
+   "T1580"
+  ],
+  "AWS Secrets Manager discovery": [
+   "T1555.006",
+   "T1526"
+  ],
+  "AWS Security Group remote access allowed from an unknown external IP address": [
+   "T1686.001"
+  ],
+  "AWS Security Service Enumeration": [
+   "T1518",
+   "T1518.001",
+   "T1580"
+  ],
+  "AWS SecurityHub findings were modified": [
+   "T1685",
+   "T1070"
+  ],
+  "AWS SES account sending settings modified": [
+   "T1078"
+  ],
+  "AWS SSM association created with inventory collection document": [
+   "T1018",
+   "T1651"
+  ],
+  "AWS SSM encrypted parameters retrieval": [
+   "T1555.006"
+  ],
+  "AWS SSM parameters discovery": [
+   "T1555.006",
+   "T1526"
+  ],
+  "AWS SSM parameters retrieval": [
+   "T1555.006"
+  ],
+  "AWS SSM send command attempt": [
+   "T1021.008",
+   "T1651"
+  ],
+  "AWS SSM SendCommand targeting multiple instances": [
+   "T1021.008",
+   "T1651"
+  ],
+  "AWS Storage Gateway enumeration": [
+   "T1580",
+   "T1526"
+  ],
+  "AWS Storage Gateway file share enumeration": [
+   "T1580",
+   "T1526"
+  ],
+  "AWS STS temporary credentials were generated": [
+   "T1078.004",
+   "T1199",
+   "T1606"
+  ],
+  "AWS support case creation": [
+   "T1580",
+   "T1098"
+  ],
+  "AWS Systems Manager hosts enumeration": [
+   "T1580"
+  ],
+  "AWS Systems Manager hosts enumeration via programmatic access": [
+   "T1580"
+  ],
+  "AWS Transfer Family server created": [
+   "T1537"
+  ],
+  "AWS user creation": [
+   "T1136.003"
+  ],
+  "AWS web ACL deletion": [
+   "T1685"
+  ],
+  "Azure account creation by a non-standard account": [
+   "T1098",
+   "T1136"
+  ],
+  "Azure account deletion by a non-standard account": [
+   "T1531"
+  ],
+  "Azure account deletion by a non-standard account with high administrative activity": [
+   "T1531"
+  ],
+  "Azure AD account unlock/password reset attempt": [
+   "T1078"
+  ],
+  "Azure AD account unlock/successful password reset": [
+   "T1078"
+  ],
+  "Azure AD PIM alert disabled": [
+   "T1484"
+  ],
+  "Azure AD PIM elevation request": [
+   "T1078"
+  ],
+  "Azure AD PIM role settings change": [
+   "T1548",
+   "T1078"
+  ],
+  "Azure application access from unknown tenant": [
+   "T1199"
+  ],
+  "Azure application consent": [
+   "T1566",
+   "T1566.002",
+   "T1528",
+   "T1199"
+  ],
+  "Azure application credentials added": [
+   "T1098",
+   "T1550"
+  ],
+  "Azure application removed": [
+   "T1564"
+  ],
+  "Azure application URI modification": [
+   "T1098",
+   "T1550"
+  ],
+  "Azure Automation Account Creation": [
+   "T1078"
+  ],
+  "Azure Automation Runbook Creation/Modification": [
+   "T1078"
+  ],
+  "Azure Automation Runbook Deletion": [
+   "T1685",
+   "T1489"
+  ],
+  "Azure Automation Webhook creation": [
+   "T1098"
+  ],
+  "Azure Blob Container Access Level Modification": [
+   "T1222"
+  ],
+  "Azure conditional access policy creation or modification": [
+   "T1556.009"
+  ],
+  "Azure diagnostic configuration deletion": [
+   "T1685",
+   "T1685.002"
+  ],
+  "Azure domain federation settings modification attempt": [
+   "T1098.001",
+   "T1484"
+  ],
+  "Azure enumeration activity using Microsoft Graph API": [
+   "T1526"
+  ],
+  "Azure Event Hub Authorization rule creation/modification": [
+   "T1133"
+  ],
+  "Azure Event Hub Deletion": [
+   "T1685",
+   "T1685.002"
+  ],
+  "Azure First-Seen Device - Impossible Traveler": [
+   "T1586",
+   "T1078"
+  ],
+  "Azure group creation/deletion": [
+   "T1078",
+   "T1098"
+  ],
+  "Azure Key Vault modification": [
+   "T1552"
+  ],
+  "Azure Key Vault Secrets were modified": [
+   "T1552.001"
+  ],
+  "Azure Kubernetes events were deleted": [
+   "T1685"
+  ],
+  "Azure mailbox rule creation": [
+   "T1114.003",
+   "T1070.008"
+  ],
+  "Azure Monitor alert rule deleted": [
+   "T1685",
+   "T1059.009"
+  ],
+  "Azure Monitor alert rule deleted by compute workload": [
+   "T1685",
+   "T1059.009"
+  ],
+  "Azure Network Watcher Deletion": [
+   "T1685",
+   "T1685.002"
+  ],
+  "Azure permission delegation granted": [
+   "T1098"
+  ],
+  "Azure permission delegation granted by an Azure AD privileged user": [
+   "T1098"
+  ],
+  "Azure Privilege Escalation Using an Application": [
+   "T1548"
+  ],
+  "Azure Resource Group Deletion": [
+   "T1485",
+   "T1685",
+   "T1685.002"
+  ],
+  "Azure Risky Login with Suspicious Characteristics": [
+   "T1586",
+   "T1078"
+  ],
+  "Azure Risky Login with Suspicious Characteristics via a suspicious IP": [
+   "T1586",
+   "T1078"
+  ],
+  "Azure route table creation or modification": [
+   "T1578",
+   "T1599",
+   "T1021.007"
+  ],
+  "Azure sensitive resources enumeration activity using Microsoft Graph API": [
+   "T1526"
+  ],
+  "Azure service principal assigned app role": [
+   "T1078"
+  ],
+  "Azure Service principal/Application creation": [
+   "T1098"
+  ],
+  "Azure storage account blob anonymous access is enabled": [
+   "T1078.004"
+  ],
+  "Azure storage account cross-tenant object replication was enabled": [
+   "T1537"
+  ],
+  "Azure storage account cross-tenant object replication was enabled for the first time in a subscription": [
+   "T1537"
+  ],
+  "Azure Storage Account key generated": [
+   "T1528"
+  ],
+  "Azure storage account was publicly shared": [
+   "T1685"
+  ],
+  "Azure Temporary Access Pass (TAP) registered to a privileged account": [
+   "T1078"
+  ],
+  "Azure Temporary Access Pass (TAP) registered to an account": [
+   "T1078"
+  ],
+  "Azure user creation/deletion": [
+   "T1078",
+   "T1098"
+  ],
+  "Azure user password reset": [
+   "T1078",
+   "T1098"
+  ],
+  "Azure virtual machine commands execution": [
+   "T1651",
+   "T1059.009",
+   "T1021.007"
+  ],
+  "Azure VM extension abuse attempt": [
+   "T1651",
+   "T1059.009",
+   "T1098",
+   "T1685"
+  ],
+  "Azure-Defined High-Risk Login Attempt": [
+   "T1586",
+   "T1078"
+  ],
+  "Bedrock model shared with a foreign account": [
+   "T1537"
+  ],
+  "BigQuery table or query results exfiltrated to a foreign project": [
+   "T1537"
+  ],
+  "BigQuery table or query results exfiltrated to a foreign project by an unknown identity": [
+   "T1537"
+  ],
+  "BigQuery table or query results exfiltrated to a foreign project by cloud admin identity": [
+   "T1537"
+  ],
+  "Billing admin role was removed": [
+   "T1531"
+  ],
+  "BitLocker key retrieval": [
+   "T1548"
+  ],
+  "Blank email with an attachment from an external sender": [
+   "T1589"
+  ],
+  "Blank email with an inline attachment from an external sender": [
+   "T1589"
+  ],
+  "Bronze-Bit exploit": [
+   "T1204"
+  ],
+  "Bucket's block public access setting turned off": [
+   "T1537"
+  ],
+  "Bucket's object ownership controls were modified": [
+   "T1537"
+  ],
+  "Certificate template vulnerable to AD CS ESC attack": [
+   "T1649"
+  ],
+  "Certificate template was updated to be vulnerable to AD CS ESC attack": [
+   "T1649"
+  ],
+  "Certificate template was updated with a misconfiguration configuration": [
+   "T1649"
+  ],
+  "Cloud access key creation": [
+   "T1098.001"
+  ],
+  "Cloud activity from a high-risk IP address": [
+   "T1090.003",
+   "T1078"
+  ],
+  "Cloud activity from an unusual high-risk IP": [
+   "T1090.003",
+   "T1078"
+  ],
+  "Cloud admin granted an unknown identity permissions to a BigQuery resource": [
+   "T1537",
+   "T1578"
+  ],
+  "Cloud AI agent was modified": [
+   "T1685"
+  ],
+  "Cloud compute instance user data script modification": [
+   "T1651"
+  ],
+  "Cloud compute serial console access": [
+   "T1021.008",
+   "T1021.007"
+  ],
+  "Cloud compute serial console access by an identity with high administrative activity": [
+   "T1021.008",
+   "T1021.007"
+  ],
+  "Cloud compute volume creation attempt": [
+   "T1578",
+   "T1530"
+  ],
+  "Cloud compute volume creation attempt using Cloud Formation or Terraform": [
+   "T1578",
+   "T1530"
+  ],
+  "Cloud email infrastructure enumeration activity": [
+   "T1580",
+   "T1526"
+  ],
+  "Cloud email sending was enabled": [
+   "T1586.002"
+  ],
+  "Cloud email sending was enabled by an unusual identity": [
+   "T1586.002"
+  ],
+  "Cloud email service activity": [
+   "T1534"
+  ],
+  "Cloud email service entity creation": [
+   "T1534"
+  ],
+  "Cloud identity reached a highly unusual throttling API rate": [
+   "T1498"
+  ],
+  "Cloud identity reached a throttling API rate": [
+   "T1498"
+  ],
+  "Cloud identity reached an unusual throttling API rate": [
+   "T1498"
+  ],
+  "Cloud identity reached an unusual throttling API rate in the cloud project": [
+   "T1498"
+  ],
+  "Cloud IMDS access followed by remote token usage": [
+   "T1190",
+   "T1552"
+  ],
+  "Cloud impersonation attempt by unusual identity type": [
+   "T1078",
+   "T1199"
+  ],
+  "Cloud impersonation attempt of a management role by unusual identity type": [
+   "T1078",
+   "T1199"
+  ],
+  "Cloud infrastructure discovery across multiple AWS services and regions": [
+   "T1580"
+  ],
+  "Cloud infrastructure discovery across multiple AWS services within a single region": [
+   "T1580"
+  ],
+  "Cloud infrastructure discovery across multiple regions": [
+   "T1580"
+  ],
+  "Cloud infrastructure enumeration activity": [
+   "T1580",
+   "T1526"
+  ],
+  "Cloud instance creation attempt": [
+   "T1036",
+   "T1578.002"
+  ],
+  "Cloud instance deletion attempt": [
+   "T1578.003"
+  ],
+  "Cloud instance deletion attempt using Cloud Formation or Terraform": [
+   "T1578.003"
+  ],
+  "Cloud non-user identity performed multiple actions that were denied": [
+   "T1087",
+   "T1069"
+  ],
+  "Cloud Organizational policy was created or modified": [
+   "T1685",
+   "T1484"
+  ],
+  "Cloud penetration testing tool activity": [
+   "T1204"
+  ],
+  "Cloud penetration testing tool activity by Azure application": [
+   "T1204"
+  ],
+  "Cloud penetration testing tool usage attempt": [
+   "T1204"
+  ],
+  "Cloud resource logging was disabled": [
+   "T1685.002"
+  ],
+  "Cloud resource logging was disabled - failed attempt": [
+   "T1685.002"
+  ],
+  "Cloud resource logging was disabled on a GCP DB/storage resource": [
+   "T1685.002"
+  ],
+  "Cloud resource logging was disabled on an Azure DB/storage resource": [
+   "T1685.002"
+  ],
+  "Cloud security assessment tool activity": [
+   "T1204"
+  ],
+  "Cloud snapshot created or modified": [
+   "T1537",
+   "T1578",
+   "T1530"
+  ],
+  "Cloud snapshot of a database or storage instance was publicly shared": [
+   "T1537"
+  ],
+  "Cloud snapshot of a database or storage instance was shared public": [
+   "T1537"
+  ],
+  "Cloud snapshot of a database or storage instance was shared with an unknown AWS account": [
+   "T1537"
+  ],
+  "Cloud snapshot was configured for public access": [
+   "T1537",
+   "T1578",
+   "T1530"
+  ],
+  "Cloud snapshot was shared with an unusual AWS account(s)": [
+   "T1537",
+   "T1578",
+   "T1530"
+  ],
+  "Cloud storage automatic backup disabled": [
+   "T1490"
+  ],
+  "Cloud storage automatic backup disabled from a CLI": [
+   "T1490"
+  ],
+  "Cloud storage delete protection disabled": [
+   "T1490"
+  ],
+  "Cloud storage delete protection disabled by an unusual identity": [
+   "T1490"
+  ],
+  "Cloud user performed multiple actions that were denied": [
+   "T1087",
+   "T1069"
+  ],
+  "Cloud Watch alarm deletion": [
+   "T1685"
+  ],
+  "CloudTrail logging deletion": [
+   "T1685",
+   "T1685.002"
+  ],
+  "Command execution via AWS SSM": [
+   "T1651",
+   "T1021.008"
+  ],
+  "Compute activity in dormant cloud region": [
+   "T1535"
+  ],
+  "Compute activity in dormant cloud region by a compromised AWS access key": [
+   "T1535"
+  ],
+  "Compute activity in dormant cloud region from a non-VPN IP address": [
+   "T1535"
+  ],
+  "Conditional Access policy removed": [
+   "T1556.009"
+  ],
+  "Credentials were added to Azure application": [
+   "T1098.001"
+  ],
+  "Data encryption was disabled": [
+   "T1600",
+   "T1685"
+  ],
+  "Data exfiltration from cloud database": [
+   "T1530",
+   "T1020"
+  ],
+  "Data exfiltration from cloud database containing sensitive data from a production account toa foreign account": [
+   "T1530",
+   "T1020"
+  ],
+  "DCSync from a non domain controller": [
+   "T1003.006",
+   "T1207"
+  ],
+  "DCSync from a non domain controller from a non-standard process": [
+   "T1003.006",
+   "T1207"
+  ],
+  "Deletion of AD CS certificate database entries": [
+   "T1070"
+  ],
+  "Deletion of multiple cloud resources": [
+   "T1485"
+  ],
+  "Denied API call by a Kubernetes service account": [
+   "T1204"
+  ],
+  "Denied API call by Kubernetes service account for the first time in the cluster": [
+   "T1204"
+  ],
+  "Device Registration Policy modification": [
+   "T1556"
+  ],
+  "Disable AWS audit logs through Event Selectors": [
+   "T1685.002"
+  ],
+  "Disable encryption operations": [
+   "T1565"
+  ],
+  "Disabled user sent an email": [
+   "T1078.004"
+  ],
+  "Disabled user sent an email as another user": [
+   "T1078.004"
+  ],
+  "Disabled user sent an email on behalf of another user": [
+   "T1078.004"
+  ],
+  "Display text URL differs from actual URL": [
+   "T1566"
+  ],
+  "DKIM Results Lacking Sender Correlation": [
+   "T1684.001"
+  ],
+  "DLP rule match by user for the first time": [
+   "T1213.002",
+   "T1213"
+  ],
+  "DLP sensitive data exposed to external users": [
+   "T1213.002",
+   "T1213"
+  ],
+  "DMARC deviation from historically compliant domain": [
+   "T1684.001"
+  ],
+  "DMARC failed with non-enforcing policy": [
+   "T1684.001"
+  ],
+  "DNS Tunneling": [
+   "T1071",
+   "T1048"
+  ],
+  "Download pattern that resembles Peer to Peer traffic": [
+   "T1071",
+   "T1571",
+   "T1199",
+   "T1566"
+  ],
+  "EBS snapshots were created from an EC2 instance": [
+   "T1530"
+  ],
+  "EBS snapshots were created from an EC2 instance attached one or more volumes with sensitive data": [
+   "T1530"
+  ],
+  "EBS volume attachment attempt": [
+   "T1578"
+  ],
+  "EBS volume attachment attempt for volume with sensitive data": [
+   "T1578"
+  ],
+  "EBS volume attachment attempt using Cloud Formation or Terraform": [
+   "T1578"
+  ],
+  "EBS volume detachment attempt": [
+   "T1578"
+  ],
+  "EBS volume detachment attempt using Cloud Formation or Terraform": [
+   "T1578"
+  ],
+  "EC2 backdoor created with a newly added external SSH or RDP access by a rarely used identity": [
+   "T1098"
+  ],
+  "EC2 backdoor created with newly added external SSH or RDP access": [
+   "T1098"
+  ],
+  "EC2 instance Amazon machine image was created": [
+   "T1537"
+  ],
+  "EC2 instance creation with admin profile and public IP address": [
+   "T1036",
+   "T1578.002"
+  ],
+  "EC2 instance creation with admin profile, public IP address and external security group": [
+   "T1036",
+   "T1578.002"
+  ],
+  "Email attachment with a potentially malicious file extension": [
+   "T1566",
+   "T1204"
+  ],
+  "Email attachment with multiple extensions": [
+   "T1204.002",
+   "T1036.007"
+  ],
+  "Email attachment with Right-to-Left Override Unicode character": [
+   "T1036.008",
+   "T1204"
+  ],
+  "Email attachment(s) with potentially malicious MIME type": [
+   "T1036.008",
+   "T1204"
+  ],
+  "Email containing a link with an IP address convention was detected": [
+   "T1036",
+   "T1204"
+  ],
+  "Email containing a redirected link": [
+   "T1564",
+   "T1204"
+  ],
+  "Email containing a redirected link with multiple redirections": [
+   "T1564",
+   "T1204"
+  ],
+  "Email contains an attachment flagged by X-Forefront-Antispam-Report as malware due to its file type": [
+   "T1566",
+   "T1684.001",
+   "T1204"
+  ],
+  "Email contains URL delivering high-risk file type": [
+   "T1566.002",
+   "T1204.002"
+  ],
+  "Email executable attachment with multiple executable extensions": [
+   "T1204.002",
+   "T1036.007"
+  ],
+  "Email executable attachment with multiple extensions": [
+   "T1204.002",
+   "T1036.007"
+  ],
+  "Email flagged by X-Forefront-Antispam-Report as a highly confident phishing attempt": [
+   "T1566",
+   "T1684.001",
+   "T1204"
+  ],
+  "Email flagged by X-Forefront-Antispam-Report as impersonating internal communication": [
+   "T1566",
+   "T1684.001",
+   "T1204"
+  ],
+  "Email identified by X-Forefront-Antispam-Report as a phishing attempt": [
+   "T1566",
+   "T1684.001",
+   "T1204"
+  ],
+  "Email impersonates a well-known brand through typosquatting": [
+   "T1566"
+  ],
+  "Email marked as spam and bulk based on Spam Confidence Level and Bulk Complaint Level values": [
+   "T1598",
+   "T1566"
+  ],
+  "Email mimics replies or forwards without an actual ongoing conversation": [
+   "T1566",
+   "T1199"
+  ],
+  "Email sent using an automated system or script detected": [
+   "T1566"
+  ],
+  "Email was received from an unknown address using a public provider domain": [
+   "T1598",
+   "T1566"
+  ],
+  "Email was received from an unknown sender using a disposable domain": [
+   "T1598",
+   "T1566"
+  ],
+  "Email with file-sharing link containing auto-download parameter": [
+   "T1566.002",
+   "T1204.002"
+  ],
+  "Email with Google Apps Script web app URL detected": [
+   "T1566.002",
+   "T1204"
+  ],
+  "Email with high Spam Confidence Level and Bulk Complaint Level values": [
+   "T1598",
+   "T1566"
+  ],
+  "Email with high Spam Confidence Level or Bulk Complaint Level values": [
+   "T1598",
+   "T1566"
+  ],
+  "Email with medium Spam Confidence Level and Bulk Complaint Level values": [
+   "T1598",
+   "T1566"
+  ],
+  "Email with medium Spam Confidence Level or Bulk Complaint Level values": [
+   "T1598",
+   "T1566"
+  ],
+  "Email with URL shortener detected": [
+   "T1564"
+  ],
+  "Empty email from an external sender": [
+   "T1589"
+  ],
+  "Excessive account lockouts on suspicious users": [
+   "T1110",
+   "T1110.003"
+  ],
+  "Excessive user account lockouts": [
+   "T1110",
+   "T1110.003"
+  ],
+  "Excessive user account lockouts from a suspicious source": [
+   "T1110",
+   "T1110.003"
+  ],
+  "Exchange anti-phish policy disabled or removed": [
+   "T1685",
+   "T1566"
+  ],
+  "Exchange audit log disabled": [
+   "T1685",
+   "T1685.002"
+  ],
+  "Exchange compliance search created": [
+   "T1114"
+  ],
+  "Exchange compliance search created for the first time": [
+   "T1114"
+  ],
+  "Exchange DKIM signing configuration disabled": [
+   "T1685",
+   "T1566"
+  ],
+  "Exchange email-hiding inbox rule": [
+   "T1564.008"
+  ],
+  "Exchange email-hiding transport rule": [
+   "T1564.008"
+  ],
+  "Exchange email-hiding transport rule based on message keywords": [
+   "T1564.008"
+  ],
+  "Exchange inbox forwarding rule configured": [
+   "T1114.003",
+   "T1020",
+   "T1114"
+  ],
+  "Exchange inbox forwarding rule configured by a delegate user": [
+   "T1114.003",
+   "T1020",
+   "T1114"
+  ],
+  "Exchange mail to external account matching high severity DLP rules": [
+   "T1114",
+   "T1048"
+  ],
+  "Exchange mailbox audit bypass": [
+   "T1685"
+  ],
+  "Exchange mailbox delegation permissions added": [
+   "T1098.002"
+  ],
+  "Exchange mailbox folder permission modification": [
+   "T1098.002"
+  ],
+  "Exchange mailbox folder permission modification for a default user": [
+   "T1098.002"
+  ],
+  "Exchange malware filter policy removed": [
+   "T1685"
+  ],
+  "Exchange Safe Attachment policy disabled or removed": [
+   "T1685",
+   "T1566.001"
+  ],
+  "Exchange Safe Link policy disabled or removed": [
+   "T1685",
+   "T1566.002"
+  ],
+  "Exchange transport forwarding rule configured": [
+   "T1114.003",
+   "T1020",
+   "T1114"
+  ],
+  "Exchange transport forwarding rule configured by a delegate user": [
+   "T1114.003",
+   "T1020",
+   "T1114"
+  ],
+  "Exchange user mailbox forwarding": [
+   "T1114.003",
+   "T1020",
+   "T1114"
+  ],
+  "Exchange user mailbox forwarding by a delegate user": [
+   "T1114.003",
+   "T1020",
+   "T1114"
+  ],
+  "External email display name impersonation of internal personnel": [
+   "T1684.001"
+  ],
+  "External email display name impersonation of internal personnel, using a public provider": [
+   "T1684.001"
+  ],
+  "External email with a first-seen URL domain(s) in your organization in the last 30 days": [
+   "T1566",
+   "T1204"
+  ],
+  "External email with a single internal recipient hidden in BCC": [
+   "T1566"
+  ],
+  "External email with file-sharing link containing auto-download parameter": [
+   "T1566.002",
+   "T1204.002"
+  ],
+  "External email with only a hidden internal BCC recipient": [
+   "T1566"
+  ],
+  "External email with URL delivers blocked file types": [
+   "T1566.002",
+   "T1204.002"
+  ],
+  "External Exchange inbox forwarding rule configured": [
+   "T1114.003",
+   "T1020",
+   "T1114"
+  ],
+  "External Kubernetes vulnerability scanning tool usage": [
+   "T1610",
+   "T1613"
+  ],
+  "External SaaS file-sharing activity": [
+   "T1530"
+  ],
+  "External user accessed a sensitive SaaS file via anonymous link": [
+   "T1530"
+  ],
+  "External user added a link to a Microsoft Teams chat": [
+   "T1566"
+  ],
+  "External user call via Microsoft Teams": [
+   "T1566.004"
+  ],
+  "External user created a Microsoft Teams conversation and shortly after removed a user from it": [
+   "T1566"
+  ],
+  "External user created a Microsoft Teams conversation with a suspicious user or chat name and shortly after removed a user from it": [
+   "T1566"
+  ],
+  "External user created a Microsoft Teams conversation with suspicious operations": [
+   "T1566"
+  ],
+  "External user invitation to Azure tenant": [
+   "T1098"
+  ],
+  "External user started a Microsoft Teams conversation": [
+   "T1566"
+  ],
+  "External user started a Microsoft Teams conversation and sent a message": [
+   "T1566"
+  ],
+  "Failed AI model usage from a Tor exit node": [
+   "T1090.003"
+  ],
+  "Failed attempt to change KMS key policy": [
+   "T1098",
+   "T1098.001"
+  ],
+  "Failed Connections": [
+   "T1018"
+  ],
+  "Failed Connections with a rare causality and actor processes relations": [
+   "T1018"
+  ],
+  "Failed DNS": [
+   "T1568.002"
+  ],
+  "Failed exec attempt into a Kubernetes Pod": [
+   "T1609"
+  ],
+  "Failed Login For a Long Username With Special Characters": [
+   "T1190"
+  ],
+  "Failed Login For Locked-Out Account": [
+   "T1078"
+  ],
+  "Failed RDS snapshot export attempt to an unknown bucket": [
+   "T1537"
+  ],
+  "Failed Spam Bot Traffic": [
+   "T1496"
+  ],
+  "First Azure AD PowerShell operation for a user": [
+   "T1078"
+  ],
+  "First Azure VM remote command execution on this VM": [
+   "T1651",
+   "T1059.009",
+   "T1021.007"
+  ],
+  "First connection from a country in organization": [
+   "T1586",
+   "T1110.001"
+  ],
+  "First connection from a country in organization via a suspicious IP": [
+   "T1586",
+   "T1110.001"
+  ],
+  "First detection of AD CS ESC vulnerability in certificate template": [
+   "T1649"
+  ],
+  "First seen Azure admin consent to an application": [
+   "T1566",
+   "T1566.002",
+   "T1528",
+   "T1199"
+  ],
+  "First seen Resent-From address in the organization": [
+   "T1566"
+  ],
+  "First SSO access from ASN for user": [
+   "T1078.002"
+  ],
+  "First SSO access from ASN for user - suspicious characteristics detected": [
+   "T1078.002"
+  ],
+  "First SSO access from ASN in organization": [
+   "T1078.002"
+  ],
+  "First SSO access from ASN in organization via a suspicious IP": [
+   "T1078.002"
+  ],
+  "First SSO Resource Access in the Organization": [
+   "T1078.002",
+   "T1526"
+  ],
+  "First successful SSO access from ASN in the organization": [
+   "T1078.002"
+  ],
+  "First successful SSO connection from a country in organization": [
+   "T1586",
+   "T1110.001"
+  ],
+  "First successful VPN access from a country in organization": [
+   "T1586",
+   "T1110.001"
+  ],
+  "First time execution into Kubernetes Pod at the cluster-level": [
+   "T1609"
+  ],
+  "First time seen deleting a GCP Storage Bucket containing sensitive data": [
+   "T1485"
+  ],
+  "First time SSO authentication by a service account": [
+   "T1078.002"
+  ],
+  "First time Successful SSO sign-in via suspicious tunnel operator for user": [
+   "T1090.003",
+   "T1078"
+  ],
+  "First VPN access attempt from a country in organization": [
+   "T1586",
+   "T1110.001"
+  ],
+  "First VPN access from ASN for user": [
+   "T1078.002"
+  ],
+  "First VPN access from ASN in organization": [
+   "T1078.002"
+  ],
+  "First-seen email from mailbox owner to external recipient's address in the last 30 days": [
+   "T1048"
+  ],
+  "First-seen Resent-From address from a public email provider": [
+   "T1566"
+  ],
+  "First-seen Resent-From distribution list in the organization": [
+   "T1566"
+  ],
+  "First-seen Resent-From internal address in the organization": [
+   "T1566"
+  ],
+  "First-time attachment exchange": [
+   "T1566.001",
+   "T1204.002"
+  ],
+  "First-time directory sync of an on-premises domain user to an existing cloud account": [
+   "T1078"
+  ],
+  "First-time email from mailbox owner to the external recipient's domain in the last 30 days": [
+   "T1048"
+  ],
+  "First-time email from organization with the external recipient in the last 30 days": [
+   "T1048"
+  ],
+  "First-time email from organization's domain to the external recipient in the last 30 days": [
+   "T1048"
+  ],
+  "First-time email from organization's domain with the external recipient's domain in the last 30 days": [
+   "T1048"
+  ],
+  "First-time email to the disposable domain": [
+   "T1048"
+  ],
+  "First-time outbound email from mailbox owner to multiple external recipients without any internal recipients in the last 30 days": [
+   "T1048"
+  ],
+  "Foreign account was granted permissions to S3 bucket via resource-based policy": [
+   "T1537"
+  ],
+  "Foreign account was granted permissions to S3 bucket via resource-based policy with suspicious indicators": [
+   "T1537"
+  ],
+  "From / Reply-To domain mismatch redirecting replies to a disposable email domain": [
+   "T1566"
+  ],
+  "From / Reply-To domain mismatch redirecting replies to a public email domain": [
+   "T1566"
+  ],
+  "From / Reply-To domain mismatch with a first-seen cross-organization redirect": [
+   "T1566"
+  ],
+  "FTP Connection Using an Anonymous Login or Default Credentials": [
+   "T1110",
+   "T1078"
+  ],
+  "GCP administrative role granted to a cloud identity": [
+   "T1098",
+   "T1098.003"
+  ],
+  "GCP data asset shared public": [
+   "T1685"
+  ],
+  "GCP Firewall Rule creation": [
+   "T1686.001"
+  ],
+  "GCP Firewall Rule Modification": [
+   "T1686.001"
+  ],
+  "GCP IAM deny policy creation": [
+   "T1531"
+  ],
+  "GCP IAM Role Deletion": [
+   "T1531"
+  ],
+  "GCP IAM Service Account Key Deletion": [
+   "T1531"
+  ],
+  "GCP Logging Bucket Deletion": [
+   "T1685",
+   "T1685.002"
+  ],
+  "GCP logging sink deletion": [
+   "T1685",
+   "T1685.002"
+  ],
+  "GCP logging sink modification": [
+   "T1685",
+   "T1685.002"
+  ],
+  "GCP Pub/Sub Subscription Deletion": [
+   "T1489"
+  ],
+  "GCP Pub/Sub Topic Deletion": [
+   "T1489"
+  ],
+  "GCP sensitive Cloud Run role granted": [
+   "T1098",
+   "T1098.003"
+  ],
+  "GCP sensitive compute role granted": [
+   "T1098",
+   "T1098.003"
+  ],
+  "GCP sensitive Deployment Manager role granted": [
+   "T1098",
+   "T1098.003"
+  ],
+  "GCP sensitive Functions role granted": [
+   "T1098",
+   "T1098.003"
+  ],
+  "GCP sensitive IAM role granted": [
+   "T1098",
+   "T1098.003"
+  ],
+  "GCP sensitive role granted to group": [
+   "T1098",
+   "T1098.003"
+  ],
+  "GCP sensitive Secret Manager role granted": [
+   "T1098",
+   "T1098.003"
+  ],
+  "GCP sensitive storage role granted": [
+   "T1098",
+   "T1098.003"
+  ],
+  "GCP Service Account creation": [
+   "T1136"
+  ],
+  "GCP Service Account Deletion": [
+   "T1531"
+  ],
+  "GCP Service Account Disable": [
+   "T1531"
+  ],
+  "GCP service account impersonation attempt": [
+   "T1078.004",
+   "T1548.005",
+   "T1199"
+  ],
+  "GCP Service Account key creation": [
+   "T1098.001"
+  ],
+  "GCP set IAM policy activity": [
+   "T1098",
+   "T1098.003"
+  ],
+  "GCP Storage Bucket Configuration Modification": [
+   "T1565.001"
+  ],
+  "GCP Storage Bucket containing sensitive data was deleted": [
+   "T1485"
+  ],
+  "GCP Storage Bucket deletion": [
+   "T1485"
+  ],
+  "GCP Storage Bucket Permissions Modification": [
+   "T1222"
+  ],
+  "GCP Virtual Private Cloud (VPC) Network Deletion": [
+   "T1498"
+  ],
+  "GCP Virtual Private Network Route Creation": [
+   "T1498"
+  ],
+  "GCP Virtual Private Network Route Deletion": [
+   "T1498"
+  ],
+  "GCP VPC Firewall Rule Deletion": [
+   "T1686.001"
+  ],
+  "Google Workspace - A user logged in at an unusual time via SSO": [
+   "T1078"
+  ],
+  "Google Workspace - First SSO access from ASN for user": [
+   "T1078.002"
+  ],
+  "Google Workspace - First SSO access from ASN in organization": [
+   "T1078.002"
+  ],
+  "Google Workspace - Suspicious SSO access from ASN": [
+   "T1078.002"
+  ],
+  "Granting Access to an Account": [
+   "T1078",
+   "T1552",
+   "T1556",
+   "T1003",
+   "T1110",
+   "T1606"
+  ],
+  "Hidden HTML elements detected in the email": [
+   "T1566",
+   "T1027"
+  ],
+  "High Volume Unusual SSH activity that resembles SSH proxy": [
+   "T1090.001"
+  ],
+  "High-severity DLP sensitive data exposed to external users": [
+   "T1213.002",
+   "T1213"
+  ],
+  "High-volume resent emails from various sources": [
+   "T1566.003"
+  ],
+  "High-volume resent emails from various sources (massive scale)": [
+   "T1566.003"
+  ],
+  "High-volume sender domain with per-message sender randomization": [
+   "T1566"
+  ],
+  "High-volume sender name reuse (multiple domains)": [
+   "T1566"
+  ],
+  "High-volume sender name reuse (one domain)": [
+   "T1566"
+  ],
+  "Highly suspicious port scan": [
+   "T1046"
+  ],
+  "HTTP with suspicious characteristics": [
+   "T1102",
+   "T1567"
+  ],
+  "HTTP with suspicious characteristics that always fails": [
+   "T1102",
+   "T1567"
+  ],
+  "HTTP with suspicious characteristics to an IP address": [
+   "T1102",
+   "T1567"
+  ],
+  "HTTP with suspicious characteristics which is repetitive": [
+   "T1102",
+   "T1567"
+  ],
+  "IAM Enumeration sequence": [
+   "T1087",
+   "T1069",
+   "T1526"
+  ],
+  "IAM Enumeration sequence executed from a cloud Internet facing instance": [
+   "T1087",
+   "T1069",
+   "T1526"
+  ],
+  "IAM inline policy was added to group": [
+   "T1098.003"
+  ],
+  "IAM inline policy was added to role": [
+   "T1098.003"
+  ],
+  "IAM inline policy was added to user": [
+   "T1098.003"
+  ],
+  "IAM instance profile associations were described": [
+   "T1580"
+  ],
+  "IAM instance profile was associated with EC2 instance": [
+   "T1098.003"
+  ],
+  "IAM instance profile was created": [
+   "T1098.003"
+  ],
+  "IAM instance profile was replaced for EC2 instance": [
+   "T1098.003"
+  ],
+  "IAM policy default version was changed": [
+   "T1098.003"
+  ],
+  "IAM policy version was created": [
+   "T1098.003"
+  ],
+  "IAM policy was attached to group": [
+   "T1098.003"
+  ],
+  "IAM policy was attached to role": [
+   "T1098.003"
+  ],
+  "IAM role trust policy modification": [
+   "T1098.003"
+  ],
+  "IAM role was created": [
+   "T1098.003"
+  ],
+  "IAM role-attached managed policies were listed": [
+   "T1087.004"
+  ],
+  "IAM User added to an IAM group": [
+   "T1078.004",
+   "T1098.003"
+  ],
+  "Identity assigned an Azure AD Administrator Role": [
+   "T1098.003"
+  ],
+  "Identity assigned an Azure AD Administrator Role by an Application": [
+   "T1098.003"
+  ],
+  "Identity executed into a Kubernetes namespace for the first time": [
+   "T1609"
+  ],
+  "Identity executed into a Kubernetes Pod for the first time": [
+   "T1609"
+  ],
+  "Identity executed into Kubernetes Pod for the first time": [
+   "T1609"
+  ],
+  "Impossible travel by a cloud identity": [
+   "T1078.004"
+  ],
+  "Impossible travel by an unusual cloud identity": [
+   "T1078.004"
+  ],
+  "Impossible traveler - non-interactive SSO authentication": [
+   "T1586",
+   "T1110.001"
+  ],
+  "Impossible traveler - SSO": [
+   "T1586",
+   "T1110.001"
+  ],
+  "Impossible traveler - VPN": [
+   "T1586",
+   "T1110.001"
+  ],
+  "Increase in Job-Related Site Visits": [
+   "T1593"
+  ],
+  "Indicate Insider Threat Activity": [
+   "T1657"
+  ],
+  "Initial person-to-person email contact": [
+   "T1566"
+  ],
+  "Instance SSH keys were modified for the first time in the cloud provider": [
+   "T1098.004",
+   "T1021.007",
+   "T1021.008"
+  ],
+  "Intense SSO failures": [
+   "T1078",
+   "T1110.003",
+   "T1110.001"
+  ],
+  "Intense SSO failures with suspicious characteristics": [
+   "T1078",
+   "T1110.003",
+   "T1110.001"
+  ],
+  "Internal address failed authentication": [
+   "T1684.001"
+  ],
+  "Internal domain SPF deviation": [
+   "T1684.001"
+  ],
+  "Internal email with a first-seen URL domain(s) in your organization in the last 30 days": [
+   "T1566",
+   "T1204"
+  ],
+  "Invalid SAML Detected": [
+   "T1606.002"
+  ],
+  "IP Rotation Pattern in SSO Spray": [
+   "T1110.003",
+   "T1110.001",
+   "T1586"
+  ],
+  "Kerberos Pre-Auth Failures by Host": [
+   "T1110"
+  ],
+  "Kerberos Pre-Auth Failures by User and Host": [
+   "T1110"
+  ],
+  "Kerberos User Enumeration": [
+   "T1087"
+  ],
+  "Key credential attribute addition": [
+   "T1556"
+  ],
+  "Key credential attribute modification": [
+   "T1556"
+  ],
+  "KMS key policy was changed": [
+   "T1098",
+   "T1098.001"
+  ],
+  "KMS key policy was modified to include a foreign principal": [
+   "T1486",
+   "T1485"
+  ],
+  "Known domain DKIM deviation": [
+   "T1684.001"
+  ],
+  "Known domain SPF deviation": [
+   "T1684.001"
+  ],
+  "Kubernetes admission controller activity": [
+   "T1078",
+   "T1552.007"
+  ],
+  "Kubernetes cluster events deletion": [
+   "T1685"
+  ],
+  "Kubernetes enumeration activity": [
+   "T1613",
+   "T1526"
+  ],
+  "Kubernetes mutating admission controller was used in the cluster for the first time": [
+   "T1078",
+   "T1552.007"
+  ],
+  "Kubernetes mutating admission controller was used in the organization for the first time": [
+   "T1078",
+   "T1552.007"
+  ],
+  "Kubernetes network policy modification": [
+   "T1498"
+  ],
+  "Kubernetes Pod Created with host Inter Process Communications (IPC) namespace": [
+   "T1611",
+   "T1610"
+  ],
+  "Kubernetes Pod Created with host Inter Process Communications (IPC) namespace for the first time by the identity": [
+   "T1611",
+   "T1610"
+  ],
+  "Kubernetes Pod Created with host Inter Process Communications (IPC) namespace for the first time in the cluster": [
+   "T1611",
+   "T1610"
+  ],
+  "Kubernetes Pod Created with host Inter Process Communications (IPC) namespace for the first time in the namespace": [
+   "T1611",
+   "T1610"
+  ],
+  "Kubernetes Pod created with host process ID (PID) namespace": [
+   "T1611",
+   "T1610"
+  ],
+  "Kubernetes Pod created with host process ID (PID) namespace for the first time by the identity": [
+   "T1611",
+   "T1610"
+  ],
+  "Kubernetes Pod created with host process ID (PID) namespace for the first time in the cluster": [
+   "T1611",
+   "T1610"
+  ],
+  "Kubernetes Pod created with host process ID (PID) namespace for the first time in the namespace": [
+   "T1611",
+   "T1610"
+  ],
+  "Kubernetes Pod Created With Sensitive Volume": [
+   "T1611",
+   "T1610"
+  ],
+  "Kubernetes Pod Created With Sensitive Volume for the first time by the identity": [
+   "T1611",
+   "T1610"
+  ],
+  "Kubernetes Pod Created With Sensitive Volume for the first time in the cluster": [
+   "T1611",
+   "T1610"
+  ],
+  "Kubernetes Pod Created With Sensitive Volume for the first time in the namespace": [
+   "T1611",
+   "T1610"
+  ],
+  "Kubernetes pod creation from unknown container image registry": [
+   "T1610"
+  ],
+  "Kubernetes pod creation from unusual container image registry": [
+   "T1610"
+  ],
+  "Kubernetes pod creation with host network": [
+   "T1611",
+   "T1610"
+  ],
+  "Kubernetes pod creation with host network for the first time by the identity": [
+   "T1611",
+   "T1610"
+  ],
+  "Kubernetes pod creation with host network for the first time in the cluster": [
+   "T1611",
+   "T1610"
+  ],
+  "Kubernetes pod creation with host network for the first time in the namespace": [
+   "T1611",
+   "T1610"
+  ],
+  "Kubernetes Privileged Pod Creation": [
+   "T1611",
+   "T1610"
+  ],
+  "Kubernetes Privileged Pod Creation for the first time by the identity": [
+   "T1611",
+   "T1610"
+  ],
+  "Kubernetes Privileged Pod Creation for the first time in the cluster": [
+   "T1611",
+   "T1610"
+  ],
+  "Kubernetes Privileged Pod Creation for the first time in the namespace": [
+   "T1611",
+   "T1610"
+  ],
+  "Kubernetes RBAC enumeration": [
+   "T1069",
+   "T1069.003"
+  ],
+  "Kubernetes RBAC enumeration by an unfamiliar client": [
+   "T1069",
+   "T1069.003"
+  ],
+  "Kubernetes RBAC enumeration by an unfamiliar client that also modifies RBAC": [
+   "T1069",
+   "T1069.003"
+  ],
+  "Kubernetes secrets enumeration across all namespaces": [
+   "T1552.007"
+  ],
+  "Kubernetes secrets enumeration for the first time": [
+   "T1552.007"
+  ],
+  "Kubernetes service account activity outside the cluster": [
+   "T1078.001"
+  ],
+  "Kubernetes service account activity outside the cluster from non-cloud IP": [
+   "T1078.001"
+  ],
+  "Kubernetes validating admission controller was used in the cluster for the first time": [
+   "T1078",
+   "T1552.007"
+  ],
+  "Kubernetes validating admission controller was used in the organization for the first time": [
+   "T1078",
+   "T1552.007"
+  ],
+  "Kubernetes vulnerability scanning tool usage": [
+   "T1610",
+   "T1613"
+  ],
+  "Kubernetes vulnerability scanning tool usage within a pod": [
+   "T1610",
+   "T1613"
+  ],
+  "Large DCSync from a non domain controller": [
+   "T1003.006",
+   "T1207"
+  ],
+  "Large DCSync from a non domain controller by AppID": [
+   "T1003.006",
+   "T1207"
+  ],
+  "Large Upload (FTP)": [
+   "T1048"
+  ],
+  "Large Upload (Generic)": [
+   "T1048"
+  ],
+  "Large Upload (Generic) Lower than 100 MB": [
+   "T1048"
+  ],
+  "Large Upload (Generic) to a Frequently Used Upload Target": [
+   "T1048"
+  ],
+  "Large Upload (HTTPS)": [
+   "T1048"
+  ],
+  "Large Upload (HTTPS) to non-standard port": [
+   "T1048"
+  ],
+  "Large Upload (SMTP)": [
+   "T1048"
+  ],
+  "Local group enumeration": [
+   "T1069.001",
+   "T1069"
+  ],
+  "Local group enumeration for the first time": [
+   "T1069.001",
+   "T1069"
+  ],
+  "Local group enumeration using a builtin Windows binary": [
+   "T1069.001",
+   "T1069"
+  ],
+  "Local user account creation": [
+   "T1078.003"
+  ],
+  "Local user account creation by a machine account": [
+   "T1078.003"
+  ],
+  "Log enumeration via cloud native logging service": [
+   "T1654"
+  ],
+  "Log enumeration via cloud native logging service invoked by an identity for the first time": [
+   "T1654"
+  ],
+  "Logging was impaired via external encryption key": [
+   "T1565",
+   "T1685"
+  ],
+  "Machine Account NTLM Relay": [
+   "T1557.001",
+   "T1550.002"
+  ],
+  "Machine account was added to a domain admins group": [
+   "T1078.002"
+  ],
+  "Mailbox Client Access Setting (CAS) changed": [
+   "T1074.001"
+  ],
+  "Mailbox enumeration activity by Azure application": [
+   "T1526"
+  ],
+  "Mailbox enumeration activity by Azure user": [
+   "T1526"
+  ],
+  "Malicious activity had been detected with strong indicators": [
+   "T1566"
+  ],
+  "Masquerading as a default Administrator account": [
+   "T1564.002",
+   "T1078.001",
+   "T1036"
+  ],
+  "Masquerading as a default local account": [
+   "T1564.002",
+   "T1078.001",
+   "T1036"
+  ],
+  "Masquerading as a default local account for the first time": [
+   "T1564.002",
+   "T1078.001",
+   "T1036"
+  ],
+  "Mass deletion of versioned S3 objects": [
+   "T1490",
+   "T1485"
+  ],
+  "Mass deletion of versioned S3 objects deviating from the identity baseline": [
+   "T1490",
+   "T1485"
+  ],
+  "Mass deletion of versioned S3 objects from a bucket containing sensitive data": [
+   "T1490",
+   "T1485"
+  ],
+  "Mass deletion of versioned S3 objects from a production account": [
+   "T1490",
+   "T1485"
+  ],
+  "Massive code file downloads from SaaS service": [
+   "T1530"
+  ],
+  "Massive file downloads from SaaS service": [
+   "T1530"
+  ],
+  "Massive file downloads from SaaS service by terminated user": [
+   "T1530"
+  ],
+  "Massive files deletion in Microsoft SharePoint or OneDrive": [
+   "T1485"
+  ],
+  "Massive files deletion in Microsoft SharePoint or OneDrive with suspicious parameters": [
+   "T1485"
+  ],
+  "Massive files editing in Microsoft SharePoint or OneDrive": [
+   "T1485"
+  ],
+  "Massive files editing in Microsoft SharePoint or OneDrive with suspicious parameters": [
+   "T1485"
+  ],
+  "Massive upload to a rare storage or mail domain": [
+   "T1567",
+   "T1567.002"
+  ],
+  "Massive upload to SaaS service": [
+   "T1567",
+   "T1567.002",
+   "T1074.002"
+  ],
+  "Massive upload to SaaS service by suspicious user": [
+   "T1567",
+   "T1567.002",
+   "T1074.002"
+  ],
+  "Member added to a Windows local security group": [
+   "T1098",
+   "T1078"
+  ],
+  "Member added to the Windows local Administrator group": [
+   "T1098",
+   "T1078"
+  ],
+  "MFA device was removed/deactivated from an IAM user": [
+   "T1685"
+  ],
+  "MFA was disabled for an Azure identity": [
+   "T1556.006"
+  ],
+  "MFA was disabled for an Azure identity regularly by the user": [
+   "T1556.006"
+  ],
+  "Microsoft 365 DLP policy disabled or removed": [
+   "T1685"
+  ],
+  "Microsoft 365 storage services exfiltration activity": [
+   "T1530"
+  ],
+  "Microsoft OneDrive enumeration activity": [
+   "T1526"
+  ],
+  "Microsoft OneNote enumeration activity": [
+   "T1526"
+  ],
+  "Microsoft SharePoint enumeration activity": [
+   "T1526"
+  ],
+  "Microsoft Teams application setup policy was modified": [
+   "T1685",
+   "T1671"
+  ],
+  "Microsoft Teams enumeration activity": [
+   "T1526"
+  ],
+  "Microsoft Teams external communication policy was modified": [
+   "T1685",
+   "T1048"
+  ],
+  "Microsoft Teams external communication policy was modified by an unusual user": [
+   "T1685",
+   "T1048"
+  ],
+  "Microsoft Teams messages were exported from conversation": [
+   "T1213.005"
+  ],
+  "Microsoft Teams messages were exported from conversation by a privileged user for the first time": [
+   "T1213.005"
+  ],
+  "ML artifacts destruction": [
+   "T1485"
+  ],
+  "Modification or Deletion of an Azure Application Gateway Detected": [
+   "T1133"
+  ],
+  "Moniker link detected in URL(s)": [
+   "T1566.002",
+   "T1204.001",
+   "T1187"
+  ],
+  "Multi region enumeration activity": [
+   "T1580",
+   "T1535",
+   "T1526"
+  ],
+  "Multiple Azure AD admin role removals": [
+   "T1531"
+  ],
+  "Multiple cloud snapshots export": [
+   "T1537"
+  ],
+  "Multiple failed AWS assume role attempts": [
+   "T1078.004",
+   "T1548.005",
+   "T1087.004"
+  ],
+  "Multiple failed logins from a single IP": [
+   "T1199",
+   "T1078.004"
+  ],
+  "Multiple failed logins from a single IP by a compromised AWS access key": [
+   "T1199",
+   "T1078.004"
+  ],
+  "Multiple failed logins from an unknown IP": [
+   "T1199",
+   "T1078.004"
+  ],
+  "Multiple mail items were accessed in a short period of time": [
+   "T1114.002"
+  ],
+  "Multiple mail items were accessed in a short period of time with anomalous properties": [
+   "T1114.002"
+  ],
+  "Multiple Okta MFA requests sent to a user": [
+   "T1586",
+   "T1621"
+  ],
+  "Multiple Okta MFA requests sent to a user with unusual characteristics": [
+   "T1586",
+   "T1621"
+  ],
+  "Multiple Resource Access from a New IP via SSO": [
+   "T1078",
+   "T1538",
+   "T1526"
+  ],
+  "Multiple risk indicators for a cloud identity": [
+   "T1078",
+   "T1078.004"
+  ],
+  "Multiple Suspicious FTP Login Attempts": [
+   "T1110",
+   "T1078"
+  ],
+  "Multiple suspicious Unicode characters detected in email": [
+   "T1036",
+   "T1684.001"
+  ],
+  "Multiple suspicious user accounts were created": [
+   "T1136"
+  ],
+  "Multiple TGT requests for users without Kerberos pre-authentication": [
+   "T1558.004"
+  ],
+  "Multiple uncommon SSH Servers with the same Server host key": [
+   "T1557"
+  ],
+  "Multiple user accounts were deleted": [
+   "T1078",
+   "T1531"
+  ],
+  "Multiple users have reported the same suspicious activity": [
+   "T1078"
+  ],
+  "Multiple Weakly-Encrypted Kerberos Tickets Received": [
+   "T1558.003"
+  ],
+  "Near-empty email from an external sender": [
+   "T1589"
+  ],
+  "Network sniffing detected in Cloud environment": [
+   "T1040"
+  ],
+  "New Administrative Behavior": [
+   "T1021"
+  ],
+  "New cloud identity created with administrative policy": [
+   "T1136.003",
+   "T1136",
+   "T1098.001"
+  ],
+  "New FTP Server": [
+   "T1213",
+   "T1078"
+  ],
+  "New FTP Server Accessed Via a Port Scan": [
+   "T1213",
+   "T1078"
+  ],
+  "New FTP Server from an external source": [
+   "T1213",
+   "T1078"
+  ],
+  "New SSH Administrative Behavior": [
+   "T1021"
+  ],
+  "New Teams application published to the organization catalog": [
+   "T1098"
+  ],
+  "Non-browser access to a pastebin-like site": [
+   "T1102"
+  ],
+  "Non-browser access to google sheets API": [
+   "T1102"
+  ],
+  "Non-browser failed access to a pastebin-like site": [
+   "T1102"
+  ],
+  "Non-browser or an uncommon browser access to a pastebin-like site": [
+   "T1102"
+  ],
+  "NTLM Hash Harvesting": [
+   "T1003"
+  ],
+  "NTLM Password Spray": [
+   "T1110.003"
+  ],
+  "NTLM password spray on a sensitive entity": [
+   "T1110.003"
+  ],
+  "NTLM Relay": [
+   "T1557.001",
+   "T1550.002"
+  ],
+  "Numerous emails sent by a single sender to multiple internal recipients": [
+   "T1566"
+  ],
+  "OAuth Token Theft - Potential Session Hijacking Detected from new ASN": [
+   "T1566",
+   "T1204.001",
+   "T1528"
+  ],
+  "Object versioning was disabled": [
+   "T1490"
+  ],
+  "Object versioning was disabled by an unusual identity": [
+   "T1490"
+  ],
+  "Okta account reset password attempt": [
+   "T1078"
+  ],
+  "Okta account unlock": [
+   "T1078"
+  ],
+  "Okta account unlock by admin": [
+   "T1078"
+  ],
+  "Okta account unlock with suspicious characteristics": [
+   "T1078"
+  ],
+  "Okta admin privilege assignment": [
+   "T1098.001"
+  ],
+  "Okta API Token Created": [
+   "T1134.003",
+   "T1059.009",
+   "T1098.001"
+  ],
+  "Okta detected multiple threats from the same IP along with other suspicious characteristics": [
+   "T1078"
+  ],
+  "Okta device assignment": [
+   "T1078"
+  ],
+  "Okta Reported Attack Suspected": [
+   "T1078"
+  ],
+  "Okta Reported Threat Detected": [
+   "T1078"
+  ],
+  "Okta User Session Impersonation": [
+   "T1199"
+  ],
+  "Okta User Session Impersonation with suspicious characteristics": [
+   "T1199"
+  ],
+  "OneDrive file download": [
+   "T1213"
+  ],
+  "OneDrive file upload": [
+   "T1608",
+   "T1608.001"
+  ],
+  "OneDrive folder creation": [
+   "T1074.002"
+  ],
+  "Outbound email contains file-sharing service link sent to external recipient": [
+   "T1567.002"
+  ],
+  "Outbound email includes an external BCC recipient observed for the first time": [
+   "T1048"
+  ],
+  "Outbound email sent to an unknown external BCC recipient with no To or CC addresses": [
+   "T1048"
+  ],
+  "Outbound email to a single address hosted by a public email service provider": [
+   "T1048"
+  ],
+  "Outbound email to an address hosted by a public email service provider": [
+   "T1048"
+  ],
+  "Outbound email to external recipient(s) uses first-seen for organization file-sharing service": [
+   "T1567.002"
+  ],
+  "Outbound email to external recipient(s) uses first-seen for sender file-sharing service": [
+   "T1567.002"
+  ],
+  "Outbound email with a first-seen URL domain(s) in your organization in the last 30 days": [
+   "T1566",
+   "T1204"
+  ],
+  "Owner added to Azure application": [
+   "T1528"
+  ],
+  "Owner was added to Azure application": [
+   "T1098",
+   "T1078"
+  ],
+  "Penetration testing tool activity attempt": [
+   "T1648"
+  ],
+  "Phishing terms obfuscation using Unicode characters detected in email": [
+   "T1036",
+   "T1684.001"
+  ],
+  "PIM privilege member removal": [
+   "T1531"
+  ],
+  "PKINIT TGT authentication request": [
+   "T1550",
+   "T1078"
+  ],
+  "Port Scan": [
+   "T1046"
+  ],
+  "Port scan by suspicious process": [
+   "T1046"
+  ],
+  "Port Sweep": [
+   "T1046"
+  ],
+  "Port Sweep to multiple subnets": [
+   "T1046"
+  ],
+  "Possible BEC Exchange email-hiding inbox rule": [
+   "T1564.008"
+  ],
+  "Possible ConsentFix - OAuth Token Theft Detected": [
+   "T1566",
+   "T1204.001",
+   "T1528"
+  ],
+  "Possible credential path traversal via HTTP request": [
+   "T1083"
+  ],
+  "Possible DCSync by an unusual user": [
+   "T1003.006",
+   "T1207"
+  ],
+  "Possible DCSync from a non domain controller": [
+   "T1003.006",
+   "T1207"
+  ],
+  "Possible DCSync from an internet-facing server": [
+   "T1003.006",
+   "T1207"
+  ],
+  "Possible denial of wallet abusing AI services": [
+   "T1499.003",
+   "T1496"
+  ],
+  "Possible FTP User Scanning Detected": [
+   "T1213",
+   "T1078"
+  ],
+  "Possible Impossible Travel Pattern - SSO": [
+   "T1586",
+   "T1078"
+  ],
+  "Possible Impossible traveler via SSO": [
+   "T1586",
+   "T1110.001"
+  ],
+  "Possible Impossible traveler via VPN": [
+   "T1586",
+   "T1110.001"
+  ],
+  "Possible Insider Threat Activity": [
+   "T1657"
+  ],
+  "Possible IPFS traffic was detected": [
+   "T1048",
+   "T1566"
+  ],
+  "Possible Kerberoasting without SPNs": [
+   "T1558.003"
+  ],
+  "Possible Kerberoasting without SPNs on a sensitive server": [
+   "T1558.003"
+  ],
+  "Possible Kerberos relay attack": [
+   "T1548"
+  ],
+  "Possible multistage attack in Microsoft Teams": [
+   "T1566"
+  ],
+  "Possible path traversal via HTTP request": [
+   "T1083"
+  ],
+  "Possible path traversal via HTTP request from a TOR exit node": [
+   "T1083"
+  ],
+  "Possible phishing attack via Microsoft Teams": [
+   "T1566"
+  ],
+  "Possible Privilege Escalation using Delegated MSA account": [
+   "T1098"
+  ],
+  "Possible Privilege Escalation using Delegated MSA account attempt": [
+   "T1098"
+  ],
+  "Possible sensitive path traversal via HTTP request": [
+   "T1083"
+  ],
+  "Possible shadow credentials addition": [
+   "T1556"
+  ],
+  "Possible use of IPFS was detected": [
+   "T1048",
+   "T1566"
+  ],
+  "Possible VPN login attempt by disabled user": [
+   "T1078.002"
+  ],
+  "Potential Brand Impersonation has been detected": [
+   "T1566"
+  ],
+  "Potential Business Email Compromise has been detected": [
+   "T1566"
+  ],
+  "Potential creation of persistent cloud credentials": [
+   "T1098.001",
+   "T1606",
+   "T1550.001"
+  ],
+  "Potential DCSync by an unusual user": [
+   "T1003.006",
+   "T1207"
+  ],
+  "Potential denial of wallet abusing AI services": [
+   "T1499.003",
+   "T1496"
+  ],
+  "Potential Exfiltration has been detected": [
+   "T1566"
+  ],
+  "Potential extraction of NAA Account Credentials in Microsoft Configuration Manager": [
+   "T1552",
+   "T1140",
+   "T1555"
+  ],
+  "Potential masquerading as a power user account": [
+   "T1564.002",
+   "T1078.001",
+   "T1036"
+  ],
+  "Potential Okta access limit breach": [
+   "T1119",
+   "T1078"
+  ],
+  "Potential phishing attack via Microsoft Teams has been detected": [
+   "T1566"
+  ],
+  "Potential phishing attack with post compromise activities in Microsoft Teams has been detected": [
+   "T1566"
+  ],
+  "Potential phishing attack with post compromise stages had been detected": [
+   "T1566"
+  ],
+  "Potential Phishing has been detected": [
+   "T1566"
+  ],
+  "Potential Spear Phishing has been detected": [
+   "T1566"
+  ],
+  "Potential spoofing of internal domain spotted": [
+   "T1566",
+   "T1684.001"
+  ],
+  "Potential Targeted SSO Password Spray Activity Detected": [
+   "T1110.003",
+   "T1110.001",
+   "T1586"
+  ],
+  "PowerShell Initiates a Network Connection to GitHub": [
+   "T1059.001"
+  ],
+  "PowerShell Initiates a Network Connection to GitHub from a sensitive server": [
+   "T1059.001"
+  ],
+  "PowerShell used to export mailbox contents": [
+   "T1074.001"
+  ],
+  "PowerShell used to remove mailbox export request logs": [
+   "T1059.001"
+  ],
+  "Previously unseen GCP principal was bound to cloud snapshot": [
+   "T1537",
+   "T1578",
+   "T1530"
+  ],
+  "Privileged certificate request via certificate template": [
+   "T1078.002"
+  ],
+  "Privileged role used by Azure application": [
+   "T1098.003"
+  ],
+  "Punycode characters detected in URL(s)": [
+   "T1036",
+   "T1204"
+  ],
+  "QR code detected in the email": [
+   "T1566.002"
+  ],
+  "Quarantined email released to recipients": [
+   "T1566"
+  ],
+  "Random-Looking Domain Names": [
+   "T1568.002"
+  ],
+  "Rapid high-volume sender name reuse (multiple domains)": [
+   "T1566"
+  ],
+  "Rapid high-volume sender name reuse (one domain)": [
+   "T1566"
+  ],
+  "Rapid sender name reuse (multiple domains)": [
+   "T1566"
+  ],
+  "Rapid sender name reuse (one domain)": [
+   "T1566"
+  ],
+  "Rare access to known advertising domains": [
+   "T1071",
+   "T1176.001"
+  ],
+  "Rare access to known advertising domains from a Rare User Agent": [
+   "T1071",
+   "T1176.001"
+  ],
+  "Rare and sensitive NTLM authentication with machine account": [
+   "T1187"
+  ],
+  "Rare AppID usage to a rare destination": [
+   "T1071",
+   "T1571"
+  ],
+  "Rare AppID usage to a rare destination from an internet-facing server": [
+   "T1071",
+   "T1571"
+  ],
+  "Rare AppID usage to a rare destination using an unsigned process": [
+   "T1071",
+   "T1571"
+  ],
+  "Rare connection to external IP address or host by a java application using LDAP protocol": [
+   "T1071"
+  ],
+  "Rare connection to external IP address or host by a java application using RMI-IIOP protocol": [
+   "T1071"
+  ],
+  "Rare connection to external IP address or host by an application using RMI-IIOP or LDAP protocol": [
+   "T1071"
+  ],
+  "Rare Country Login - Impossible Traveler (SSO)": [
+   "T1586",
+   "T1078"
+  ],
+  "Rare DCOM RPC activity": [
+   "T1021.003"
+  ],
+  "Rare DLP rule match by user": [
+   "T1213.002",
+   "T1213"
+  ],
+  "Rare LDAP enumeration": [
+   "T1087"
+  ],
+  "Rare machine account creation": [
+   "T1136"
+  ],
+  "Rare Microsoft 365 DLP policy removal": [
+   "T1685"
+  ],
+  "Rare MS-Update Server was detected": [
+   "T1199"
+  ],
+  "Rare MS-Update traffic over HTTP": [
+   "T1210"
+  ],
+  "Rare non-browser access to a pastebin-like site": [
+   "T1102"
+  ],
+  "Rare non-interactive SSO authentication by a service account": [
+   "T1078.002"
+  ],
+  "Rare NTLM Access By User To Host": [
+   "T1550"
+  ],
+  "Rare NTLM Usage by User": [
+   "T1550"
+  ],
+  "Rare privileged group addition and removal": [
+   "T1098",
+   "T1078"
+  ],
+  "Rare process created an SSH session to a domain with an uncommon TLD": [
+   "T1071"
+  ],
+  "Rare process created an SSH session to an external host": [
+   "T1071"
+  ],
+  "Rare process created an SSH session to an globally uncommon external host": [
+   "T1071"
+  ],
+  "Rare process created an SSH session to an uncommon cloud resource": [
+   "T1071"
+  ],
+  "Rare process created an SSH session to an uncommon external host": [
+   "T1071"
+  ],
+  "Rare RDP session to a remote host": [
+   "T1021.001"
+  ],
+  "Rare Remote Service (SVCCTL) RPC activity": [
+   "T1021"
+  ],
+  "Rare remote service change or creation via Remote Service (SVCCTL) RPC interface": [
+   "T1021"
+  ],
+  "Rare remote service creation and initiation via Remote Service (SVCCTL) RPC interface": [
+   "T1021"
+  ],
+  "Rare remote task creation via Scheduled Task RPC interface": [
+   "T1021",
+   "T1053"
+  ],
+  "Rare remote task registration and creation via Scheduled Task RPC interface": [
+   "T1021",
+   "T1053"
+  ],
+  "Rare Scheduled Task RPC activity": [
+   "T1021",
+   "T1053"
+  ],
+  "Rare Scheduled Task RPC activity from a rarely seen host": [
+   "T1021",
+   "T1053"
+  ],
+  "Rare SMB session to a remote host": [
+   "T1021"
+  ],
+  "Rare SMTP/S Session": [
+   "T1048"
+  ],
+  "Rare successful guest invitation in the organization": [
+   "T1078"
+  ],
+  "Rare unverified domain addition to Azure AD": [
+   "T1098.001"
+  ],
+  "Rare VPN login by an administrative service account": [
+   "T1078.002"
+  ],
+  "Rare VPN login with a machine account": [
+   "T1078.002"
+  ],
+  "Rare Windows Remote Management (WinRM) HTTP Activity": [
+   "T1021"
+  ],
+  "Rarely seen sender address in the organization": [
+   "T1598",
+   "T1566"
+  ],
+  "Rarely seen sender domain in the organization": [
+   "T1598",
+   "T1566"
+  ],
+  "RDP from an unmanaged endpoint in a typically managed subnet": [
+   "T1021.001"
+  ],
+  "RDP from an unmanaged endpoint in a typically managed subnet with a significantly higher number of managed endpoints in the subnet": [
+   "T1021.001"
+  ],
+  "Recently configured Exchange anti-phish policy disabled or removed": [
+   "T1685",
+   "T1566"
+  ],
+  "Recurring access to rare domain": [
+   "T1071"
+  ],
+  "Recurring access to rare IP": [
+   "T1095"
+  ],
+  "Recurring rare domain access to dynamic DNS domain": [
+   "T1071"
+  ],
+  "Remote command line usage of AWS Lambda's role": [
+   "T1528",
+   "T1552",
+   "T1078.004"
+  ],
+  "Remote usage of an App engine Service Account token": [
+   "T1528",
+   "T1552"
+  ],
+  "Remote usage of an AWS service token": [
+   "T1528",
+   "T1550.001",
+   "T1552",
+   "T1078.004"
+  ],
+  "Remote usage of an Azure Automation Account's Managed Identity token": [
+   "T1528",
+   "T1552"
+  ],
+  "Remote usage of an Azure Function App's Managed Identity token": [
+   "T1528",
+   "T1552"
+  ],
+  "Remote usage of an Azure Managed Identity token": [
+   "T1528",
+   "T1552"
+  ],
+  "Remote usage of an Azure Managed Identity token from an unusual ASN": [
+   "T1528",
+   "T1552"
+  ],
+  "Remote usage of an Azure Managed Identity token from an unusual IP": [
+   "T1528",
+   "T1552"
+  ],
+  "Remote usage of an Azure Service Principal token": [
+   "T1528",
+   "T1552"
+  ],
+  "Remote usage of an Azure Service Principal token from an unusual ASN": [
+   "T1528",
+   "T1552"
+  ],
+  "Remote usage of an Azure Service Principal token from an unusual IP": [
+   "T1528",
+   "T1552"
+  ],
+  "Remote usage of AWS Lambda's role": [
+   "T1528",
+   "T1552",
+   "T1078.004"
+  ],
+  "Remote usage of VM Service Account token": [
+   "T1528",
+   "T1552"
+  ],
+  "Removal of an Azure AD privileged user from an Application or Service Principal": [
+   "T1070"
+  ],
+  "Removal of an Azure Owner from an Application or Service Principal": [
+   "T1070"
+  ],
+  "Repeated quarantine releases from previously quarantined sender": [
+   "T1566"
+  ],
+  "Repeated quarantine releases to mailbox from previously quarantined sender": [
+   "T1566"
+  ],
+  "Repeated quarantine-released emails received by mailbox": [
+   "T1566"
+  ],
+  "Retrieval of cloud compute EC2 instance user data": [
+   "T1119"
+  ],
+  "S3 configuration deletion": [
+   "T1486"
+  ],
+  "SAAS - Email was reported by the user or administrator as a phishing attempt": [
+   "T1566"
+  ],
+  "SAAS - Phishing report with suspicious verdict on internal domain sender": [
+   "T1566"
+  ],
+  "SAAS - Phishing report with with suspicious verdict": [
+   "T1566"
+  ],
+  "SaaS external file sharing to an abnormal domain": [
+   "T1530"
+  ],
+  "SaaS suspicious external domain user activity": [
+   "T1133"
+  ],
+  "Sender name used by multiple addresses across multiple domains": [
+   "T1566"
+  ],
+  "Sender name used by multiple addresses from one domain": [
+   "T1566"
+  ],
+  "Sending unusual file(s) to an external address": [
+   "T1048"
+  ],
+  "Sensitive account password reset attempt": [
+   "T1531"
+  ],
+  "Sensitive account password reset attempt for the first time": [
+   "T1531"
+  ],
+  "Sensitive Exchange mail sent to an external user": [
+   "T1114",
+   "T1048"
+  ],
+  "Sensitive Exchange mail sent to external users": [
+   "T1114",
+   "T1048"
+  ],
+  "Sensitive Exchange sent messages moved to deleted items from unusual source": [
+   "T1070.008"
+  ],
+  "Serial console access was enabled in AWS account": [
+   "T1021.008",
+   "T1021.007"
+  ],
+  "Service ticket request with a spoofed sAMAccountName": [
+   "T1098",
+   "T1078"
+  ],
+  "SES Production Access Requested": [
+   "T1586.002"
+  ],
+  "SES Production Access Requested by an unusual identity": [
+   "T1586.002"
+  ],
+  "SharePoint site collection admin added to personal site": [
+   "T1098.003"
+  ],
+  "SharePoint Site Collection admin group addition": [
+   "T1098.003"
+  ],
+  "Short-lived Azure AD user account": [
+   "T1078"
+  ],
+  "Short-lived hidden user account": [
+   "T1078"
+  ],
+  "Short-lived user account": [
+   "T1078"
+  ],
+  "Single account excessively locked out": [
+   "T1110",
+   "T1110.003"
+  ],
+  "Single IP accessed mail items of multiple users": [
+   "T1114.002"
+  ],
+  "Single IP accessed mail items of multiple users with suspicious characteristics": [
+   "T1114.002"
+  ],
+  "Single suspicious account excessively locked out": [
+   "T1110",
+   "T1110.003"
+  ],
+  "Soft delete of cloud storage configuration was disabled": [
+   "T1490"
+  ],
+  "Soft delete was disabled on a previously compliant cloud storage account": [
+   "T1490"
+  ],
+  "Spam Bot Traffic": [
+   "T1496"
+  ],
+  "SPNs cleared from a machine account": [
+   "T1098",
+   "T1078"
+  ],
+  "SPNs cleared from a machine account for the first time": [
+   "T1098",
+   "T1078"
+  ],
+  "SSO authentication attempt by a honey user": [
+   "T1078"
+  ],
+  "SSO authentication attempt with suspicious characteristics": [
+   "T1078"
+  ],
+  "SSO authentication by a machine account": [
+   "T1078.002"
+  ],
+  "SSO authentication by a machine account from a suspicious IP": [
+   "T1078.002"
+  ],
+  "SSO authentication by a service account": [
+   "T1078.002"
+  ],
+  "SSO authentication by a service account via a suspicious IP": [
+   "T1078.002"
+  ],
+  "SSO Brute Force": [
+   "T1110",
+   "T1110.001",
+   "T1586"
+  ],
+  "SSO Brute Force Activity Observed": [
+   "T1110",
+   "T1110.001",
+   "T1586"
+  ],
+  "SSO Brute Force on a Honey User Account": [
+   "T1110",
+   "T1110.001",
+   "T1586"
+  ],
+  "SSO impossible traveler from a VPN or proxy": [
+   "T1586",
+   "T1110.001"
+  ],
+  "SSO Password Spray": [
+   "T1110.003",
+   "T1110.001",
+   "T1586"
+  ],
+  "SSO Password Spray Activity Observed": [
+   "T1110.003",
+   "T1110.001",
+   "T1586"
+  ],
+  "SSO Password Spray Involving a Honey User": [
+   "T1110.003",
+   "T1110.001",
+   "T1586"
+  ],
+  "SSO Password Spray Threat Detected": [
+   "T1110.003",
+   "T1110.001",
+   "T1586"
+  ],
+  "SSO with abnormal operating system": [
+   "T1078.002"
+  ],
+  "SSO with abnormal user agent": [
+   "T1078.002"
+  ],
+  "SSO with an offensive user agent": [
+   "T1078.002"
+  ],
+  "SSO with new operating system": [
+   "T1078.002"
+  ],
+  "Storage enumeration activity": [
+   "T1619",
+   "T1580"
+  ],
+  "Subdomain Fuzzing": [
+   "T1595.003"
+  ],
+  "Subdomain Fuzzing To a Rare Destination": [
+   "T1595.003"
+  ],
+  "Successful access key creation by an unusual identity type": [
+   "T1098.001"
+  ],
+  "Successful AWS Route53 DNS Resolver query logging configuration deletion by a non-admin identity": [
+   "T1685.002"
+  ],
+  "Successful AWS web ACL deletion by a non-admin identity": [
+   "T1685"
+  ],
+  "Successful cloud impersonation by an unusual identity type": [
+   "T1078",
+   "T1199"
+  ],
+  "Successful CloudTrail logging deletion by a non-admin identity": [
+   "T1685",
+   "T1685.002"
+  ],
+  "Successful CloudTrail logging deletion by an unusual identity": [
+   "T1685",
+   "T1685.002"
+  ],
+  "Successful Network sniffing detected in Cloud environment": [
+   "T1040"
+  ],
+  "Successful SSO authentication from a suspicious tunnel operator": [
+   "T1090.003",
+   "T1078"
+  ],
+  "Successful SSO authentication with suspicious characteristics": [
+   "T1078"
+  ],
+  "Successful SSO Brute Force Threat Detected": [
+   "T1110",
+   "T1110.001",
+   "T1586"
+  ],
+  "Successful SSO sign-in from a suspicious tunnel operator with high-risk characteristics": [
+   "T1090.003",
+   "T1078"
+  ],
+  "Successful unusual guest user invitation": [
+   "T1078"
+  ],
+  "Successful VPN Login Brute Force": [
+   "T1110",
+   "T1586",
+   "T1110.001"
+  ],
+  "Successful VPN Password Spray Threat Detected with unusual characteristics": [
+   "T1110.003",
+   "T1110.001"
+  ],
+  "Sudden spike in outbound email volume": [
+   "T1048",
+   "T1030"
+  ],
+  "Sudden spike in outbound emails sent to external recipients": [
+   "T1048",
+   "T1030"
+  ],
+  "Sudden spike in outbound emails sent to internal recipients": [
+   "T1048",
+   "T1030"
+  ],
+  "Suspicious access of the System Management Container": [
+   "T1590"
+  ],
+  "Suspicious account attribute modification that matches that of a sensitive machine account": [
+   "T1098",
+   "T1078.002"
+  ],
+  "Suspicious account attribute modification that matches that of another account": [
+   "T1098",
+   "T1078.002"
+  ],
+  "Suspicious activity indicating a potential abuse of a cloud-native email service": [
+   "T1204"
+  ],
+  "Suspicious activity indicating a potential abuse of a cloud-native email service involving discovery and weaponization": [
+   "T1204"
+  ],
+  "Suspicious activity indicating a potential abuse of a cloud-native email service involving discovery, weaponization, and impact": [
+   "T1204"
+  ],
+  "Suspicious activity on logging bucket": [
+   "T1685",
+   "T1685.002"
+  ],
+  "Suspicious AI Dataset Download": [
+   "T1565.001"
+  ],
+  "Suspicious AI Dataset Label Modification": [
+   "T1565.001"
+  ],
+  "Suspicious AI Knowledge Base Modification": [
+   "T1565.001"
+  ],
+  "Suspicious AI model usage from a Tor exit node": [
+   "T1090.003"
+  ],
+  "Suspicious API call from a Tor exit node": [
+   "T1090.003",
+   "T1078.004"
+  ],
+  "Suspicious authentication method addition to Azure account": [
+   "T1078"
+  ],
+  "Suspicious authentication method addition to privileged Azure account": [
+   "T1078"
+  ],
+  "Suspicious authentication with Azure Password Hash Sync user": [
+   "T1078",
+   "T1556.007"
+  ],
+  "Suspicious AWS Bedrock AI infrastructure enumeration by an identity with no prior AI activity": [
+   "T1526"
+  ],
+  "Suspicious AWS SSM parameters retrieval activity": [
+   "T1552",
+   "T1530"
+  ],
+  "Suspicious Azure AD Administrator Role assignment": [
+   "T1098.003"
+  ],
+  "Suspicious Azure AD interactive sign-in using PowerShell": [
+   "T1078"
+  ],
+  "Suspicious Azure AD PIM role settings change": [
+   "T1548",
+   "T1078"
+  ],
+  "Suspicious Azure application URI modification": [
+   "T1098",
+   "T1550"
+  ],
+  "Suspicious Azure data transfer by identity": [
+   "T1048"
+  ],
+  "Suspicious Azure enumeration activity": [
+   "T1526"
+  ],
+  "Suspicious brand affiliation detected": [
+   "T1684.001"
+  ],
+  "Suspicious catch-all Exchange email-hiding inbox rule": [
+   "T1564.008"
+  ],
+  "Suspicious certificate issuance with a mismatch": [
+   "T1098",
+   "T1078",
+   "T1649"
+  ],
+  "Suspicious certificate template modification": [
+   "T1649"
+  ],
+  "Suspicious cloud compute instance SSH keys modification": [
+   "T1098.004",
+   "T1021.007",
+   "T1021.008"
+  ],
+  "Suspicious cloud compute instance SSH keys modification attempt": [
+   "T1098.004",
+   "T1021.007",
+   "T1021.008"
+  ],
+  "Suspicious cloud compute instance SSH keys modification attempt by an identity with high administrative activity": [
+   "T1098.004",
+   "T1021.007",
+   "T1021.008"
+  ],
+  "Suspicious cloud compute instance SSH keys modification by a service account": [
+   "T1098.004",
+   "T1021.007",
+   "T1021.008"
+  ],
+  "Suspicious cloud compute serial console access in a project": [
+   "T1021.008",
+   "T1021.007"
+  ],
+  "Suspicious cloud identity impersonation was failed": [
+   "T1078.004",
+   "T1548.005",
+   "T1199"
+  ],
+  "Suspicious cloud identity impersonation was succeeded": [
+   "T1078.004",
+   "T1548.005",
+   "T1199"
+  ],
+  "Suspicious cloud infrastructure enumeration activity": [
+   "T1580",
+   "T1526"
+  ],
+  "Suspicious cloud user data modification attempt followed by VM restart": [
+   "T1651"
+  ],
+  "Suspicious Command Line Interface (CLI) command was executed from a GCP Cloud Build service": [
+   "T1078.004",
+   "T1528",
+   "T1552"
+  ],
+  "Suspicious Command Line Interface (CLI) command was executed from a GCP serverless compute service": [
+   "T1078.004",
+   "T1528",
+   "T1552"
+  ],
+  "Suspicious Conditional Access operation for an identity": [
+   "T1556.009"
+  ],
+  "Suspicious content upload to a known text share website by Non browser process": [
+   "T1102"
+  ],
+  "Suspicious credential operation on an Azure application": [
+   "T1098",
+   "T1550"
+  ],
+  "Suspicious cross projects activity": [
+   "T1199"
+  ],
+  "Suspicious data exfiltration from cloud database": [
+   "T1530",
+   "T1020"
+  ],
+  "Suspicious deletion on CloudTrail logging bucket": [
+   "T1685",
+   "T1685.002"
+  ],
+  "Suspicious deletion on S3 access logs bucket": [
+   "T1685",
+   "T1685.002"
+  ],
+  "Suspicious denied API call by a Kubernetes service account": [
+   "T1204"
+  ],
+  "Suspicious device enrollment to Okta": [
+   "T1098",
+   "T1078"
+  ],
+  "Suspicious DKIM outcome": [
+   "T1684.001"
+  ],
+  "Suspicious DMARC result": [
+   "T1684.001"
+  ],
+  "Suspicious DNS traffic": [
+   "T1071",
+   "T1048"
+  ],
+  "Suspicious DNS traffic with a globally rare DNS query length": [
+   "T1071",
+   "T1048"
+  ],
+  "Suspicious DNS traffic with a rarely seen domain": [
+   "T1071",
+   "T1048"
+  ],
+  "Suspicious dNSHostName attribute change to DC name": [
+   "T1098",
+   "T1078.002"
+  ],
+  "Suspicious domain user account creation": [
+   "T1136.002"
+  ],
+  "Suspicious EBS snapshots deletion": [
+   "T1490"
+  ],
+  "Suspicious Encrypting File System Remote call (EFSRPC) to domain controller": [
+   "T1550.002"
+  ],
+  "Suspicious Entra ID Device Code Authentication Flow": [
+   "T1098",
+   "T1550"
+  ],
+  "Suspicious Entra ID Device Code Authentication Flow from a risky IP address": [
+   "T1098",
+   "T1550"
+  ],
+  "Suspicious Entra ID Device Code Authentication Flow with Entra Identity Protection risk": [
+   "T1098",
+   "T1550"
+  ],
+  "Suspicious Entra ID Device Code Authentication Flow with suspicious characteristics": [
+   "T1098",
+   "T1550"
+  ],
+  "Suspicious Exchange compliance search created": [
+   "T1114"
+  ],
+  "Suspicious Exchange email-hiding inbox rule": [
+   "T1564.008"
+  ],
+  "Suspicious Exchange email-hiding transport rule": [
+   "T1564.008"
+  ],
+  "Suspicious Exchange inbox forwarding rule configured": [
+   "T1114.003",
+   "T1020",
+   "T1114"
+  ],
+  "Suspicious Exchange transport forwarding rule configured": [
+   "T1114.003",
+   "T1020",
+   "T1114"
+  ],
+  "Suspicious Exchange user mailbox forwarding": [
+   "T1114.003",
+   "T1020",
+   "T1114"
+  ],
+  "Suspicious external user activity detected from a domain first seen in the organization": [
+   "T1133"
+  ],
+  "Suspicious extraction of NAA Account Credentials in Microsoft Configuration Manager": [
+   "T1552",
+   "T1140",
+   "T1555"
+  ],
+  "Suspicious failed HTTP request - potential Spring4Shell exploit": [
+   "T1190"
+  ],
+  "Suspicious First-Time AI Dataset Download by Identity": [
+   "T1565.001"
+  ],
+  "Suspicious First-Time AI Model Download by Identity": [
+   "T1530"
+  ],
+  "Suspicious From / Reply-To domain mismatch": [
+   "T1566"
+  ],
+  "Suspicious GCP project level metadata modification": [
+   "T1098.004",
+   "T1021.007",
+   "T1021.008"
+  ],
+  "Suspicious GCP project level metadata modification attempt": [
+   "T1098.004",
+   "T1021.007",
+   "T1021.008"
+  ],
+  "Suspicious GCP project level metadata modification by a service account": [
+   "T1098.004",
+   "T1021.007",
+   "T1021.008"
+  ],
+  "Suspicious heavy allocation of compute resources - possible mining activity": [
+   "T1496",
+   "T1078"
+  ],
+  "Suspicious hidden user created": [
+   "T1136",
+   "T1564.002"
+  ],
+  "Suspicious HTTP parameters detected": [
+   "T1133",
+   "T1505.003"
+  ],
+  "Suspicious HTTP request - potential Spring4Shell exploit": [
+   "T1190"
+  ],
+  "Suspicious ICMP packet": [
+   "T1572"
+  ],
+  "Suspicious ICMP packet that resemble an ICMP redirect attack": [
+   "T1572"
+  ],
+  "Suspicious identity downloaded multiple objects from a backup storage bucket": [
+   "T1530",
+   "T1020"
+  ],
+  "Suspicious identity downloaded multiple objects from a bucket": [
+   "T1530",
+   "T1020"
+  ],
+  "Suspicious identity downloaded multiple objects from a bucket that contains sensitive files": [
+   "T1530",
+   "T1020"
+  ],
+  "Suspicious identity with DevOps behavior downloaded multiple objects from a bucket": [
+   "T1530",
+   "T1020"
+  ],
+  "Suspicious Invalid SAML Detected": [
+   "T1606.002"
+  ],
+  "Suspicious Kubernetes API call from a Tor exit node": [
+   "T1090.003",
+   "T1078.004"
+  ],
+  "Suspicious Kubernetes enumeration activity": [
+   "T1613",
+   "T1526"
+  ],
+  "Suspicious local user account creation": [
+   "T1078.003"
+  ],
+  "Suspicious MFA request reported by a sensitive user in Entra ID": [
+   "T1078"
+  ],
+  "Suspicious MFA request reported by user in Entra ID": [
+   "T1078"
+  ],
+  "Suspicious MFA was disabled for an Azure identity": [
+   "T1556.006"
+  ],
+  "Suspicious ML Model Download": [
+   "T1530"
+  ],
+  "Suspicious modification of the AdminSDHolder's ACL": [
+   "T1098"
+  ],
+  "Suspicious multiple failed AWS assume role attempts": [
+   "T1078.004",
+   "T1548.005",
+   "T1087.004"
+  ],
+  "Suspicious NTLM authentication with machine account": [
+   "T1187"
+  ],
+  "Suspicious objects encryption in an AWS bucket": [
+   "T1486"
+  ],
+  "Suspicious Okta account reset password attempt": [
+   "T1078"
+  ],
+  "Suspicious Okta account unlock by admin": [
+   "T1078"
+  ],
+  "Suspicious Okta Admin App Access Attempt": [
+   "T1098",
+   "T1484",
+   "T1078"
+  ],
+  "Suspicious permission enumeration by a Kubernetes service account": [
+   "T1613"
+  ],
+  "Suspicious PKINIT TGT authentication request": [
+   "T1550",
+   "T1078"
+  ],
+  "Suspicious port scan": [
+   "T1046"
+  ],
+  "Suspicious privileged certificate request denied via certificate template": [
+   "T1078.002"
+  ],
+  "Suspicious privileged certificate request via certificate template": [
+   "T1078.002"
+  ],
+  "Suspicious Rare access to known advertising domains": [
+   "T1071",
+   "T1176.001"
+  ],
+  "Suspicious resource access by Azure application": [
+   "T1526"
+  ],
+  "Suspicious SaaS API call from a Tor exit node": [
+   "T1090.003"
+  ],
+  "Suspicious SaaS API call from a Tor exit node via Mobile Device": [
+   "T1090.003"
+  ],
+  "Suspicious SaaS service file downloads": [
+   "T1530"
+  ],
+  "Suspicious sAMAccountName change": [
+   "T1098",
+   "T1078"
+  ],
+  "Suspicious sAMAccountName change to DC hostname": [
+   "T1098",
+   "T1078"
+  ],
+  "Suspicious secrets dump activity": [
+   "T1552",
+   "T1530",
+   "T1555.006"
+  ],
+  "Suspicious sender address with high-volume sender name rotation": [
+   "T1566"
+  ],
+  "Suspicious sender address with sender name rotation": [
+   "T1566"
+  ],
+  "Suspicious sender exhibiting automated sending patterns": [
+   "T1566"
+  ],
+  "Suspicious sender with high-volume automated sending patterns": [
+   "T1566"
+  ],
+  "Suspicious sending domain with sender address randomization": [
+   "T1566"
+  ],
+  "Suspicious SID History Addition": [
+   "T1134.005"
+  ],
+  "Suspicious SMB connection from domain controller": [
+   "T1550.002"
+  ],
+  "Suspicious SPF Result": [
+   "T1684.001"
+  ],
+  "Suspicious SSH activity that resembles SSH proxy": [
+   "T1090.001"
+  ],
+  "Suspicious SSH Downgrade": [
+   "T1021",
+   "T1689"
+  ],
+  "Suspicious SSO access from ASN": [
+   "T1078.002"
+  ],
+  "Suspicious SSO access from ASN via a suspicious IP": [
+   "T1078.002"
+  ],
+  "Suspicious SSO authentication": [
+   "T1078"
+  ],
+  "Suspicious SSO Login Attempts from Multiple IPs": [
+   "T1110.003",
+   "T1110.001",
+   "T1586"
+  ],
+  "Suspicious theme and sentiment in email": [
+   "T1657"
+  ],
+  "Suspicious Unicode character detected in email": [
+   "T1036",
+   "T1684.001"
+  ],
+  "Suspicious usage of App engine Service Account token": [
+   "T1528",
+   "T1552"
+  ],
+  "Suspicious usage of AWS Lambda's role": [
+   "T1528",
+   "T1552",
+   "T1078.004"
+  ],
+  "Suspicious usage of AWS service token": [
+   "T1528",
+   "T1550.001",
+   "T1552",
+   "T1078.004"
+  ],
+  "Suspicious usage of EC2 token": [
+   "T1528",
+   "T1552",
+   "T1078.004"
+  ],
+  "Suspicious usage of VM Service Account token": [
+   "T1528",
+   "T1552"
+  ],
+  "Suspicious user access to multiple resources via SSO": [
+   "T1078",
+   "T1538",
+   "T1526"
+  ],
+  "Suspicious WPAD queries": [
+   "T1557"
+  ],
+  "TGT request with a spoofed sAMAccountName - Event log": [
+   "T1098",
+   "T1078"
+  ],
+  "The user has made an unusual modification to the Okta Network zone": [
+   "T1685",
+   "T1686.001"
+  ],
+  "Training simulation email detected": [
+   "T1566"
+  ],
+  "Uncommon account or permission command executed on an ESXi host": [
+   "T1059.012"
+  ],
+  "Uncommon Azure Cosmos DB master key read by identity": [
+   "T1552"
+  ],
+  "Uncommon command added an NFS datastore to an ESXi host": [
+   "T1059.012",
+   "T1105",
+   "T1048.003"
+  ],
+  "Uncommon command allowed unsigned binaries to run on an ESXi host": [
+   "T1059",
+   "T1059.012",
+   "T1685"
+  ],
+  "Uncommon command changed an advanced setting on an ESXi host": [
+   "T1059",
+   "T1059.012"
+  ],
+  "Uncommon command changed the root account on an ESXi host": [
+   "T1059.012",
+   "T1098",
+   "T1531"
+  ],
+  "Uncommon command changed the software integrity settings of an ESXi host": [
+   "T1059.012",
+   "T1553",
+   "T1689"
+  ],
+  "Uncommon command changed the syslog configuration of an ESXi host": [
+   "T1059.012",
+   "T1685"
+  ],
+  "Uncommon command changed the system time or time source of an ESXi host": [
+   "T1059.012",
+   "T1070.006"
+  ],
+  "Uncommon command changed the welcome message of an ESXi host": [
+   "T1059.012",
+   "T1491.001"
+  ],
+  "Uncommon command created or changed a local account on an ESXi host": [
+   "T1059.012",
+   "T1098",
+   "T1136.001"
+  ],
+  "Uncommon command destroyed or removed a datastore on an ESXi host": [
+   "T1059",
+   "T1059.012",
+   "T1485",
+   "T1489"
+  ],
+  "Uncommon command detached a storage device or datastore from an ESXi host": [
+   "T1059.012",
+   "T1489",
+   "T1490"
+  ],
+  "Uncommon command enabled shell access on an ESXi host": [
+   "T1059",
+   "T1059.012",
+   "T1021",
+   "T1021.004"
+  ],
+  "Uncommon command executed on a virtualization host": [
+   "T1059",
+   "T1059.012"
+  ],
+  "Uncommon command force-installed software on an ESXi host": [
+   "T1059.012",
+   "T1554"
+  ],
+  "Uncommon command granted administrator rights on an ESXi host": [
+   "T1059.012",
+   "T1098",
+   "T1098.007"
+  ],
+  "Uncommon command hid shell access warnings on an ESXi host": [
+   "T1059",
+   "T1059.012",
+   "T1685"
+  ],
+  "Uncommon command installed a VIB or component on an ESXi host": [
+   "T1059.012",
+   "T1554"
+  ],
+  "Uncommon command installed unsigned software on an ESXi host": [
+   "T1059.012",
+   "T1554"
+  ],
+  "Uncommon command killed a virtual machine process on an ESXi host": [
+   "T1059.012",
+   "T1529"
+  ],
+  "Uncommon command lowered the acceptance level of an ESXi host": [
+   "T1059.012",
+   "T1553"
+  ],
+  "Uncommon command modified the NFS credentials of an ESXi host": [
+   "T1059",
+   "T1059.012"
+  ],
+  "Uncommon command modified the virtual machine inventory on an ESXi host": [
+   "T1059",
+   "T1059.012",
+   "T1564",
+   "T1564.006"
+  ],
+  "Uncommon command mounted a remote NFS share on an ESXi host": [
+   "T1059",
+   "T1059.012",
+   "T1105",
+   "T1048.003"
+  ],
+  "Uncommon command put an ESXi host into maintenance mode": [
+   "T1059",
+   "T1059.012",
+   "T1529",
+   "T1489"
+  ],
+  "Uncommon command queried the VIBs or acceptance level of an ESXi host": [
+   "T1059.012",
+   "T1518"
+  ],
+  "Uncommon command removed a VIB or component from an ESXi host": [
+   "T1059.012",
+   "T1685"
+  ],
+  "Uncommon command removed a virtual machine, its disk, or its snapshots on an ESXi host": [
+   "T1059",
+   "T1059.012",
+   "T1485",
+   "T1490"
+  ],
+  "Uncommon command removed an NFS datastore from an ESXi host": [
+   "T1059",
+   "T1059.012",
+   "T1490"
+  ],
+  "Uncommon command revoked account access on an ESXi host": [
+   "T1059.012",
+   "T1531"
+  ],
+  "Uncommon command shut down, rebooted, or put an ESXi host into maintenance mode": [
+   "T1059.012",
+   "T1529"
+  ],
+  "Uncommon command tampered with log forwarding or retention on an ESXi host": [
+   "T1059.012",
+   "T1685"
+  ],
+  "Uncommon command used to disrupt multiple virtual machines on an ESXi host": [
+   "T1059",
+   "T1059.012",
+   "T1485",
+   "T1490",
+   "T1529"
+  ],
+  "Uncommon command was executed on a device": [
+   "T1059"
+  ],
+  "Uncommon command weakened host security and enabled shell access on an ESXi host": [
+   "T1059",
+   "T1059.012",
+   "T1685",
+   "T1686",
+   "T1021",
+   "T1021.004"
+  ],
+  "Uncommon command weakened host security controls on an ESXi host": [
+   "T1059",
+   "T1059.012",
+   "T1685",
+   "T1686"
+  ],
+  "Uncommon data download from a known text share website through a Non-browser process": [
+   "T1102"
+  ],
+  "Uncommon data upload to a website through a Non-browser process": [
+   "T1102"
+  ],
+  "Uncommon direct host configuration command executed on an ESXi host": [
+   "T1059",
+   "T1059.012"
+  ],
+  "Uncommon direct virtual machine control command executed on an ESXi host": [
+   "T1059",
+   "T1059.012"
+  ],
+  "Uncommon increase in Azure Microsoft Graph API request sizes": [
+   "T1048"
+  ],
+  "Uncommon logging or time configuration command executed on an ESXi host": [
+   "T1059.012"
+  ],
+  "Uncommon network tunnel creation": [
+   "T1572"
+  ],
+  "Uncommon NFS datastore management command executed on an ESXi host": [
+   "T1059",
+   "T1059.012"
+  ],
+  "Uncommon sensitive command was executed on a device": [
+   "T1059"
+  ],
+  "Uncommon software management command executed on an ESXi host": [
+   "T1059.012"
+  ],
+  "Uncommon SSH session was established": [
+   "T1071",
+   "T1571"
+  ],
+  "Uncommon SSH session was established that involved a higher than usual volume": [
+   "T1071",
+   "T1571"
+  ],
+  "Uncommon SSH session was established to a rare internal IP": [
+   "T1071",
+   "T1571"
+  ],
+  "Uncommon SSH session was established to an internal IP": [
+   "T1071",
+   "T1571"
+  ],
+  "Uncommon SSH tunnel to unpopular IP address": [
+   "T1572"
+  ],
+  "Uncommon storage command executed on an ESXi host": [
+   "T1059.012"
+  ],
+  "Uncommon URL domain(s) in your organization detected in email": [
+   "T1566",
+   "T1204"
+  ],
+  "Uncommon virtual machine or host disruption command executed on an ESXi host": [
+   "T1059.012"
+  ],
+  "Uncommon WPAD queries": [
+   "T1557"
+  ],
+  "Uncommon WPAD queries to a external domain": [
+   "T1557"
+  ],
+  "Uncommon WPAD queries using an uncommon port": [
+   "T1557"
+  ],
+  "Unique client computer model was detected via MS-Update protocol": [
+   "T1200"
+  ],
+  "Unrecognized internal address (AAD mismatch)": [
+   "T1566"
+  ],
+  "Unusual access to Microsoft 365 storage services": [
+   "T1526"
+  ],
+  "Unusual access to Microsoft 365 storage services from an uncommon IP": [
+   "T1526"
+  ],
+  "Unusual activity in Okta was reported by a user along with suspicious characteristics": [
+   "T1078"
+  ],
+  "Unusual ADFS Remote Synchronization network connections from non-ADFS server": [
+   "T1606.002",
+   "T1210"
+  ],
+  "Unusual AI dataset modification": [
+   "T1565.001"
+  ],
+  "Unusual AI dataset modification from an internal IP address": [
+   "T1565.001"
+  ],
+  "Unusual AI Knowledge Base Modification": [
+   "T1565.001"
+  ],
+  "Unusual AI model invocation": [
+   "T1059.009"
+  ],
+  "Unusual AI RAG Knowledge Base Modification": [
+   "T1565.001"
+  ],
+  "Unusual allocation attempt of multiple cloud compute resources": [
+   "T1496",
+   "T1078"
+  ],
+  "Unusual allocation of multiple cloud compute resources": [
+   "T1496",
+   "T1078"
+  ],
+  "Unusual app.n8n.cloud URL(s) in email": [
+   "T1566.002",
+   "T1204"
+  ],
+  "Unusual app.n8n.cloud URL(s) in email for organization": [
+   "T1566.002",
+   "T1204"
+  ],
+  "Unusual attachment amount and size in outbound emails": [
+   "T1048"
+  ],
+  "Unusual attachment volume in outbound emails": [
+   "T1048"
+  ],
+  "Unusual attachment volume in outbound emails to a single external recipient": [
+   "T1048"
+  ],
+  "Unusual automated email or script usage detected from a known sender": [
+   "T1566"
+  ],
+  "Unusual AWS Bedrock model access request": [
+   "T1078.004"
+  ],
+  "Unusual AWS CLI/SDK activity": [
+   "T1059.009"
+  ],
+  "Unusual AWS S3 objects deletion": [
+   "T1490",
+   "T1485"
+  ],
+  "Unusual AWS SageMaker notebook access": [
+   "T1059.009"
+  ],
+  "Unusual AWS Secrets Manager discovery": [
+   "T1555.006",
+   "T1526"
+  ],
+  "Unusual AWS SSM association created with inventory collection document": [
+   "T1018",
+   "T1651"
+  ],
+  "Unusual AWS SSM parameters discovery": [
+   "T1555.006",
+   "T1526"
+  ],
+  "Unusual AWS SSM send command": [
+   "T1021.008",
+   "T1651"
+  ],
+  "Unusual AWS systems manager activity": [
+   "T1526",
+   "T1021.007"
+  ],
+  "Unusual Azure account creation by a non-standard account": [
+   "T1098",
+   "T1136"
+  ],
+  "Unusual Azure AD interactive sign-in using PowerShell": [
+   "T1078"
+  ],
+  "Unusual Azure high-volume data transfer": [
+   "T1048"
+  ],
+  "Unusual Azure mailbox rule creation": [
+   "T1114.003",
+   "T1070.008"
+  ],
+  "Unusual Azure Monitor alert rule deletion": [
+   "T1685",
+   "T1059.009"
+  ],
+  "Unusual Azure route table creation or modification": [
+   "T1578",
+   "T1599",
+   "T1021.007"
+  ],
+  "Unusual azure VM extension abuse": [
+   "T1651",
+   "T1059.009",
+   "T1098",
+   "T1685"
+  ],
+  "Unusual Azure VM remote command execution": [
+   "T1651",
+   "T1059.009",
+   "T1021.007"
+  ],
+  "Unusual certificate management activity": [
+   "T1552.004"
+  ],
+  "Unusual certificate operation on an Azure application": [
+   "T1098",
+   "T1550"
+  ],
+  "Unusual Cloud compute instance user data script modification": [
+   "T1651"
+  ],
+  "Unusual cloud email service activity": [
+   "T1534"
+  ],
+  "Unusual cloud identity impersonation": [
+   "T1078.004",
+   "T1548.005",
+   "T1199"
+  ],
+  "Unusual cloud identity impersonation of a management role": [
+   "T1078.004",
+   "T1548.005",
+   "T1199"
+  ],
+  "Unusual cloud transfer service activity": [
+   "T1537"
+  ],
+  "Unusual Command Line Interface (CLI) command was executed from a GCP serverless compute service": [
+   "T1078.004",
+   "T1528",
+   "T1552"
+  ],
+  "Unusual Command Line Interface (CLI) command was executed from an AWS serverless compute service": [
+   "T1078.004",
+   "T1528",
+   "T1552",
+   "T1059.009"
+  ],
+  "Unusual Conditional Access operation for an identity": [
+   "T1556.009"
+  ],
+  "Unusual cross projects activity": [
+   "T1199"
+  ],
+  "Unusual data transfer from multiple Azure tenants": [
+   "T1048"
+  ],
+  "Unusual display name in From header": [
+   "T1598",
+   "T1566"
+  ],
+  "Unusual display name in the From header containing an embedded URL": [
+   "T1598",
+   "T1566"
+  ],
+  "Unusual display name in the From header that is identical to the email address": [
+   "T1598",
+   "T1566"
+  ],
+  "Unusual exec into a Kubernetes Pod": [
+   "T1609"
+  ],
+  "Unusual file-sharing links for mailbox owner": [
+   "T1566.002",
+   "T1204.002"
+  ],
+  "Unusual file-sharing links for organization": [
+   "T1566.002",
+   "T1204.002"
+  ],
+  "Unusual GCP IAM deny policy creation": [
+   "T1531"
+  ],
+  "Unusual hostname for the sending mail server in the email headers": [
+   "T1684.001"
+  ],
+  "Unusual IAM enumeration activity by a non-user Identity": [
+   "T1087",
+   "T1069",
+   "T1526"
+  ],
+  "Unusual IAM resource modification by newly seen IAM user": [
+   "T1098"
+  ],
+  "Unusual Identity and Access Management (IAM) activity": [
+   "T1098.001",
+   "T1078.004"
+  ],
+  "Unusual Identity and Access Management (IAM) activity executed from a cloud Internet facing instance": [
+   "T1098.001",
+   "T1078.004"
+  ],
+  "Unusual key management activity": [
+   "T1552"
+  ],
+  "Unusual KMS key policy modification": [
+   "T1098",
+   "T1098.001"
+  ],
+  "Unusual Kubernetes resource modification by newly seen IAM user": [
+   "T1078.004",
+   "T1485"
+  ],
+  "Unusual Kubernetes secret access": [
+   "T1552.007"
+  ],
+  "Unusual Kubernetes service account activity outside the cluster": [
+   "T1078.001"
+  ],
+  "Unusual ML artifacts destruction": [
+   "T1485"
+  ],
+  "Unusual modification of AI agent": [
+   "T1685"
+  ],
+  "Unusual modification of AI safeguards": [
+   "T1685"
+  ],
+  "Unusual multi-region AWS Resource Explorer searches": [
+   "T1580",
+   "T1087.004"
+  ],
+  "Unusual Network sniffing detected in Cloud environment": [
+   "T1040"
+  ],
+  "Unusual resource access by Azure application": [
+   "T1526"
+  ],
+  "Unusual resource modification by newly seen IAM user": [
+   "T1078.004",
+   "T1485"
+  ],
+  "Unusual resource modification by newly seen IAM user from an uncommon IP": [
+   "T1078.004",
+   "T1485"
+  ],
+  "Unusual Retrieval of cloud compute instance user data": [
+   "T1119"
+  ],
+  "Unusual S3 replication policy to an unknown bucket was created": [
+   "T1537"
+  ],
+  "Unusual secret management activity": [
+   "T1552",
+   "T1555.006"
+  ],
+  "Unusual sender IP subnet": [
+   "T1684.001"
+  ],
+  "Unusual sender IP subnet associated with infrastructure or tunneling services": [
+   "T1684.001"
+  ],
+  "Unusual sender IP subnet associated with internal sender": [
+   "T1684.001"
+  ],
+  "Unusual sensitive user account enablement": [
+   "T1098"
+  ],
+  "Unusual sensitive user account unlock": [
+   "T1078"
+  ],
+  "Unusual SSH Activity": [
+   "T1572"
+  ],
+  "Unusual SSH activity that resembles SSH proxy": [
+   "T1090.001"
+  ],
+  "Unusual SSH activity that resembles SSH proxy detected": [
+   "T1090.001"
+  ],
+  "Unusual SSH activity with tunnel characteristics to external destination": [
+   "T1572"
+  ],
+  "Unusual successful cloud access key creation": [
+   "T1098.001"
+  ],
+  "Unusual URL(s) sent by a brand were observed in the email": [
+   "T1566.002",
+   "T1684.001"
+  ],
+  "Unusual user account enablement": [
+   "T1098"
+  ],
+  "Unusual user account unlock": [
+   "T1078"
+  ],
+  "Unusual user-agent for a cloud identity": [
+   "T1078.004"
+  ],
+  "Unusual user-agent for a cloud identity by a compromised AWS access key": [
+   "T1078.004"
+  ],
+  "Unusual VPN access from ASN": [
+   "T1078.002"
+  ],
+  "Unusual, long SSH activity with tunnel characteristics": [
+   "T1572"
+  ],
+  "Unverified domain added to Azure AD": [
+   "T1098.001"
+  ],
+  "Upload pattern that resembles Peer to Peer traffic": [
+   "T1071",
+   "T1571",
+   "T1199",
+   "T1566"
+  ],
+  "Usage of AWS Lambda's role from a known ASN": [
+   "T1528",
+   "T1552",
+   "T1078.004"
+  ],
+  "Usage of homograph characters detected in an email": [
+   "T1684.001",
+   "T1036"
+  ],
+  "Usage of homograph characters detected in an email attachment(s) extension": [
+   "T1566.001",
+   "T1036"
+  ],
+  "Usage of homograph characters detected in an email attachment(s) name": [
+   "T1566.001",
+   "T1036"
+  ],
+  "Usage of homograph characters detected in an email's from header": [
+   "T1036",
+   "T1684.001"
+  ],
+  "User accessed a public Google Drive document": [
+   "T1530"
+  ],
+  "User accessed multiple O365 AIP sensitive files": [
+   "T1213",
+   "T1005"
+  ],
+  "User accessed SaaS resource via anonymous link": [
+   "T1530"
+  ],
+  "User account delegation change": [
+   "T1098"
+  ],
+  "User account delegation to a DC": [
+   "T1098"
+  ],
+  "User account delegation to KRBTGT": [
+   "T1558"
+  ],
+  "User added a member to a Windows privileged group for the first time": [
+   "T1098",
+   "T1078"
+  ],
+  "User added a new device to Okta Verify instance": [
+   "T1098",
+   "T1078"
+  ],
+  "User added SID History to an account": [
+   "T1134.005"
+  ],
+  "User added to a group and removed": [
+   "T1098",
+   "T1078"
+  ],
+  "User added to a privileged group and removed": [
+   "T1098",
+   "T1078"
+  ],
+  "User added to a Windows privileged group": [
+   "T1098",
+   "T1078"
+  ],
+  "User added to the SMS Admins group and removed": [
+   "T1098",
+   "T1078"
+  ],
+  "User added to the SMS Admins local group": [
+   "T1098",
+   "T1078"
+  ],
+  "User added to the Windows local Administrator group": [
+   "T1098",
+   "T1078"
+  ],
+  "User attempted to connect from a suspicious country": [
+   "T1586",
+   "T1110.001"
+  ],
+  "User attempted to connect from a suspicious country via a suspicious IP": [
+   "T1586",
+   "T1110.001"
+  ],
+  "User exported multiple chats in Microsoft Teams via Graph API": [
+   "T1213.005"
+  ],
+  "User exported multiple messages in Microsoft Teams via Graph API": [
+   "T1213.005"
+  ],
+  "User exported multiple messages in Microsoft Teams via Graph API by a privileged user for the first time": [
+   "T1213.005"
+  ],
+  "User exported multiple messages in Microsoft Teams via Graph API from a first seen ASN": [
+   "T1213.005"
+  ],
+  "User installed an application in Microsoft Teams via Graph API": [
+   "T1671"
+  ],
+  "User installed an application in Microsoft Teams via Graph API from a first seen ASN": [
+   "T1671"
+  ],
+  "User mail items accessed from multiple IPs in the same subnet": [
+   "T1114.002",
+   "T1090.003"
+  ],
+  "User mail items accessed from rotating IPs in same subnet with anomalous properties": [
+   "T1114.002",
+   "T1090.003"
+  ],
+  "User moved Exchange sent messages to deleted items": [
+   "T1070.008"
+  ],
+  "User removed from a Windows privileged group": [
+   "T1098",
+   "T1078"
+  ],
+  "User sent messages in Microsoft Teams to multiple conversations via Graph API": [
+   "T1534"
+  ],
+  "User sent messages in Microsoft Teams to several conversations via Graph API with suspicious characteristics": [
+   "T1534"
+  ],
+  "User signed in to an application via Power Automate for the first time": [
+   "T1078",
+   "T1020"
+  ],
+  "User signed in to an uncommon application via Power Automate for the first time": [
+   "T1078",
+   "T1020"
+  ],
+  "User successfully connected from a suspicious country": [
+   "T1586",
+   "T1110.001"
+  ],
+  "Visible content differs from HTML text in marketing or spam email": [
+   "T1566",
+   "T1027"
+  ],
+  "Visual-semantic phishing evasion detected in email": [
+   "T1566",
+   "T1027"
+  ],
+  "VPN access from an abnormal operating system with suspicious characteristics": [
+   "T1078.002"
+  ],
+  "VPN access with a suspicious operating system": [
+   "T1078.002"
+  ],
+  "VPN access with an abnormal operating system": [
+   "T1078.002"
+  ],
+  "VPN impossible traveler from a VPN or proxy": [
+   "T1586",
+   "T1110.001"
+  ],
+  "VPN impossible traveler with an unusual parameter": [
+   "T1586",
+   "T1110.001"
+  ],
+  "VPN login attempt by a honey user": [
+   "T1078"
+  ],
+  "VPN login Brute-Force attempt": [
+   "T1110",
+   "T1586",
+   "T1110.001"
+  ],
+  "VPN login brute-force attempt with suspicious characteristics": [
+   "T1110",
+   "T1586",
+   "T1110.001"
+  ],
+  "VPN login by a dormant user": [
+   "T1078.002"
+  ],
+  "VPN login by a service account": [
+   "T1078.002"
+  ],
+  "VPN Login Password Spray": [
+   "T1110.003",
+   "T1110.001"
+  ],
+  "VPN login password spray with unusual characteristics": [
+   "T1110.003",
+   "T1110.001"
+  ],
+  "VPN login with a machine account": [
+   "T1078.002"
+  ],
+  "Vulnerable certificate template loaded": [
+   "T1649"
+  ],
+  "Weakly-Encrypted Kerberos TGT Response": [
+   "T1556.001"
+  ],
+  "Weakly-Encrypted Kerberos Ticket Requested": [
+   "T1558.003"
+  ],
+  "Weakly-Encrypted Kerberos Ticket Requested on a sensitive server": [
+   "T1558.003"
+  ],
+  "Well-known brand in sender headers with header inconsistencies": [
+   "T1684.001"
+  ],
+  "Words obfuscation using Unicode characters detected in email": [
+   "T1036",
+   "T1684.001"
+  ],
+  "X-Forefront-Antispam-Report flagged this email as spam": [
+   "T1566",
+   "T1684.001",
+   "T1204"
+  ],
+  "X-Forefront-Antispam-Report has categorized this email as containing malware (AMP)": [
+   "T1566",
+   "T1684.001",
+   "T1204"
+  ],
+  "X-Forefront-Antispam-Report has categorized this email as containing malware (MALW)": [
+   "T1566",
+   "T1684.001",
+   "T1204"
+  ],
+  "X-Forefront-Antispam-Report has flagged an internal email as spam": [
+   "T1566",
+   "T1684.001",
+   "T1204"
+  ],
+  "X-Forefront-Antispam-Report has flagged this email as a bulk email": [
+   "T1566",
+   "T1684.001",
+   "T1204"
+  ],
+  "X-Forefront-Antispam-Report has flagged this email as a potential threat": [
+   "T1566",
+   "T1684.001",
+   "T1204"
+  ],
+  "X-Forefront-Antispam-Report has flagged this email as attempting to forge the sender's identity": [
+   "T1566",
+   "T1684.001",
+   "T1204"
+  ],
+  "X-Forefront-Antispam-Report has flagged this email as impersonating a specific user within the organization": [
+   "T1566",
+   "T1684.001",
+   "T1204"
+  ],
+  "X-Forefront-Antispam-Report has flagged this email as impersonating a well-known brand": [
+   "T1566",
+   "T1684.001",
+   "T1204"
+  ],
+  "X-Forefront-Antispam-Report has flagged this email as impersonating the organization's domain": [
+   "T1566",
+   "T1684.001",
+   "T1204"
+  ],
+  "X-Forefront-Antispam-Report has flagged this email as using advanced impersonation techniques": [
+   "T1566",
+   "T1684.001",
+   "T1204"
+  ],
+  "X-Forefront-Antispam-Report has strongly flagged this email as spam": [
+   "T1566",
+   "T1684.001",
+   "T1204"
+  ]
+ },
+ "rules_source": "XSIAM imports/*.json mitre_defs",
+ "rules": {
+  "AWS WAF — WebACL, Rule, or IPSet Deleted": [
+   "T1686.001"
+  ],
+  "AWS — Administrator Privilege Granted via AttachUserPolicy": [
+   "T1098.003"
+  ],
+  "AWS — Cloud Pentest Kill Chain (Multi-Op Privilege Escalation + Defense Evasion)": [
+   "T1685",
+   "T1078.004"
+  ],
+  "AWS — CloudTrail Logging Disabled": [
+   "T1685.002"
+  ],
+  "AWS — Config Recorder Stopped (Pre-Ransomware Evasion)": [
+   "T1685.002"
+  ],
+  "AWS — Config Recorder Stopped or Deleted": [
+   "T1685.002"
+  ],
+  "AWS — Console Login From Multiple External IPs": [
+   "T1078.004",
+   "T1090"
+  ],
+  "AWS — Cross-Source AssumeRole or Cross-Account Token Issuance": [
+   "T1550.001"
+  ],
+  "AWS — GuardDuty / Inspector / Security Hub Detector Disabled": [
+   "T1685"
+  ],
+  "AWS — Insider Threat: Credential Access + Defense Evasion": [
+   "T1685",
+   "T1552.001"
+  ],
+  "AWS — Kali / Penetration-Testing AMI Launched": [
+   "T1078.004",
+   "T1583"
+  ],
+  "AWS — S3 Bucket Made Publicly Accessible": [
+   "T1530"
+  ],
+  "AWS — Secret or Parameter Retrieval Targeting Credentials": [
+   "T1552.001"
+  ],
+  "AWS — Security Hub Disabled Post-Compromise": [
+   "T1685"
+  ],
+  "AWS — Security Hub Disabled or Standards Removed": [
+   "T1685"
+  ],
+  "Alert Suppression": [],
+  "Apache - Alert on Critical Server Errors": [
+   "T1489",
+   "T1499"
+  ],
+  "Apache - Detect Brute-Force on Protected Directories": [
+   "T1110"
+  ],
+  "Apache - Detect Directory Access Violations": [
+   "T1083"
+  ],
+  "Apache - Detect Web Reconnaissance Scanning": [
+   "T1595"
+  ],
+  "Apache - Identify High Volume of Server Errors": [
+   "T1499"
+  ],
+  "Apache — Command Injection Pattern in HTTP Request": [
+   "T1059"
+  ],
+  "Apache — High-Volume 4xx Recon Scanning From Single Client": [
+   "T1595.002"
+  ],
+  "Apache — Suspicious POST to Server-Side Script Path": [
+   "T1505.003",
+   "T1190"
+  ],
+  "Check Point — Web C2 Beacon (Recurring Uncommon-Domain Callbacks) [host/user-scoped]": [
+   "T1071.001"
+  ],
+  "Check Point — Web C2 Beacon (entity-mapped v2)": [
+   "T1071.001"
+  ],
+  "Cisco ASA — High Volume of Denied Inbound Connections from One IP": [
+   "T1046"
+  ],
+  "Cisco ASA — High Volume of Failed Inbound Connections from One IP (v2)": [
+   "T1046"
+  ],
+  "Cisco ASA — Internal Port Scan Against Internal Host": [
+   "T1046"
+  ],
+  "Cisco ASA — Internal Web Server Initiating Outbound Connection": [
+   "T1071"
+  ],
+  "Cisco ASA — Large Outbound C2 Callback Post-Click": [
+   "T1071"
+  ],
+  "Cisco ASA — Large Outbound Egress (Pre-Encryption Exfil)": [
+   "T1041"
+  ],
+  "Cisco ASA — Large Outbound TCP Egress (≥50MB)": [
+   "T1041"
+  ],
+  "Cisco ASA — Large SMB Session (Pre-Encryption Data Staging)": [
+   "T1074"
+  ],
+  "Cisco ASA — Outbound C2 Connection Allowed (Post DNS Resolve)": [
+   "T1071"
+  ],
+  "Cisco ASA — Outbound SMTP Spam Bot Activity": [
+   "T1071"
+  ],
+  "Cisco ASA — SMB Lateral Movement to Previously Unseen Internal Hosts": [
+   "T1021.002"
+  ],
+  "Cisco ASA — SMB Share Enumeration": [
+   "T1135",
+   "T1083"
+  ],
+  "Cisco ASA — SSH Proxy / Tunnel-Like Activity": [
+   "T1021.004"
+  ],
+  "Cisco ASA — VPN Authentication Brute Force From Single IP": [
+   "T1110.003"
+  ],
+  "Cisco ASA — VPN Credential Brute Force": [
+   "T1110",
+   "T1110.003"
+  ],
+  "Cisco ASA — VPN Login From ≥2 Distinct IPs for Same User": [
+   "T1078"
+  ],
+  "Cisco Firepower - IPS Event with critical severity": [
+   "T1204.002",
+   "T1204"
+  ],
+  "Cisco Firepower - Malicious file transfered": [
+   "T1570"
+  ],
+  "Cisco Firepower — IPS Event with Critical Severity (v2)": [
+   "T1046"
+  ],
+  "Cisco Firepower — Malicious File Transferred (v2)": [
+   "T1570"
+  ],
+  "Cisco Firepower — Web C2 Beacon (Recurring Uncommon-Domain Callbacks) [host/user-scoped]": [
+   "T1071.001"
+  ],
+  "Cisco Firepower — Web C2 Beacon (entity-mapped v2)": [
+   "T1071.001"
+  ],
+  "DNS C2 Kill Chain — NXDOMAIN Storm + Outbound Firewall Activity": [
+   "T1568.002",
+   "T1071.004"
+  ],
+  "DNS C2 Kill Chain — NXDOMAIN Storm + Outbound Firewall Activity (v2)": [
+   "T1568.002",
+   "T1071.004"
+  ],
+  "Device Compromise Lifecycle — RPZ Block + Threat-Protect DROP Same IP": [
+   "T1071.004"
+  ],
+  "Fortinet FortiGate — Web C2 Beacon (Recurring Uncommon-Domain Callbacks) [host/user-scoped]": [
+   "T1071.001"
+  ],
+  "Fortinet FortiGate — Web C2 Beacon (entity-mapped v2)": [
+   "T1071.001"
+  ],
+  "GCP — API Access From External / Non-Corporate IP": [
+   "T1078.004",
+   "T1090"
+  ],
+  "GCP — API Access From External / Non-Corporate IP (v2)": [
+   "T1078.004",
+   "T1090"
+  ],
+  "GCP — Cloud Logging Sink Modified or Deleted": [
+   "T1685.002"
+  ],
+  "GCP — Cloud Pentest (IAM Escalation + Logging Tamper)": [
+   "T1078.004"
+  ],
+  "GCP — Cloud Storage Bucket Made Publicly Accessible": [
+   "T1530"
+  ],
+  "GCP — Disk Snapshot or Instance Creation (Potential Data Staging)": [
+   "T1537"
+  ],
+  "GCP — IAM Privilege Escalation via SetIamPolicy": [
+   "T1098.003"
+  ],
+  "GCP — Security Command Center Notification Disabled": [
+   "T1685"
+  ],
+  "GCP — Service Account Key Created (Persistence)": [
+   "T1098.001"
+  ],
+  "Infoblox — BloxOne Threat Protect DROP (Post-Connection C2 Detection)": [
+   "T1071.004"
+  ],
+  "Infoblox — C2 Domain Resolves NOERROR (New Infrastructure)": [
+   "T1071.004"
+  ],
+  "Infoblox — DGA NXDOMAIN Storm (≥20 NXDOMAINs From One Client)": [
+   "T1568.002"
+  ],
+  "Infoblox — DHCP Address Offered to Randomized (Locally Administered) MAC": [
+   "T1498"
+  ],
+  "Infoblox — DHCP Starvation": [
+   "T1498"
+  ],
+  "Infoblox — DNS C2 Beacon (Recurring Domain Queries)": [
+   "T1071.004"
+  ],
+  "Infoblox — DNS Query Flood From Single Client": [
+   "T1498"
+  ],
+  "Infoblox — DNS Rebinding Attempt": [
+   "T1568"
+  ],
+  "Infoblox — DNS Resolution of Phishing or C2 Domain": [
+   "T1071.004"
+  ],
+  "Infoblox — DNS Resolution of Unsanctioned Cloud Storage": [
+   "T1567.002"
+  ],
+  "Infoblox — DNS Tunneling (TXT Query Burst)": [
+   "T1048.003"
+  ],
+  "Infoblox — DNS Zone Transfer Attempt": [
+   "T1018"
+  ],
+  "Infoblox — Device Joined Network Without a Hostname": [
+   "T1200"
+  ],
+  "Infoblox — Device Leased Multiple IP Addresses": [
+   "T1557"
+  ],
+  "Infoblox — Fast Flux DNS": [
+   "T1568.001"
+  ],
+  "Infoblox — Hostname Leased to Multiple MAC Addresses": [
+   "T1557"
+  ],
+  "Infoblox — NXDOMAIN Storm (DGA Indicator)": [
+   "T1568.002"
+  ],
+  "Infoblox — PTR Reverse-DNS Sweep": [
+   "T1018"
+  ],
+  "Infoblox — RPZ NXDOMAIN Block (Device C2 Attempt Blocked at DNS)": [
+   "T1071.004"
+  ],
+  "Infoblox — RPZ NXDOMAIN Block (First C2 Domain Blocked at DNS)": [
+   "T1071.004"
+  ],
+  "Infoblox — RPZ Threat-Intel DNS Blocks": [
+   "T1071.004"
+  ],
+  "Infoblox — Third C2 Domain Resolves Successfully (New Infrastructure)": [
+   "T1071.004"
+  ],
+  "Infoblox — Threat Protect DROP": [
+   "T1071.004"
+  ],
+  "Linux — Admin Group Granted to an Account With No Linux Login (sudo/wheel)": [
+   "T1098"
+  ],
+  "Linux — Binary Login Records (wtmp/btmp/lastlog) Cleared": [
+   "T1685.006"
+  ],
+  "Linux — Coin Miner Writing the CPU Prefetch MSR": [
+   "T1496"
+  ],
+  "Linux — Core Command Run from Outside a System Bin Directory (PATH Hijack)": [
+   "T1574.007"
+  ],
+  "Linux — Cron Job Downloads and Executes a Payload": [
+   "T1053.003"
+  ],
+  "Linux — Endpoint Security Tooling Disabled (Kill the EDR)": [
+   "T1685"
+  ],
+  "Linux — Fileless ELF Execution from Anonymous Memory (memfd)": [
+   "T1620"
+  ],
+  "Linux — Global Library Preload File Written (/etc/ld.so.preload)": [
+   "T1574.006"
+  ],
+  "Linux — Host Firewall Disabled Through sudo": [
+   "T1686"
+  ],
+  "Linux — Interactive root Shell or Shadow Read Through sudo": [
+   "T1548.003"
+  ],
+  "Linux — Kernel Module Loaded from a Writable Path (LKM Rootkit)": [
+   "T1547.006"
+  ],
+  "Linux — Lateral Movement with Attack Activity (Cross-Host Chain)": [
+   "T1021.004",
+   "T1003"
+  ],
+  "Linux — Linux Account Locked Out by pam_faillock": [
+   "T1110.001"
+  ],
+  "Linux — Linux Audit or Syslog Forwarding Disabled": [
+   "T1685.004"
+  ],
+  "Linux — Linux Authentication Logs or Journal Cleared": [
+   "T1685.006"
+  ],
+  "Linux — Living-off-the-Land Binary Shell-Out": [
+   "T1218",
+   "T1059.004"
+  ],
+  "Linux — Local Account Created with Root UID or Admin Group": [
+   "T1136.001"
+  ],
+  "Linux — Multi-Stage Intrusion on a Linux Host (Kill Chain)": [
+   "T1685",
+   "T1003",
+   "T1059",
+   "T1053.003",
+   "T1496"
+  ],
+  "Linux — PAM Stack or PAM Module Modified by Hand": [
+   "T1556.003"
+  ],
+  "Linux — Packet Capture of Credential Traffic Written to a Hidden or Temp File": [
+   "T1040"
+  ],
+  "Linux — Password Spray Across Linux Servers from One Source": [
+   "T1110.003"
+  ],
+  "Linux — Privileged Container or Host Filesystem Mounted into a Container": [
+   "T1611"
+  ],
+  "Linux — Process Masquerading as a Kernel Thread": [
+   "T1036.003"
+  ],
+  "Linux — Process Memory Dump for Credentials": [
+   "T1003.007"
+  ],
+  "Linux — Repeated Failed su to Another Account (su Brute Force)": [
+   "T1110.001"
+  ],
+  "Linux — Repeated sudo Password Failures (sudo Brute Force)": [
+   "T1110.001"
+  ],
+  "Linux — Reverse Shell over /dev/tcp": [
+   "T1059.004"
+  ],
+  "Linux — SELinux Switched to Permissive": [
+   "T1685"
+  ],
+  "Linux — SSH Password Brute Force from One Source": [
+   "T1110.001"
+  ],
+  "Linux — SSH Sign-In Sourced from a Published Web Server (Lateral Hop)": [
+   "T1021.004"
+  ],
+  "Linux — SSH Sweep: One Source Touches Many Linux Servers Without Signing In": [
+   "T1046"
+  ],
+  "Linux — SSH Username Spray (Many Unknown Accounts) from One Source": [
+   "T1110.003"
+  ],
+  "Linux — SSH authorized_keys Written Through sudo": [
+   "T1098.004"
+  ],
+  "Linux — Sensitive Credential Store Harvest": [
+   "T1552.001",
+   "T1003.008"
+  ],
+  "Linux — Service Account Armed for Interactive Use": [
+   "T1098"
+  ],
+  "Linux — Stolen Linux Credential Reused for an MFA Sign-In (Cross-Module Identity Compromise)": [
+   "T1552.001",
+   "T1078"
+  ],
+  "Linux — Stolen Linux Credential Reused in Cloud Storage (Cross-Module Identity Compromise)": [
+   "T1552.001",
+   "T1567.002",
+   "T1078"
+  ],
+  "Linux — System Clock Set by Hand": [
+   "T1070.006"
+  ],
+  "Linux — User Added Themselves to the Local Admin Group (sudo/wheel)": [
+   "T1098"
+  ],
+  "Linux — ptrace Attach to a Credential-Holding Process": [
+   "T1055.008"
+  ],
+  "Linux — root Password Changed by Hand": [
+   "T1098"
+  ],
+  "Linux — root Signed In over SSH from an Internet Address": [
+   "T1078.003"
+  ],
+  "Linux — setuid Bit Set on a File Through sudo": [
+   "T1548.001"
+  ],
+  "Linux — setuid Program Crashing Repeatedly (Exploit Tuning)": [
+   "T1068"
+  ],
+  "Linux — sshd Configuration Changed by Hand (Root Login or Extra Port)": [
+   "T1556"
+  ],
+  "Linux — sudoers File Written Outside visudo (Privilege Grant)": [
+   "T1548.003"
+  ],
+  "Linux — systemd Unit File Written by Hand Through sudo": [
+   "T1543.002"
+  ],
+  "Microsoft DHCP — DHCP Lease to Spoofed MAC with Address Conflict": [
+   "T1021",
+   "T1557"
+  ],
+  "Microsoft DHCP — DHCP Scope Starvation": [
+   "T1498",
+   "T1499.002"
+  ],
+  "Microsoft DNS — DGA Domain Beaconing (NXDOMAIN Burst)": [
+   "T1568.002"
+  ],
+  "Microsoft DNS — DNS Tunneling (Long-Label Query Burst)": [
+   "T1048.003",
+   "T1071.004"
+  ],
+  "Microsoft DNS — DNS Zone Transfer Attempt (AXFR)": [
+   "T1590.002"
+  ],
+  "Microsoft DNS — Internal Name Enumeration (Authoritative NXDOMAIN Burst)": [
+   "T1590.002",
+   "T1087"
+  ],
+  "Microsoft Entra — Medium or High User Risk Detection Left At Risk": [
+   "T1078.004"
+  ],
+  "Microsoft Entra — Medium or High Workload Identity Risk Detection Left At Risk": [
+   "T1098.001",
+   "T1078.004"
+  ],
+  "New Active Directory User Created": [
+   "T1078",
+   "T1078.002",
+   "T1008",
+   "T1037.001"
+  ],
+  "Okta - Alert on User Account Lockouts": [
+   "T1110"
+  ],
+  "Okta — Adversary-in-the-Middle Authentication Indicator": [
+   "T1557"
+  ],
+  "Okta — Authentication Brute Force From Single IP": [
+   "T1110"
+  ],
+  "Okta — Client Roaming Detected (Native AiTM Signal)": [
+   "T1557"
+  ],
+  "Okta — Internal Network Login (Baseline)": [
+   "T1078"
+  ],
+  "Okta — MFA Factor Reset or Deactivation": [
+   "T1556.006"
+  ],
+  "Okta — OAuth Token Reuse Detected (Session Hijack)": [
+   "T1550.004",
+   "T1539"
+  ],
+  "Okta — Same User Authenticated From ≥2 Countries": [
+   "T1078"
+  ],
+  "Okta — Sign-in From an Internal (RFC1918) Address": [
+   "T1078"
+  ],
+  "Okta — Successful Login From Multiple External IPs": [
+   "T1078"
+  ],
+  "Okta — Victim Successful Login From External IP (Post-Phishing)": [
+   "T1078"
+  ],
+  "Performance Monitoring Alert": [],
+  "Phishing Kill Chain — DNS Resolution of Known-Bad Domain": [
+   "T1566"
+  ],
+  "Proofpoint - Click Permitted detected": [
+   "T1566.002"
+  ],
+  "Proofpoint - High PhishScore or high impostorScore event occured": [
+   "T1566"
+  ],
+  "Proofpoint - High Volume of Blocked Emails from a Single IP": [
+   "T1566"
+  ],
+  "Proofpoint - Known Malicious Attachment in Mailbox": [
+   "T1566.001"
+  ],
+  "Proofpoint - Malware was accidentally delivered": [
+   "T1566.001"
+  ],
+  "Proofpoint - Multiple users receiving the same high-risk email": [
+   "T1566"
+  ],
+  "Proofpoint - Possible BEC delivered to the users mailbox": [
+   "T1684.001",
+   "T1566"
+  ],
+  "Proofpoint - Possible Business Email Compromise due to urgency requirements": [
+   "T1684.001",
+   "T1566"
+  ],
+  "Proofpoint - Possible QR code delivered malicious link": [
+   "T1566.002"
+  ],
+  "Proofpoint - Same user receiving multiple risky emails": [
+   "T1566"
+  ],
+  "Proofpoint - User Clicked Malicious Link": [
+   "T1566.002"
+  ],
+  "Proofpoint - User has clicked multiple links": [
+   "T1566.002"
+  ],
+  "Proofpoint / Zscaler": [
+   "T1566.002",
+   "T1204.001"
+  ],
+  "Proofpoint click permitted - Okta sign-in from a different IP within 1 hour": [
+   "T1566.002",
+   "T1078"
+  ],
+  "Proofpoint — Image-Based (QR) Phishing Attachment Delivered": [
+   "T1566.001"
+  ],
+  "Proofpoint — Malicious URL Click Permitted": [
+   "T1566.002"
+  ],
+  "Proofpoint — Malware Attachment Delivered": [
+   "T1566.001"
+  ],
+  "Proofpoint — Phishing or Impostor Email Delivered": [
+   "T1566.002"
+  ],
+  "Ransomware Precursor — SMB Enumeration + Large Outbound Egress": [
+   "T1486",
+   "T1041"
+  ],
+  "Threat Hunt - Proofpoint click permitted  - Cisco Firepower showing the connection after phishing click": [
+   "T1566.002",
+   "T1071.001"
+  ],
+  "Threat Hunting - Proofpoint clicked and then user had a login shortly after - Okta possible compromised account": [
+   "T1566.002",
+   "T1078"
+  ],
+  "VMware ESXi — Another VM's Disk Attached to a VM": [
+   "T1006"
+  ],
+  "VMware ESXi — Burst of Host Configuration Discovery Commands": [
+   "T1082",
+   "T1087.001"
+  ],
+  "VMware ESXi — External Scan of Host Management Services": [
+   "T1595.002"
+  ],
+  "VMware ESXi — Guest Operations API Used to Run Code in VMs": [
+   "T1675"
+  ],
+  "VMware ESXi — Host Log Rotation or Log Directory Tampered": [
+   "T1685",
+   "T1070"
+  ],
+  "VMware ESXi — Host Shut Down Outside Maintenance Mode": [
+   "T1529"
+  ],
+  "VMware ESXi — Local Account Created and Granted Admin": [
+   "T1136.001",
+   "T1098"
+  ],
+  "VMware ESXi — Mass VM Power-Off on Host": [
+   "T1529",
+   "T1490"
+  ],
+  "VMware ESXi — Port Group Security Policy Opened": [
+   "T1040"
+  ],
+  "VMware ESXi — Ransomware-Precursor Command Run in Host Shell": [
+   "T1059.012",
+   "T1675"
+  ],
+  "VMware ESXi — Remote Syslog Forwarding Disabled": [
+   "T1685"
+  ],
+  "VMware ESXi — Repeated Permission Denied for One User": [
+   "T1069.001"
+  ],
+  "VMware ESXi — Root Login From External Address": [
+   "T1078.003"
+  ],
+  "VMware ESXi — SNMP Trap Target Set to External Address": [
+   "T1048"
+  ],
+  "VMware ESXi — SSH Brute Force Against Host": [
+   "T1110.001"
+  ],
+  "VMware ESXi — SSH Enabled Then Used From External Address": [
+   "T1021.004"
+  ],
+  "VMware ESXi — Suspicious File Uploaded to Datastore": [
+   "T1105"
+  ],
+  "VMware ESXi — Unsigned Kernel Module Loaded": [
+   "T1547.006"
+  ],
+  "VMware ESXi — VM Disk Downloaded Outside the Backup Proxy": [
+   "T1005"
+  ],
+  "VPN Compromise Confirmed — Brute Force + Successful Login Same User": [
+   "T1078",
+   "T1110"
+  ],
+  "Web Application Reconnaissance — High Volume of 4xx Responses": [
+   "T1595"
+  ],
+  "Windows — Kerberos Ticket Requests for Many Accounts from One Source (Credential Replay)": [
+   "T1110.003",
+   "T1558"
+  ],
+  "ZScaler NssWebLog - Detect Web Traffic Blocked for Malicious Categories": [],
+  "Zscaler - Confirmed malware site blocked": [],
+  "Zscaler - Identify Hosts with Anomalous Firewall Denies": [
+   "T1046"
+  ],
+  "Zscaler - User accessing multiple high-risk categories": [],
+  "Zscaler — C2 / Malicious Domain Blocked (Post-DNS Beacon)": [
+   "T1071"
+  ],
+  "Zscaler — DLP Block on Upload to Cloud Storage (Insider Exfil)": [
+   "T1567.002"
+  ],
+  "Zscaler — Malicious Web Content Blocked (Post-Phishing)": [
+   "T1071.001"
+  ],
+  "Zscaler — Second C2 Domain Blocked (Web Proxy)": [
+   "T1071"
+  ],
+  "Zscaler — Web C2 Beacon (Recurring Uncommon-Domain Callbacks) [host/user-scoped]": [
+   "T1071.001"
+  ],
+  "Zscaler — Web C2 Beacon (entity-mapped v2)": [
+   "T1071.001"
+  ]
+ }
+}

@@ -29,7 +29,7 @@ import sys
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _ROOT)
-from integrations.rule_generator_common import flatten_alert_host, merge_into_bundle, report, verify  # noqa: E402
+from integrations.rule_generator_common import flatten_alert_host, merge_into_bundle, mitre_defs_for, mitre_text, report, verify  # noqa: E402
 if hasattr(sys.stdout, "reconfigure"):   # None under pythonw (the dashboard imports these)
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
@@ -145,8 +145,11 @@ RULES = [
     dict(
         module="dhcp", event="dhcp_mac_spoof",
         title="DHCP Lease to Spoofed MAC with Address Conflict",
-        category="TAMPERING", tactic="TA0040 - Impact",
-        techniques=["T1021 - Remote Services", "T1557 - Adversary-in-the-Middle"],
+        category="TAMPERING", tactic="TA0008 - Lateral Movement",
+        techniques=["T1021 - Remote Services",
+                   "T1557 - Adversary-in-the-Middle"],
+        mitre_defs={"TA0008 - Lateral Movement": ["T1021 - Remote Services"],
+                    "TA0006 - Credential Access": ["T1557 - Adversary-in-the-Middle"]},
         # Renewals (11) are read too: they are where the host's real NIC shows up.
         filter=r'_raw_log ~= "^(10|11|13),"',
         alter='''| filter client_host != null and client_host != "" and client_mac != null and client_mac != ""
@@ -181,8 +184,10 @@ RULES = [
         module="dns", event="dns_tunneling",
         title="DNS Tunneling (Long-Label Query Burst)",
         category="EXFILTRATION", tactic="TA0010 - Exfiltration",
-        techniques=["T1048.003 - Exfiltration Over Unencrypted Non-C2 Protocol",
-                    "T1071.004 - Application Layer Protocol: DNS"],
+        techniques=["T1048.003 - Exfiltration Over Alternative Protocol: Exfiltration Over Unencrypted Non-C2 Protocol",
+                   "T1071.004 - Application Layer Protocol: DNS"],
+        mitre_defs={"TA0010 - Exfiltration": ["T1048.003 - Exfiltration Over Alternative Protocol: Exfiltration Over Unencrypted Non-C2 Protocol"],
+                    "TA0011 - Command and Control": ["T1071.004 - Application Layer Protocol: DNS"]},
         filter=_DNS_RESPONSE,
         post_filter='dns_flags = "8081" and long_label = 1',
         keys=["client_ip"], threshold="event_count >= 15", span="10m",
@@ -219,9 +224,11 @@ RULES = [
     dict(
         module="dns", event="dns_nxdomain_recon",
         title="Internal Name Enumeration (Authoritative NXDOMAIN Burst)",
-        category="DISCOVERY", tactic="TA0007 - Discovery",
+        category="DISCOVERY", tactic="TA0043 - Reconnaissance",
         techniques=["T1590.002 - Gather Victim Network Information: DNS",
-                    "T1087 - Account Discovery"],
+                   "T1087 - Account Discovery"],
+        mitre_defs={"TA0043 - Reconnaissance": ["T1590.002 - Gather Victim Network Information: DNS"],
+                    "TA0007 - Discovery": ["T1087 - Account Discovery"]},
         filter=_DNS_RESPONSE,
         post_filter='dns_flags = "8481" and dns_rcode = "NXDOMAIN"',
         extra=",\n       count_distinct(dns_qname) as distinct_names",
@@ -241,7 +248,7 @@ RULES = [
     dict(
         module="dns", event="dns_zone_transfer",
         title="DNS Zone Transfer Attempt (AXFR)",
-        category="DISCOVERY", tactic="TA0007 - Discovery",
+        category="DISCOVERY", tactic="TA0043 - Reconnaissance",
         techniques=["T1590.002 - Gather Victim Network Information: DNS"],
         filter=_DNS_RESPONSE + r' and _raw_log ~= "\]\s+AXFR"',
         post_filter='dns_qtype = "AXFR"',
@@ -303,7 +310,7 @@ def _build_rule(r):
     mod = MODULES[r["module"]]
     name = mod["prefix"] + r["title"]
     keys = r["keys"]
-    mitre = "; ".join(r["techniques"])
+    mitre = mitre_text(mitre_defs_for(r))
     return {
         "name": name,
         "severity": "SEV_020_LOW",
@@ -316,7 +323,7 @@ def _build_rule(r):
         "alert_description": (
             f"What fired: {r['what']}\n\n"
             f"Why it matters: {r['why']} Assessed severity: Low.\n\n"
-            f"MITRE ATT&CK: {mitre} ({r['tactic']}).\n\n"
+            f"MITRE ATT&CK: {mitre}.\n\n"
             "Investigate:\n"
             "  - Read events_seen for the exact raw log lines (client, MAC/query name, rcode).\n"
             "  - Confirm with the network/AD owner whether the client and activity were "
@@ -339,7 +346,7 @@ def _build_rule(r):
         "dataset": "alerts",
         "user_defined_severity": None,
         "user_defined_category": None,
-        "mitre_defs": {r["tactic"]: list(r["techniques"])},
+        "mitre_defs": mitre_defs_for(r),
         "investigation_query_link": "",
         "drilldown_query_timeframe": "ALERT",
         "mapping_strategy": "CUSTOM",   # raw-dataset query + explicit alert_fields

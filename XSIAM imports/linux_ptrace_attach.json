@@ -8,7 +8,7 @@
     "alert_name": "Linux \u2014 ptrace Attach to a Credential-Holding Process on $linux_host",
     "alert_category": "CREDENTIAL_ACCESS",
     "alert_type": null,
-    "alert_description": "What fired: A process tried to ptrace-attach to a process that holds credentials (ssh-agent, the keyring, a privileged sshd) on a Linux host.\n\nWhy it matters: Attaching to those processes reads keys and passwords from their memory or injects code into them; there is no debugging reason to touch them. Assessed severity: Medium.\n\nMITRE ATT&CK: T1055.008 - Process Injection: Ptrace System Calls (TA0006 - Credential Access).\n\nInvestigate:\n  - Read targets and tracers; a tracer from /tmp or named ./x is an attack tool.\n  - Find the session that ran the tracer and rotate any key the target held.\n  - Tune: exclude a security agent that inspects processes on tracers.",
+    "alert_description": "What fired: A process tried to ptrace-attach to a process that holds credentials (ssh-agent, the keyring, a privileged sshd) on a Linux host.\n\nWhy it matters: Attaching to those processes reads keys and passwords from their memory or injects code into them; there is no debugging reason to touch them. Assessed severity: Medium.\n\nMITRE ATT&CK: T1055.008 - Process Injection: Ptrace System Calls (TA0004 - Privilege Escalation).\n\nInvestigate:\n  - Read targets and tracers; a tracer from /tmp or named ./x is an attack tool.\n  - Find the session that ran the tracer and rotate any key the target held.\n  - Tune: exclude a security agent that inspects processes on tracers.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "agent_hostname": "linux_host",
@@ -29,7 +29,7 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0006 - Credential Access": [
+      "TA0004 - Privilege Escalation": [
         "T1055.008 - Process Injection: Ptrace System Calls"
       ]
     },

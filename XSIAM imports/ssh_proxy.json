@@ -8,7 +8,7 @@
     "alert_name": "Cisco ASA \u2014 SSH Proxy / Tunnel-Like Activity: $proxy_host",
     "alert_category": "LATERAL_MOVEMENT",
     "alert_type": null,
-    "alert_description": "What fired: Single source SSH'ing to many internal targets with proxy-like byte volume.\n\nWhy it matters: an actor is pivoting from one host to others inside the network. Assessed severity: High.\n\nMITRE ATT&CK: T1021.004 - SSH (TA0008 - Lateral Movement).\n\nInvestigate:\n  - Map the source host, the internal targets reached, and the account used.\n  - Check for preceding credential access on the source and for new logons/sessions on the targets.\n  - Pivot on the alert's key entity (proxy_host) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
+    "alert_description": "What fired: Single source SSH'ing to many internal targets with proxy-like byte volume.\n\nWhy it matters: an actor is pivoting from one host to others inside the network. Assessed severity: High.\n\nMITRE ATT&CK: T1021.004 - Remote Services: SSH (TA0008 - Lateral Movement).\n\nInvestigate:\n  - Map the source host, the internal targets reached, and the account used.\n  - Check for preceding credential access on the source and for new logons/sessions on the targets.\n  - Pivot on the alert's key entity (proxy_host) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "action_local_ip": "proxy_host",
@@ -30,7 +30,7 @@
     "user_defined_category": null,
     "mitre_defs": {
       "TA0008 - Lateral Movement": [
-        "T1021.004 - SSH"
+        "T1021.004 - Remote Services: SSH"
       ]
     },
     "investigation_query_link": "",

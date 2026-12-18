@@ -9,7 +9,7 @@
     "alert_name": "Proofpoint - User Clicked Malicious Link",
     "alert_category": "INFILTRATION",
     "alert_type": null,
-    "alert_description": "What fired: a user clicked a known-bad link in an email and Proofpoint URL Defense BLOCKED the request (click-blocked).\n\nWhy it matters: the user demonstrated susceptibility and intent to engage. Even though blocked, treat as a phishing-prone / targeted user and a potential compromise attempt.\n\nInvestigate:\n  - Review the mapped recipient, subject and threat URL.\n  - Confirm there was no earlier PERMITTED click to the same/related domain (rule for click-permitted), and check web proxy/EDR for any successful connection.\n  - Consider user-awareness follow-up.\n\nMITRE ATT&CK: T1566.002 - Spearphishing Link (TA0001 - Initial Access).",
+    "alert_description": "What fired: a user clicked a known-bad link in an email and Proofpoint URL Defense BLOCKED the request (click-blocked).\n\nWhy it matters: the user demonstrated susceptibility and intent to engage. Even though blocked, treat as a phishing-prone / targeted user and a potential compromise attempt.\n\nInvestigate:\n  - Review the mapped recipient, subject and threat URL.\n  - Confirm there was no earlier PERMITTED click to the same/related domain (rule for click-permitted), and check web proxy/EDR for any successful connection.\n  - Consider user-awareness follow-up.\n\nMITRE ATT&CK: T1566.002 - Phishing: Spearphishing Link (TA0001 - Initial Access).",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "user_agent": "userAgent",
@@ -53,7 +53,7 @@
     "user_defined_category": null,
     "mitre_defs": {
       "TA0001 - Initial Access": [
-        "T1566.002 - Spearphishing Link"
+        "T1566.002 - Phishing: Spearphishing Link"
       ]
     },
     "investigation_query_link": "",

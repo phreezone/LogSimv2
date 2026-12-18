@@ -8,7 +8,7 @@
     "alert_name": "Linux \u2014 Core Command Run from Outside a System Bin Directory (PATH Hijack) on $linux_host",
     "alert_category": "EVASION",
     "alert_type": null,
-    "alert_description": "What fired: A core system command (ls, ps, sudo, ssh, \u2026) was executed from a binary outside any system bin directory (e.g. /tmp, ~/.local/bin, /dev/shm) \u2014 a PATH hijack.\n\nWhy it matters: These utilities always live in /bin or /usr/bin; a copy run from a writable directory ahead of them in PATH is command interception, not normal execution. Assessed severity: Low.\n\nMITRE ATT&CK: T1574.007 - Hijack Execution Flow: Path Interception by PATH Environment Variable (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Read commands/events_seen for the exact sudo lines and which agents were hit.\n  - Confirm with the host/security owner whether this was planned maintenance (change ticket) or an intrusion \u2014 a sweep across several agents is rarely planned.\n  - Pivot on the alert's key (linux_host, actor_uid) to the host's other activity in the same window (new accounts, cron/systemd persistence, mass file writes).\n  - Tune by excluding a legitimate maintenance account on the actor_user field, not in the rule.",
+    "alert_description": "What fired: A core system command (ls, ps, sudo, ssh, \u2026) was executed from a binary outside any system bin directory (e.g. /tmp, ~/.local/bin, /dev/shm) \u2014 a PATH hijack.\n\nWhy it matters: These utilities always live in /bin or /usr/bin; a copy run from a writable directory ahead of them in PATH is command interception, not normal execution. Assessed severity: Low.\n\nMITRE ATT&CK: T1574.007 - Hijack Execution Flow: Path Interception by PATH Environment Variable (TA0005 - Stealth).\n\nInvestigate:\n  - Read commands/events_seen for the exact sudo lines and which agents were hit.\n  - Confirm with the host/security owner whether this was planned maintenance (change ticket) or an intrusion \u2014 a sweep across several agents is rarely planned.\n  - Pivot on the alert's key (linux_host, actor_uid) to the host's other activity in the same window (new accounts, cron/systemd persistence, mass file writes).\n  - Tune by excluding a legitimate maintenance account on the actor_user field, not in the rule.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "agent_hostname": "linux_host",
@@ -31,7 +31,7 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0005 - Defense Evasion": [
+      "TA0005 - Stealth": [
         "T1574.007 - Hijack Execution Flow: Path Interception by PATH Environment Variable"
       ]
     },

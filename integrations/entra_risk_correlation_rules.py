@@ -31,7 +31,7 @@ import sys
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _ROOT)
-from integrations.rule_generator_common import merge_into_bundle, report, verify  # noqa: E402
+from integrations.rule_generator_common import merge_into_bundle, mitre_defs_for, mitre_text, report, verify  # noqa: E402
 if hasattr(sys.stdout, "reconfigure"):   # None under pythonw (the dashboard imports these)
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
@@ -174,7 +174,7 @@ def _query(r):
 def build(r):
     name = _PREFIX + r["title"]
     e = r["entity"]
-    mitre = "; ".join(r["techniques"])
+    mitre = mitre_text(mitre_defs_for(r))
     inv = "".join(f"  - {s}\n" for s in r["investigate"])
     fields = {"action_remote_ip": "risk_ip", "eventaction": "risk_type",
               "actor_effective_username": e}
@@ -190,7 +190,7 @@ def build(r):
         "alert_description": (
             f"What fired: {r['what']}\n\n"
             f"Why it matters: {r['why']} Assessed severity: {r['sev_word']}.\n\n"
-            f"MITRE ATT&CK: {mitre} ({r['tactic']}).\n\n"
+            f"MITRE ATT&CK: {mitre}.\n\n"
             f"Investigate:\n{inv}\n"
             f"Tune: {r['tune']}.\n\n"
             f"Provenance: Corroborated: {r['provenance']['corroborated']} "
@@ -209,7 +209,7 @@ def build(r):
         "dataset": "alerts",
         "user_defined_severity": None,
         "user_defined_category": None,
-        "mitre_defs": {r["tactic"]: list(r["techniques"])},
+        "mitre_defs": mitre_defs_for(r),
         "investigation_query_link": "",
         "drilldown_query_timeframe": "ALERT",
         "mapping_strategy": "CUSTOM",

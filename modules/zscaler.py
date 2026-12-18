@@ -3053,6 +3053,25 @@ _NAMED_THREATS = {
 }
 
 
+# LogSim correlation rules (XSIAM imports) one fire of the threat raises, checked 2026-12-18
+# against a generated fire and the rule's threshold. Read by threat_catalog (on-demand
+# targets) and attack_tags (the storyboard lights each rule's mitre_defs).
+# Left out: fw_threat sends 2 events, under the anomalous-denies rule's 10.
+CORRELATION_RULES = {
+    "web_c2_beacon": ["Zscaler — Web C2 Beacon (entity-mapped v2)"],
+    "dlp_threat":    ["Zscaler — DLP Block on Upload to Cloud Storage (Insider Exfil)"],
+    # Web-only form of the malicious-block pair: raised when DNS RPZ did not also block the host.
+    "web_threat":     ["Zscaler — Malicious Web Content Blocked (Post-Phishing)"],
+    "sandbox_threat": ["Zscaler — Malicious Web Content Blocked (Post-Phishing)"],
+    # >= 10 firewall denies from one source in the hour (measured 20 fires each: port scan 100-131,
+    # brute force 27-60, VPN brute force 20-35, port sweep 22-32, RDP lateral 10-15).
+    "port_scan":       ["Zscaler - Identify Hosts with Anomalous Firewall Denies"],
+    "brute_force":     ["Zscaler - Identify Hosts with Anomalous Firewall Denies"],
+    "vpn_brute_force": ["Zscaler - Identify Hosts with Anomalous Firewall Denies"],
+    "port_sweep":      ["Zscaler - Identify Hosts with Anomalous Firewall Denies"],
+    "rdp_lateral":     ["Zscaler - Identify Hosts with Anomalous Firewall Denies"],
+}
+
 def get_threat_names():
     """Return every threat name in _DEFAULT_THREAT_EVENTS (analytic or not).
 

@@ -8,7 +8,7 @@
     "alert_name": "Linux \u2014 Linux Audit or Syslog Forwarding Disabled on $linux_host",
     "alert_category": "EVASION",
     "alert_type": null,
-    "alert_description": "What fired: Kernel auditing was disabled (auditctl -e 0 / CONFIG_CHANGE audit_enabled=0), auditd was stopped, or the syslog forwarder was stopped by hand on a Linux host.\n\nWhy it matters: Restarts of rsyslog are routine; switching auditing off or stopping the forwarder is how an intruder makes the host go quiet before the real work. A host that stops sending logs right after this alert is the tell. Assessed severity: Medium.\n\nMITRE ATT&CK: T1562.012 - Impair Defenses: Disable or Modify Linux Audit System (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Read mechanisms and commands; confirm linux_host is still sending logs.\n  - Treat the window after the alert as unobserved: pivot to firewall/EDR for linux_host.\n  - Tune: exclude a maintenance account on actors only with a change ticket.",
+    "alert_description": "What fired: Kernel auditing was disabled (auditctl -e 0 / CONFIG_CHANGE audit_enabled=0), auditd was stopped, or the syslog forwarder was stopped by hand on a Linux host.\n\nWhy it matters: Restarts of rsyslog are routine; switching auditing off or stopping the forwarder is how an intruder makes the host go quiet before the real work. A host that stops sending logs right after this alert is the tell. Assessed severity: Medium.\n\nMITRE ATT&CK: T1685.004 - Disable or Modify Tools: Disable or Modify Linux Audit System Log (TA0112 - Defense Impairment).\n\nInvestigate:\n  - Read mechanisms and commands; confirm linux_host is still sending logs.\n  - Treat the window after the alert as unobserved: pivot to firewall/EDR for linux_host.\n  - Tune: exclude a maintenance account on actors only with a change ticket.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "agent_hostname": "linux_host",
@@ -29,8 +29,8 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0005 - Defense Evasion": [
-        "T1562.012 - Impair Defenses: Disable or Modify Linux Audit System"
+      "TA0112 - Defense Impairment": [
+        "T1685.004 - Disable or Modify Tools: Disable or Modify Linux Audit System Log"
       ]
     },
     "investigation_query_link": "",

@@ -8,7 +8,7 @@
     "alert_name": "Zscaler \u2014 DLP Block on Upload to Cloud Storage (Insider Exfil): $src_ip",
     "alert_category": "EXFILTRATION",
     "alert_type": null,
-    "alert_description": "What fired: Zscaler NSS web log Blocked action with reason=DLP Block \u2014 insider uploading sensitive data (Source Code / PII) to external cloud storage (Online Storage category, e.g. mega.nz). Correlated to the insider by src and suser.\n\nWhy it matters: data may be leaving the environment through this channel. Assessed severity: Medium.\n\nMITRE ATT&CK: T1567.002 - Exfiltration to Cloud Storage (TA0010 - Exfiltration).\n\nInvestigate:\n  - Quantify the volume and destination, and identify the user/host/principal moving the data.\n  - Correlate with prior collection/staging and any defense-evasion steps; confirm the destination is not an approved service.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
+    "alert_description": "What fired: Zscaler NSS web log Blocked action with reason=DLP Block \u2014 insider uploading sensitive data (Source Code / PII) to external cloud storage (Online Storage category, e.g. mega.nz). Correlated to the insider by src and suser.\n\nWhy it matters: data may be leaving the environment through this channel. Assessed severity: Medium.\n\nMITRE ATT&CK: T1567.002 - Exfiltration Over Web Service: Exfiltration to Cloud Storage (TA0010 - Exfiltration).\n\nInvestigate:\n  - Quantify the volume and destination, and identify the user/host/principal moving the data.\n  - Correlate with prior collection/staging and any defense-evasion steps; confirm the destination is not an approved service.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "xdm_url": "url",
@@ -32,7 +32,7 @@
     "user_defined_category": null,
     "mitre_defs": {
       "TA0010 - Exfiltration": [
-        "T1567.002 - Exfiltration to Cloud Storage"
+        "T1567.002 - Exfiltration Over Web Service: Exfiltration to Cloud Storage"
       ]
     },
     "investigation_query_link": "",

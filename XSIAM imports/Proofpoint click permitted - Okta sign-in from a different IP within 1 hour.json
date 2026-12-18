@@ -8,7 +8,7 @@
     "alert_name": "Phishing click then Okta sign-in from a different IP: $recipient ($loginIP)",
     "alert_category": "CREDENTIAL_ACCESS",
     "alert_type": null,
-    "alert_description": "What fired: A recipient clicked a Proofpoint-permitted URL and then signed in to Okta from a different IP than the click within an hour.\n\nWhy it matters: A successful sign-in from a new IP shortly after a phishing-link click is a classic credential-harvest-then-use pattern \u2014 the attacker reusing captured credentials from their own infrastructure. Assessed severity: High.\n\nMITRE ATT&CK: T1566.002 - Phishing: Spearphishing Link; T1078 - Valid Accounts (TA0006 - Credential Access).\n\nInvestigate:\n  - Compare clickIP vs loginIP/loginCountry \u2014 a foreign or hosting-provider login IP is higher risk.\n  - Verify the Okta sign-in result and MFA on the loginUser; force re-auth / session revocation if the login is not explained.\n  - Pivot to what the account did after login (app access, rule changes).\n\nProvenance: Corroborated \u2014 Phishing-click-to-anomalous-sign-in is a recognised account-takeover correlation; Proofpoint and Okta both log these natively. Observed \u2014 Modelled on credential capture via a phishing link, reused from a different address.",
+    "alert_description": "What fired: A recipient clicked a Proofpoint-permitted URL and then signed in to Okta from a different IP than the click within an hour.\n\nWhy it matters: A successful sign-in from a new IP shortly after a phishing-link click is a classic credential-harvest-then-use pattern \u2014 the attacker reusing captured credentials from their own infrastructure. Assessed severity: High.\n\nMITRE ATT&CK: T1566.002 - Phishing: Spearphishing Link; T1078 - Valid Accounts (TA0001 - Initial Access).\n\nInvestigate:\n  - Compare clickIP vs loginIP/loginCountry \u2014 a foreign or hosting-provider login IP is higher risk.\n  - Verify the Okta sign-in result and MFA on the loginUser; force re-auth / session revocation if the login is not explained.\n  - Pivot to what the account did after login (app access, rule changes).\n\nProvenance: Corroborated \u2014 Phishing-click-to-anomalous-sign-in is a recognised account-takeover correlation; Proofpoint and Okta both log these natively. Observed \u2014 Modelled on credential capture via a phishing link, reused from a different address.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "xdm_url": "url",
@@ -32,9 +32,7 @@
     "user_defined_category": null,
     "mitre_defs": {
       "TA0001 - Initial Access": [
-        "T1566.002 - Phishing: Spearphishing Link"
-      ],
-      "TA0006 - Credential Access": [
+        "T1566.002 - Phishing: Spearphishing Link",
         "T1078 - Valid Accounts"
       ]
     },

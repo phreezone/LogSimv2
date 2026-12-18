@@ -8,7 +8,7 @@
     "alert_name": "VMware ESXi \u2014 Another VM's Disk Attached to a VM on $esxi_host",
     "alert_category": "COLLECTION",
     "alert_type": null,
-    "alert_description": "What fired: A VM was reconfigured to mount a virtual disk that belongs to a different VM.\n\nWhy it matters: Mounting a domain controller or database disk on a scratch VM reads it raw, bypassing the guest OS and its controls (e.g. NTDS.dit theft). Assessed severity: Low.\n\nMITRE ATT&CK: T1006 - Direct Volume Access (TA0009 - Collection).\n\nInvestigate:\n  - Read events_seen for the exact host log lines and the acting user / source.\n  - Confirm with the ESXi owner whether the change or access was planned (change ticket, maintenance window).\n  - Pivot on the alert's key (esxi_host) and the source IP to firewall, VPN, and identity activity in the same window.\n  - Check the same host for other ESXi alerts (shell enabled, uncommon commands, syslog changes, VM power-offs) that would make this part of a ransomware chain.",
+    "alert_description": "What fired: A VM was reconfigured to mount a virtual disk that belongs to a different VM.\n\nWhy it matters: Mounting a domain controller or database disk on a scratch VM reads it raw, bypassing the guest OS and its controls (e.g. NTDS.dit theft). Assessed severity: Low.\n\nMITRE ATT&CK: T1006 - Direct Volume Access (TA0005 - Stealth).\n\nInvestigate:\n  - Read events_seen for the exact host log lines and the acting user / source.\n  - Confirm with the ESXi owner whether the change or access was planned (change ticket, maintenance window).\n  - Pivot on the alert's key (esxi_host) and the source IP to firewall, VPN, and identity activity in the same window.\n  - Check the same host for other ESXi alerts (shell enabled, uncommon commands, syslog changes, VM power-offs) that would make this part of a ransomware chain.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "agent_hostname": "esxi_host",
@@ -43,7 +43,7 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0009 - Collection": [
+      "TA0005 - Stealth": [
         "T1006 - Direct Volume Access"
       ]
     },

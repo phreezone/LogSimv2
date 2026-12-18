@@ -8,7 +8,7 @@
     "alert_name": "Linux \u2014 Stolen Linux Credential Reused in Cloud Storage (Cross-Module Identity Compromise) on $victim",
     "alert_category": "EXFILTRATION",
     "alert_type": null,
-    "alert_description": "What fired: One victim identity had its credential/sync material read through sudo on a Linux host (SSH key, cloud creds, rclone/.netrc, OneDrive mirror) AND, within the hour, that same identity pulled 20 or more files out of SharePoint \u2014 a stolen on-host credential reused to exfiltrate the victim's cloud data.\n\nWhy it matters: Neither leg is conclusive alone, but the same username being looted on a Linux host and then mass-downloading from SharePoint in the same window is a credential-theft-to-exfiltration chain across two data sources \u2014 a high-fidelity identity compromise. Assessed severity: Medium.\n\nMITRE ATT&CK: T1552.001 - Unsecured Credentials: Credentials In Files; T1567.002 - Exfiltration Over Web Service: Exfiltration to Cloud Storage; T1078 - Valid Accounts (TA0010 - Exfiltration).\n\nInvestigate:\n  - Read theft_actors for WHO ran the sudo credential reads on source_linux_hosts, and events_seen for the exact sudo lines and the downloaded ObjectIds.\n  - Confirm whether the victim identity legitimately operates on that Linux host; a third party reading /home/<victim>/.ssh or .aws is theft, not self-service.\n  - Pivot on the victim username to their other feeds in the window (Duo/Entra sign-ins from new locations, mailbox rules, further SharePoint/OneDrive sharing).\n  - Tune by excluding a known backup/sync service account on the victim field.",
+    "alert_description": "What fired: One victim identity had its credential/sync material read through sudo on a Linux host (SSH key, cloud creds, rclone/.netrc, OneDrive mirror) AND, within the hour, that same identity pulled 20 or more files out of SharePoint \u2014 a stolen on-host credential reused to exfiltrate the victim's cloud data.\n\nWhy it matters: Neither leg is conclusive alone, but the same username being looted on a Linux host and then mass-downloading from SharePoint in the same window is a credential-theft-to-exfiltration chain across two data sources \u2014 a high-fidelity identity compromise. Assessed severity: Medium.\n\nMITRE ATT&CK: T1552.001 - Unsecured Credentials: Credentials In Files (TA0006 - Credential Access); T1567.002 - Exfiltration Over Web Service: Exfiltration to Cloud Storage (TA0010 - Exfiltration); T1078 - Valid Accounts (TA0005 - Stealth).\n\nInvestigate:\n  - Read theft_actors for WHO ran the sudo credential reads on source_linux_hosts, and events_seen for the exact sudo lines and the downloaded ObjectIds.\n  - Confirm whether the victim identity legitimately operates on that Linux host; a third party reading /home/<victim>/.ssh or .aws is theft, not self-service.\n  - Pivot on the victim username to their other feeds in the window (Duo/Entra sign-ins from new locations, mailbox rules, further SharePoint/OneDrive sharing).\n  - Tune by excluding a known backup/sync service account on the victim field.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "actor_effective_username": "victim",
@@ -35,7 +35,7 @@
       "TA0010 - Exfiltration": [
         "T1567.002 - Exfiltration Over Web Service: Exfiltration to Cloud Storage"
       ],
-      "TA0005 - Defense Evasion": [
+      "TA0005 - Stealth": [
         "T1078 - Valid Accounts"
       ]
     },

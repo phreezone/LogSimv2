@@ -43,7 +43,10 @@ CORRELATION_RULES = {
     "NXDOMAIN_STORM":    ["Infoblox — NXDOMAIN Storm (DGA Indicator)",
                           "Infoblox — DGA NXDOMAIN Storm (≥20 NXDOMAINs From One Client)"],
     "DNS_FLOOD":         ["Infoblox — DNS Query Flood From Single Client"],
-    "DHCP_STARVATION":   ["Infoblox — DHCP Starvation"],
+    # The flood offers leases to 77-117 random (locally administered) MACs per relay,
+    # over the randomized-MAC rule's 20.
+    "DHCP_STARVATION":   ["Infoblox — DHCP Starvation",
+                          "Infoblox — DHCP Address Offered to Randomized (Locally Administered) MAC"],
     "ZONE_TRANSFER":     ["Infoblox — DNS Zone Transfer Attempt"],
     "FAST_FLUX_DNS":     ["Infoblox — Fast Flux DNS"],
     "DNS_REBINDING":     ["Infoblox — DNS Rebinding Attempt"],

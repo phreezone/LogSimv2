@@ -8,7 +8,7 @@
     "alert_name": "Linux \u2014 Stolen Linux Credential Reused for an MFA Sign-In (Cross-Module Identity Compromise) on $victim",
     "alert_category": "CREDENTIAL_ACCESS",
     "alert_type": null,
-    "alert_description": "What fired: One victim identity had its credential material read through sudo on a Linux host (SSH key, cloud creds, rclone/.netrc, OneDrive mirror) AND, within the hour, that same identity completed a successful Duo (MFA) authentication \u2014 a stolen on-host credential reused to sign in as the victim.\n\nWhy it matters: The on-host theft and a successful MFA sign-in for the same username in one window is credential theft followed by reuse across two data sources; benign Duo UNIX sign-ins come from internal addresses, and the theft leg never fires benignly. Assessed severity: Medium.\n\nMITRE ATT&CK: T1552.001 - Unsecured Credentials: Credentials In Files; T1078 - Valid Accounts (TA0006 - Credential Access).\n\nInvestigate:\n  - Read theft_actors for WHO ran the sudo credential reads on source_linux_hosts, and events_seen for the sudo lines and the Duo app/source-IP of the sign-in.\n  - Confirm the Duo sign-in's source IP and device against the victim's norm; a UNIX-app Duo success from an external address is itself anomalous.\n  - Pivot on the victim username to their other feeds in the window (SharePoint/OneDrive downloads, Entra sign-ins, mailbox rules).\n  - Tune by excluding a known automation/service identity on the victim field.",
+    "alert_description": "What fired: One victim identity had its credential material read through sudo on a Linux host (SSH key, cloud creds, rclone/.netrc, OneDrive mirror) AND, within the hour, that same identity completed a successful Duo (MFA) authentication \u2014 a stolen on-host credential reused to sign in as the victim.\n\nWhy it matters: The on-host theft and a successful MFA sign-in for the same username in one window is credential theft followed by reuse across two data sources; benign Duo UNIX sign-ins come from internal addresses, and the theft leg never fires benignly. Assessed severity: Medium.\n\nMITRE ATT&CK: T1552.001 - Unsecured Credentials: Credentials In Files (TA0006 - Credential Access); T1078 - Valid Accounts (TA0005 - Stealth).\n\nInvestigate:\n  - Read theft_actors for WHO ran the sudo credential reads on source_linux_hosts, and events_seen for the sudo lines and the Duo app/source-IP of the sign-in.\n  - Confirm the Duo sign-in's source IP and device against the victim's norm; a UNIX-app Duo success from an external address is itself anomalous.\n  - Pivot on the victim username to their other feeds in the window (SharePoint/OneDrive downloads, Entra sign-ins, mailbox rules).\n  - Tune by excluding a known automation/service identity on the victim field.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "actor_effective_username": "victim",
@@ -32,7 +32,7 @@
       "TA0006 - Credential Access": [
         "T1552.001 - Unsecured Credentials: Credentials In Files"
       ],
-      "TA0005 - Defense Evasion": [
+      "TA0005 - Stealth": [
         "T1078 - Valid Accounts"
       ]
     },

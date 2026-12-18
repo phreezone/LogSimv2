@@ -8,7 +8,7 @@
     "alert_name": "Microsoft DNS \u2014 DNS Zone Transfer Attempt (AXFR) on $client_ip",
     "alert_category": "DISCOVERY",
     "alert_type": null,
-    "alert_description": "What fired: A client requested a full zone transfer (AXFR, over TCP) of the AD zone.\n\nWhy it matters: AXFR dumps every record in a zone at once; the server should allow it only to its secondaries, so a request from a workstation is reconnaissance or an attempt to exfiltrate the whole internal namespace. Assessed severity: Low.\n\nMITRE ATT&CK: T1590.002 - Gather Victim Network Information: DNS (TA0007 - Discovery).\n\nInvestigate:\n  - Read events_seen for the exact raw log lines (client, MAC/query name, rcode).\n  - Confirm with the network/AD owner whether the client and activity were expected (new device onboarding, a monitoring tool, an authorized scan).\n  - Pivot on the alert's key (client_ip) to the firewall, proxy, Windows and identity activity from the same host in the same window.\n  - Check the host for other alerts (lateral movement, credential access) that would make this part of a chain rather than noise.",
+    "alert_description": "What fired: A client requested a full zone transfer (AXFR, over TCP) of the AD zone.\n\nWhy it matters: AXFR dumps every record in a zone at once; the server should allow it only to its secondaries, so a request from a workstation is reconnaissance or an attempt to exfiltrate the whole internal namespace. Assessed severity: Low.\n\nMITRE ATT&CK: T1590.002 - Gather Victim Network Information: DNS (TA0043 - Reconnaissance).\n\nInvestigate:\n  - Read events_seen for the exact raw log lines (client, MAC/query name, rcode).\n  - Confirm with the network/AD owner whether the client and activity were expected (new device onboarding, a monitoring tool, an authorized scan).\n  - Pivot on the alert's key (client_ip) to the firewall, proxy, Windows and identity activity from the same host in the same window.\n  - Check the host for other alerts (lateral movement, credential access) that would make this part of a chain rather than noise.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "action_remote_ip": "client_ip",
@@ -30,7 +30,7 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0007 - Discovery": [
+      "TA0043 - Reconnaissance": [
         "T1590.002 - Gather Victim Network Information: DNS"
       ]
     },

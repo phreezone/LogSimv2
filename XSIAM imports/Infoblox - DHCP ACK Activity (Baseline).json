@@ -27,7 +27,11 @@
     "dataset": "alerts",
     "user_defined_severity": null,
     "user_defined_category": null,
-    "mitre_defs": {},
+    "mitre_defs": {
+      "TA0006 - Credential Access": [
+        "T1557 - Adversary-in-the-Middle"
+      ]
+    },
     "investigation_query_link": "",
     "drilldown_query_timeframe": "ALERT",
     "mapping_strategy": "CUSTOM",

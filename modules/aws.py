@@ -11693,6 +11693,20 @@ ANALYTIC_ALERTS_SECONDARY = {
     "UPDATE_LOGIN_PROFILE": ["Potential creation of persistent cloud credentials"],
 }
 
+# LogSim correlation rules (XSIAM imports) one fire of the threat raises, checked 2026-12-18
+# against a generated fire and the rule's threshold. Read by threat_catalog (on-demand
+# targets) and attack_tags (the storyboard lights each rule's mitre_defs).
+CORRELATION_RULES = {
+    "ATTACH_ADMIN_POLICY":       ["AWS — Administrator Privilege Granted via AttachUserPolicy"],
+    "STOP_CLOUDTRAIL":           ["AWS — CloudTrail Logging Disabled"],
+    "CROSS_ACCOUNT_ASSUME_ROLE": ["AWS — Cross-Source AssumeRole or Cross-Account Token Issuance"],
+    "DISABLE_GUARDDUTY":         ["AWS — GuardDuty / Inspector / Security Hub Detector Disabled"],
+    "MAKE_S3_PUBLIC":            ["AWS — S3 Bucket Made Publicly Accessible"],
+    "SECRETS_MASS_DUMP":         ["AWS — Secret or Parameter Retrieval Targeting Credentials"],
+    # WAF, Kali AMI, Config recorder, TRAIL_DELETED and Security Hub rules are already in
+    # ANALYTIC_ALERTS_SECONDARY (raised in the 2026-12-06 tenant sweep).
+}
+
 def get_threat_names():
     """Return available threat names dynamically from SCENARIO_FUNCTIONS.
     Adding a new entry to SCENARIO_FUNCTIONS automatically surfaces it here."""

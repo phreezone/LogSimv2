@@ -8,7 +8,7 @@
     "alert_name": "AWS WAF \u2014 WebACL, Rule, or IPSet Deleted: $user_name",
     "alert_category": "EVASION",
     "alert_type": null,
-    "alert_description": "What fired: DeleteWebACL, DisassociateWebACL, UpdateWebACL, DeleteRule, DeleteRuleGroup, DeleteIPSet, or DeleteFirewallPolicy event \u2014 inbound protection being removed.\n\nWhy it matters: security controls, logging, or data are being disabled, deleted, or altered to evade detection. Assessed severity: High.\n\nMITRE ATT&CK: T1562.007 - Impair Defenses: Disable or Modify Cloud Firewall (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Identify what control/log/resource was changed and the principal that changed it.\n  - Treat as high urgency: inspect the activity immediately BEFORE and AFTER the change \u2014 tampering usually hides something.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
+    "alert_description": "What fired: DeleteWebACL, DisassociateWebACL, UpdateWebACL, DeleteRule, DeleteRuleGroup, DeleteIPSet, or DeleteFirewallPolicy event \u2014 inbound protection being removed.\n\nWhy it matters: security controls, logging, or data are being disabled, deleted, or altered to evade detection. Assessed severity: High.\n\nMITRE ATT&CK: T1686.001 - Disable or Modify System Firewall: Cloud Firewall (TA0112 - Defense Impairment).\n\nInvestigate:\n  - Identify what control/log/resource was changed and the principal that changed it.\n  - Treat as high urgency: inspect the activity immediately BEFORE and AFTER the change \u2014 tampering usually hides something.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "action_remote_ip": "source_ips",
@@ -29,8 +29,8 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0005 - Defense Evasion": [
-        "T1562.007 - Impair Defenses: Disable or Modify Cloud Firewall"
+      "TA0112 - Defense Impairment": [
+        "T1686.001 - Disable or Modify System Firewall: Cloud Firewall"
       ]
     },
     "investigation_query_link": "",

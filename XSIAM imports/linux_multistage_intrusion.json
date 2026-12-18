@@ -8,7 +8,7 @@
     "alert_name": "Linux \u2014 Multi-Stage Intrusion on a Linux Host (Kill Chain) on $linux_host",
     "alert_category": "TAMPERING",
     "alert_type": null,
-    "alert_description": "What fired: One Linux host showed three or more distinct ATT&CK tactics (defense evasion, credential access, execution, C2, persistence, impact) within an hour.\n\nWhy it matters: A single host exhibiting several kill-chain stages together is an active, multi-stage intrusion, not isolated noise; the attack_stages field shows the chain. Assessed severity: Medium.\n\nMITRE ATT&CK: T1562.001 - Impair Defenses; T1003 - OS Credential Dumping; T1496 - Resource Hijacking (TA0040 - Impact).\n\nInvestigate:\n  - Read commands/events_seen for the exact sudo lines and which agents were hit.\n  - Confirm with the host/security owner whether this was planned maintenance (change ticket) or an intrusion \u2014 a sweep across several agents is rarely planned.\n  - Pivot on the alert's key (linux_host) to the host's other activity in the same window (new accounts, cron/systemd persistence, mass file writes).\n  - Tune by excluding a legitimate maintenance account on the actor_user field, not in the rule.",
+    "alert_description": "What fired: One Linux host showed three or more distinct ATT&CK tactics (defense evasion, credential access, execution, C2, persistence, impact) within an hour.\n\nWhy it matters: A single host exhibiting several kill-chain stages together is an active, multi-stage intrusion, not isolated noise; the attack_stages field shows the chain. Assessed severity: Medium.\n\nMITRE ATT&CK: T1685 - Disable or Modify Tools (TA0112 - Defense Impairment); T1003 - OS Credential Dumping (TA0006 - Credential Access); T1059 - Command and Scripting Interpreter (TA0002 - Execution); T1053.003 - Scheduled Task/Job: Cron (TA0003 - Persistence); T1496 - Resource Hijacking (TA0040 - Impact).\n\nInvestigate:\n  - Read commands/events_seen for the exact sudo lines and which agents were hit.\n  - Confirm with the host/security owner whether this was planned maintenance (change ticket) or an intrusion \u2014 a sweep across several agents is rarely planned.\n  - Pivot on the alert's key (linux_host) to the host's other activity in the same window (new accounts, cron/systemd persistence, mass file writes).\n  - Tune by excluding a legitimate maintenance account on the actor_user field, not in the rule.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "agent_hostname": "linux_host",
@@ -29,8 +29,8 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0005 - Defense Evasion": [
-        "T1562.001 - Impair Defenses: Disable or Modify Tools"
+      "TA0112 - Defense Impairment": [
+        "T1685 - Disable or Modify Tools"
       ],
       "TA0006 - Credential Access": [
         "T1003 - OS Credential Dumping"

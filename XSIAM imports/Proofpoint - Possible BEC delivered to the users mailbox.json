@@ -8,7 +8,7 @@
     "alert_name": "Proofpoint - Possible BEC delivered to the users mailbox",
     "alert_category": "INFILTRATION",
     "alert_type": null,
-    "alert_description": "What fired: a delivered email scored high impostor (>=75) and its reply-to address differs from the from address - the attacker wants replies routed elsewhere (BEC).\n\nWhy it matters: reply-to mismatch is a strong BEC signal; replies/payments would go to the attacker.\n\nInvestigate:\n  - Review the mapped from address, reply-to, recipient and subject.\n  - Verify the sender out of band and warn the recipient.\n\nMITRE ATT&CK: T1656 - Impersonation (TA0001 - Initial Access).",
+    "alert_description": "What fired: a delivered email scored high impostor (>=75) and its reply-to address differs from the from address - the attacker wants replies routed elsewhere (BEC).\n\nWhy it matters: reply-to mismatch is a strong BEC signal; replies/payments would go to the attacker.\n\nInvestigate:\n  - Review the mapped from address, reply-to, recipient and subject.\n  - Verify the sender out of band and warn the recipient.\n\nMITRE ATT&CK: T1684.001 - Social Engineering: Impersonation (TA0005 - Stealth); T1566 - Phishing (TA0001 - Initial Access).",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "emailsenderip": "senderIP",
@@ -60,8 +60,10 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
+      "TA0005 - Stealth": [
+        "T1684.001 - Social Engineering: Impersonation"
+      ],
       "TA0001 - Initial Access": [
-        "T1656 - Impersonation",
         "T1566 - Phishing"
       ]
     },

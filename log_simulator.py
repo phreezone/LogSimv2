@@ -91,6 +91,7 @@ def _tprint(*args, **kwargs):
 from integrations import transport as _transport
 from integrations import env_placeholders as _env_placeholders
 from modules import threat_scheduler
+from modules import threat_events
 _transport.set_logger(_tprint)
 
 def fetch_tor_exit_nodes():
@@ -1478,6 +1479,8 @@ def process_and_send(log_content, module, config, event_name=None):
             _tprint(f"[run-collector] record failed: {type(exc).__name__}: {exc}")
     if _dry_run:
         return
+    # A scenario's threats reach the dashboard storyboard here (no-op outside a scenario run).
+    threat_events.scenario_send(module, event_name, log_content)
     if _bulk_collector is not None:
         _bulk_collector.append((module, log_content, event_name))
         return
@@ -2026,16 +2029,21 @@ def run_phishing_kill_chain_scenario(modules, config):
         process_and_send(log_content, pp_module, config, event_name)
         time.sleep(1)
 
-        # STEP 2b — Infoblox: victim browser resolves phishing/C2 domains via DNS.
-        # Emit a small burst across multiple malicious domains so the aggregation
-        # rule (>=3 queries, >=2 distinct domains in 30m) trips on a single run.
-        # The leading domains contain rule keywords (malware-distro / credential-
-        # stealer / phishing-login) so detection is guaranteed regardless of config.
+        # STEP 2b — Infoblox: victim browser resolves phishing/malware domains via DNS.
+        # threat_domains draws them from the XTI lookup's cache (phishing / malware
+        # categories), which is what "Infoblox — DNS Resolution of Phishing or C2
+        # Domain" joins on; with no XTI sync it falls back to generated names that
+        # carry the family token. Before 2026-12-18 these were three fixed keyword
+        # names, which the XTI version of the rule never matched.
         if infoblox_module and hasattr(infoblox_module, 'generate_dns_pair'):
-            _malicious = ['malware-distro-site.ru', 'credential-stealer-portal.com',
-                          'phishing-login-secure.net']
-            cfg_domains = config.get('proofpoint_config', {}).get('phishing_domains', [])
-            phishing_domains = list(dict.fromkeys(_malicious + cfg_domains))[:3]
+            # Three distinct names: a repeat would make one lookup both blocked and answered.
+            phishing_domains = []
+            for fam in ("malware_distro", "credential_stealer", "phishing_login"):
+                for _ in range(20):
+                    _d = _threat_domains().pick(config, family=fam)
+                    if _d not in phishing_domains:
+                        break
+                phishing_domains.append(_d)
             print(f"[STEP 2b] Infoblox: Victim browser resolves {len(phishing_domains)} phishing domains in DNS...")
             # The LAST domain is the one the proxy step then reaches, so it must
             # RESOLVE (pinned answer). The others fall to RPZ/NXDOMAIN, which is
@@ -2079,7 +2087,12 @@ def run_phishing_kill_chain_scenario(modules, config):
         # STEP 4 — C2 callback / large outbound transfer from the victim workstation.
         # Deterministically use Cisco ASA (rule-aligned dataset with rich XDM). Bytes
         # are sized above the ASA C2 rule's 20MB threshold so a single 302014 teardown
-        # trips detection. Firepower/Check Point are fallbacks only.
+        # trips detection. Firepower logs the same transfer too (the estate's sensors sit
+        # inline at the edge): its session carries the clicker as suser, which the
+        # "Proofpoint click permitted - Cisco Firepower" hunt joins on (>= 10 MB within
+        # 60 min of the click). Before 2026-12-18 Firepower was only a fallback for ASA,
+        # so that rule never fired from this scenario. Check Point is a fallback only.
+        _egress_sent = False
         if asa_module and hasattr(asa_module, "generate_log"):
             print("[STEP 4] Cisco ASA: Large outbound transfer from victim workstation...")
             asa_ctx = {**base_ctx, "src_ip": victim_ip,
@@ -2091,17 +2104,20 @@ def run_phishing_kill_chain_scenario(modules, config):
                 log_content, event_name = result, "LARGE_EGRESS"
             if log_content:
                 process_and_send(log_content, asa_module, config, event_name)
-        elif fp_module and hasattr(fp_module, "generate_log"):
-            print("[STEP 4] Cisco Firepower: C2 beacon from victim workstation...")
-            fp_ctx = {**base_ctx, "src_ip": victim_ip}
+            _egress_sent = True
+        if fp_module and hasattr(fp_module, "generate_log"):
+            print("[STEP 4] Cisco Firepower: Large outbound transfer from victim workstation...")
+            fp_ctx = {**base_ctx, "src_ip": victim_ip, "user": victim_user,
+                      "hostname": (victim_info or {}).get("hostname")}
             result = fp_module.generate_log(config, scenario_event="LARGE_EGRESS", context=fp_ctx)
             if isinstance(result, tuple):
                 log_content, event_name = result
             else:
-                log_content, event_name = result, "C2_BEACON"
+                log_content, event_name = result, "LARGE_EGRESS"
             if log_content:
                 process_and_send(log_content, fp_module, config, event_name)
-        elif cp_module and hasattr(cp_module, "generate_log"):
+            _egress_sent = True
+        if not _egress_sent and cp_module and hasattr(cp_module, "generate_log"):
             print("[STEP 4] Check Point: Large outbound transfer from victim workstation...")
             cp_ctx = {**base_ctx, "src_ip": victim_ip}
             result = cp_module.generate_log(config, scenario_event="LARGE_EGRESS", context=cp_ctx)
@@ -2111,7 +2127,7 @@ def run_phishing_kill_chain_scenario(modules, config):
                 log_content, event_name = result, "LARGE_EGRESS"
             if log_content:
                 process_and_send(log_content, cp_module, config, event_name)
-        else:
+        elif not _egress_sent:
             print("[STEP 4] No Firepower/ASA/Check Point module loaded — skipping.")
         time.sleep(2)
 

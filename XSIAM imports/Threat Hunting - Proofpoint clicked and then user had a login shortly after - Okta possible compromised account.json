@@ -8,7 +8,7 @@
     "alert_name": "Phishing click then Okta login \u2014 possible compromised account: $recipient",
     "alert_category": "OTHER",
     "alert_type": null,
-    "alert_description": "What fired: A recipient clicked a Proofpoint phishing URL and then had one or more Okta sign-ins shortly after, suggesting the credentials were captured and used.\n\nWhy it matters: A login burst immediately after a phishing click is a high-confidence account-takeover signal \u2014 the attacker exercising freshly harvested credentials. Assessed severity: Critical.\n\nMITRE ATT&CK: T1566.002 - Phishing: Spearphishing Link; T1078 - Valid Accounts (TA0006 - Credential Access).\n\nInvestigate:\n  - Review the logins (count, first_login, senderIP) for the loginUser and whether they are explained by the user.\n  - Revoke sessions and force password reset + MFA re-enrol if takeover is suspected.\n  - Pivot to post-login actions (app grants, mailbox rules, data access).\n\nProvenance: Corroborated \u2014 Phishing-click-to-login is a recognised ATO hunt; Proofpoint and Okta log both halves. Observed \u2014 Modelled on captured credentials used shortly after the click.",
+    "alert_description": "What fired: A recipient clicked a Proofpoint phishing URL and then had one or more Okta sign-ins shortly after, suggesting the credentials were captured and used.\n\nWhy it matters: A login burst immediately after a phishing click is a high-confidence account-takeover signal \u2014 the attacker exercising freshly harvested credentials. Assessed severity: Critical.\n\nMITRE ATT&CK: T1566.002 - Phishing: Spearphishing Link; T1078 - Valid Accounts (TA0001 - Initial Access).\n\nInvestigate:\n  - Review the logins (count, first_login, senderIP) for the loginUser and whether they are explained by the user.\n  - Revoke sessions and force password reset + MFA re-enrol if takeover is suspected.\n  - Pivot to post-login actions (app grants, mailbox rules, data access).\n\nProvenance: Corroborated \u2014 Phishing-click-to-login is a recognised ATO hunt; Proofpoint and Okta log both halves. Observed \u2014 Modelled on captured credentials used shortly after the click.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "xdm_url": "url",
@@ -33,9 +33,7 @@
     "user_defined_category": null,
     "mitre_defs": {
       "TA0001 - Initial Access": [
-        "T1566.002 - Phishing: Spearphishing Link"
-      ],
-      "TA0006 - Credential Access": [
+        "T1566.002 - Phishing: Spearphishing Link",
         "T1078 - Valid Accounts"
       ]
     },
