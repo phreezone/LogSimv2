@@ -26,7 +26,11 @@
     "dataset": "alerts",
     "user_defined_severity": null,
     "user_defined_category": null,
-    "mitre_defs": {},
+    "mitre_defs": {
+      "TA0040 - Impact": [
+        "T1498 - Network Denial of Service"
+      ]
+    },
     "investigation_query_link": "",
     "drilldown_query_timeframe": "ALERT",
     "mapping_strategy": "CUSTOM",

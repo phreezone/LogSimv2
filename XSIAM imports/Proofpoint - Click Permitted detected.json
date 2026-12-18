@@ -8,7 +8,7 @@
     "alert_name": "Proofpoint - Click Permitted against link found to be malicious after processing",
     "alert_category": "INFILTRATION",
     "alert_type": null,
-    "alert_description": "What fired: a user clicked a link that Proofpoint later classified malicious, and the click was PERMITTED (not blocked) - the user reached the malicious destination.\n\nWhy it matters: this is a likely SUCCESSFUL phishing interaction. Assume potential credential theft or payload delivery.\n\nInvestigate (urgent):\n  - Review the mapped recipient, threat URL, click IP and click time.\n  - Check web proxy/EDR for what happened after the click (credential entry, downloads).\n  - Review the user's subsequent authentication for compromise; consider password reset + session revocation.\n\nMITRE ATT&CK: T1566.002 - Spearphishing Link (TA0001 - Initial Access).",
+    "alert_description": "What fired: a user clicked a link that Proofpoint later classified malicious, and the click was PERMITTED (not blocked) - the user reached the malicious destination.\n\nWhy it matters: this is a likely SUCCESSFUL phishing interaction. Assume potential credential theft or payload delivery.\n\nInvestigate (urgent):\n  - Review the mapped recipient, threat URL, click IP and click time.\n  - Check web proxy/EDR for what happened after the click (credential entry, downloads).\n  - Review the user's subsequent authentication for compromise; consider password reset + session revocation.\n\nMITRE ATT&CK: T1566.002 - Phishing: Spearphishing Link (TA0001 - Initial Access).",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "emailsenderip": "senderIP",
@@ -61,7 +61,7 @@
     "user_defined_category": null,
     "mitre_defs": {
       "TA0001 - Initial Access": [
-        "T1566.002 - Spearphishing Link"
+        "T1566.002 - Phishing: Spearphishing Link"
       ]
     },
     "investigation_query_link": "",

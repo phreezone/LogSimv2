@@ -9,7 +9,7 @@
     "alert_name": "Proofpoint - Known Malicious Attachment in Mailbox",
     "alert_category": "INFILTRATION",
     "alert_type": null,
-    "alert_description": "What fired: Proofpoint blocked an inbound email whose attachment matched a known malware threat (message-blocked, threatsInfoMap=MALWARE).\n\nWhy it matters: a user was targeted with weaponized content. The block is good, but it confirms active targeting and the sender/campaign may retry or hit other users.\n\nInvestigate:\n  - Review the mapped recipient, sender, sender IP, subject and threat details on this alert.\n  - Check whether the same sender/campaign reached other users (see the campaign rules) or was DELIVERED (not blocked) to anyone.\n  - Consider blocking the sender/domain.\n\nMITRE ATT&CK: T1566.001 - Spearphishing Attachment (TA0001 - Initial Access).",
+    "alert_description": "What fired: Proofpoint blocked an inbound email whose attachment matched a known malware threat (message-blocked, threatsInfoMap=MALWARE).\n\nWhy it matters: a user was targeted with weaponized content. The block is good, but it confirms active targeting and the sender/campaign may retry or hit other users.\n\nInvestigate:\n  - Review the mapped recipient, sender, sender IP, subject and threat details on this alert.\n  - Check whether the same sender/campaign reached other users (see the campaign rules) or was DELIVERED (not blocked) to anyone.\n  - Consider blocking the sender/domain.\n\nMITRE ATT&CK: T1566.001 - Phishing: Spearphishing Attachment (TA0001 - Initial Access).",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "threatname": "pp_threat_name",
@@ -60,7 +60,7 @@
     "user_defined_category": null,
     "mitre_defs": {
       "TA0001 - Initial Access": [
-        "T1566.001 - Spearphishing Attachment"
+        "T1566.001 - Phishing: Spearphishing Attachment"
       ]
     },
     "investigation_query_link": "",

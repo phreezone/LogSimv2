@@ -10,7 +10,7 @@
       "TA0001 - Initial Access": [
         "T1078.004 - Valid Accounts: Cloud Accounts"
       ],
-      "TA0005 - Defense Evasion": [
+      "TA0011 - Command and Control": [
         "T1090 - Proxy"
       ]
     },
@@ -26,7 +26,7 @@
     ],
     "is_enabled": true,
     "alert_type": null,
-    "alert_description": "What fired: A GCP principal made API calls from an external (non-corporate, non-GCP) IP address whose (principal, IP) pairing was first seen inside the window \u2014 a new source for that identity.\n\nWhy it matters: A service account or user calling the GCP API from an unfamiliar external address is a common sign of a leaked key or token being used from attacker infrastructure. Assessed severity: High.\n\nMITRE ATT&CK: T1078.004 - Valid Accounts: Cloud Accounts; T1090 - Proxy (TA0001 - Initial Access; TA0005 - Defense Evasion).\n\nInvestigate:\n  - Check caller_ip (geo/ASN) and api_calls: a hosting-provider or foreign IP for a service account is high risk.\n  - Confirm with the principal's owner whether the source is expected; rotate the key/token if not.\n  - Review what APIs were called from that IP for privilege or data-access actions.\n\nProvenance: Corroborated \u2014 First-seen-external-source-per-principal is a recognised cloud credential-abuse detection; GCP audit logs carry the caller IP and identity. Observed \u2014 Modelled on a leaked GCP credential used from a new external address.",
+    "alert_description": "What fired: A GCP principal made API calls from an external (non-corporate, non-GCP) IP address whose (principal, IP) pairing was first seen inside the window \u2014 a new source for that identity.\n\nWhy it matters: A service account or user calling the GCP API from an unfamiliar external address is a common sign of a leaked key or token being used from attacker infrastructure. Assessed severity: High.\n\nMITRE ATT&CK: T1078.004 - Valid Accounts: Cloud Accounts (TA0001 - Initial Access); T1090 - Proxy (TA0011 - Command and Control).\n\nInvestigate:\n  - Check caller_ip (geo/ASN) and api_calls: a hosting-provider or foreign IP for a service account is high risk.\n  - Confirm with the principal's owner whether the source is expected; rotate the key/token if not.\n  - Review what APIs were called from that IP for privilege or data-access actions.\n\nProvenance: Corroborated \u2014 First-seen-external-source-per-principal is a recognised cloud credential-abuse detection; GCP audit logs carry the caller IP and identity. Observed \u2014 Modelled on a leaked GCP credential used from a new external address.",
     "alert_domain": "DOMAIN_SECURITY",
     "dataset": "alerts",
     "user_defined_severity": null,

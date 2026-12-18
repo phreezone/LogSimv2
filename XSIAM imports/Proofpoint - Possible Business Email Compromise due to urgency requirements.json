@@ -8,7 +8,7 @@
     "alert_name": "Proofpoint - Possible BEC due to subject asking for payment or urgency",
     "alert_category": "INFILTRATION",
     "alert_type": null,
-    "alert_description": "What fired: Proofpoint delivered a possible-impostor email (impostorScore >= 60) whose subject references payment/wire/invoice/urgency - a classic BEC lure.\n\nWhy it matters: BEC drives fraudulent payments and data disclosure, and this message reached the inbox.\n\nInvestigate:\n  - Review the mapped recipient, sender, reply-to and subject.\n  - Verify sender legitimacy OUT OF BAND; warn the recipient not to action any payment request.\n  - Check for a reply-to / from-address mismatch.\n\nMITRE ATT&CK: T1656 - Impersonation; T1566 - Phishing (TA0001 - Initial Access).",
+    "alert_description": "What fired: Proofpoint delivered a possible-impostor email (impostorScore >= 60) whose subject references payment/wire/invoice/urgency - a classic BEC lure.\n\nWhy it matters: BEC drives fraudulent payments and data disclosure, and this message reached the inbox.\n\nInvestigate:\n  - Review the mapped recipient, sender, reply-to and subject.\n  - Verify sender legitimacy OUT OF BAND; warn the recipient not to action any payment request.\n  - Check for a reply-to / from-address mismatch.\n\nMITRE ATT&CK: T1684.001 - Social Engineering: Impersonation (TA0005 - Stealth); T1566 - Phishing (TA0001 - Initial Access).",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "emailsenderip": "senderIP",
@@ -60,8 +60,10 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
+      "TA0005 - Stealth": [
+        "T1684.001 - Social Engineering: Impersonation"
+      ],
       "TA0001 - Initial Access": [
-        "T1656 - Impersonation",
         "T1566 - Phishing"
       ]
     },

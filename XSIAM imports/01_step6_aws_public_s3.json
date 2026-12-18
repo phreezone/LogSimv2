@@ -8,7 +8,7 @@
     "alert_name": "AWS \u2014 S3 Bucket Made Publicly Accessible: $user_name",
     "alert_category": "COLLECTION",
     "alert_type": null,
-    "alert_description": "What fired: PutBucketAcl, PutBucketPolicy, PutObjectAcl, or PutPublicAccessBlock event where requestParameters reference AllUsers, AuthenticatedUsers, public-read, or public-read-write.\n\nWhy it matters: data is being gathered or exposed for later theft. Assessed severity: High.\n\nMITRE ATT&CK: T1530 - Data from Cloud Storage Object (TA0009 - Collection).\n\nInvestigate:\n  - Identify the resource made accessible/collected and the responsible principal.\n  - Check the exposure scope (public vs internal) and whether a download/exfil followed.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
+    "alert_description": "What fired: PutBucketAcl, PutBucketPolicy, PutObjectAcl, or PutPublicAccessBlock event where requestParameters reference AllUsers, AuthenticatedUsers, public-read, or public-read-write.\n\nWhy it matters: data is being gathered or exposed for later theft. Assessed severity: High.\n\nMITRE ATT&CK: T1530 - Data from Cloud Storage (TA0009 - Collection).\n\nInvestigate:\n  - Identify the resource made accessible/collected and the responsible principal.\n  - Check the exposure scope (public vs internal) and whether a download/exfil followed.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "action_remote_ip": "source_ips",
@@ -30,7 +30,7 @@
     "user_defined_category": null,
     "mitre_defs": {
       "TA0009 - Collection": [
-        "T1530 - Data from Cloud Storage Object"
+        "T1530 - Data from Cloud Storage"
       ]
     },
     "investigation_query_link": "",

@@ -8,7 +8,7 @@
     "alert_name": "Infoblox \u2014 DNS Resolution of Unsanctioned Cloud Storage: $client_ip",
     "alert_category": "EXFILTRATION",
     "alert_type": null,
-    "alert_description": "What fired: Infoblox DNS query for a personal or anonymous file-sharing service (mega, anonfiles, wetransfer, transfer.sh, pastebin, gofile, personal Dropbox / Google Drive / OneDrive, and the rest of the exfiltration pool; Box and the corporate tenant are authorized) \u2014 potential cloud-storage exfiltration target.\n\nWhy it matters: data may be leaving the environment through this channel. Assessed severity: Medium.\n\nMITRE ATT&CK: T1567.002 - Exfiltration Over Web Service: Cloud Storage (TA0010 - Exfiltration).\n\nInvestigate:\n  - Quantify the volume and destination, and identify the user/host/principal moving the data.\n  - Correlate with prior collection/staging and any defense-evasion steps; confirm the destination is not an approved service.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
+    "alert_description": "What fired: Infoblox DNS query for a personal or anonymous file-sharing service (mega, anonfiles, wetransfer, transfer.sh, pastebin, gofile, personal Dropbox / Google Drive / OneDrive, and the rest of the exfiltration pool; Box and the corporate tenant are authorized) \u2014 potential cloud-storage exfiltration target.\n\nWhy it matters: data may be leaving the environment through this channel. Assessed severity: Medium.\n\nMITRE ATT&CK: T1567.002 - Exfiltration Over Web Service: Exfiltration to Cloud Storage (TA0010 - Exfiltration).\n\nInvestigate:\n  - Quantify the volume and destination, and identify the user/host/principal moving the data.\n  - Correlate with prior collection/staging and any defense-evasion steps; confirm the destination is not an approved service.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "xdm_url": "bad_domains",
@@ -31,7 +31,7 @@
     "user_defined_category": null,
     "mitre_defs": {
       "TA0010 - Exfiltration": [
-        "T1567.002 - Exfiltration Over Web Service: Cloud Storage"
+        "T1567.002 - Exfiltration Over Web Service: Exfiltration to Cloud Storage"
       ]
     },
     "investigation_query_link": "",

@@ -2,6 +2,35 @@
 
 Notable changes to LogSim, newest first.
 
+## Storyboard Follows Each Alert's ATT&CK Mapping (ATT&CK v20.1)
+
+- **Techniques come from the detection.** A threat now lights the techniques its detection
+  reports first: the Cortex analytic it targets (as Palo Alto's analytics docs map it) and
+  every LogSim correlation rule that catches it (the rule's `mitre_defs`). Its own keyword
+  tags follow. 860 of 1,452 threats are now mapped by their detection.
+  `modules/detection_mitre.json` holds both maps; `integrations/attack_mitre_sync.py`
+  rebuilds it (`--analytics` re-reads the docs; run it with no flags after editing a rule).
+- **ATT&CK v20.1.** The board moves from v18 to the release the Cortex docs use: 15 tactic
+  columns, with Defense Evasion split into Stealth and Defense Impairment, and Resource
+  Development added. `modules/attack_catalog.json` is built from MITRE's STIX data. A revoked
+  ID resolves to its replacement wherever it appears (a rule still saying T1562.008 lights
+  T1685.002), including events already stored in `state/events.jsonl`.
+- **Every fire path reaches the board.** Scenarios, identity campaigns and Bad User fires used
+  to be missing from the storyboard; only the module loop and on-demand fire were recorded.
+  They now report through `modules/threat_events.py`. Scenario steps that aren't a module
+  threat (`LARGE_EGRESS`, `C2_EGRESS`) map through `attack_tags.SCENARIO_STEPS`.
+- **Rules on ATT&CK v20.1.** Every correlation rule's `mitre_defs` now uses current IDs,
+  names and tactics: 57 rules changed (47 enabled). Revoked IDs are replaced (T1562.008 →
+  T1685.002 under Defense Impairment), techniques are filed under a tactic they belong to
+  (T1090 Proxy moves from Defense Evasion to Command and Control), and each alert
+  description's "MITRE ATT&CK:" line matches. The rule generators build both from one
+  `mitre_defs` (`rule_generator_common.mitre_defs_for` / `mitre_text`), and a rule spanning
+  tactics declares `mitre_defs`. The four Infoblox DHCP rules had no mapping and now do
+  (T1498, T1200, T1557). Push the rules to the tenant with the usual deploy.
+- **CI.** `python -m modules.attack_tags --check` now also fails on an enabled rule without a
+  technique, a revoked ID or a technique under the wrong tactic in a rule, a revoked tag, and
+  a stale `detection_mitre.json`.
+
 ## A New Dashboard: ATT&CK Storyboard, Run Control and Plans
 
 The web UI at `/` is now a React + TypeScript app (`dashboard/ui`). The old page is still

@@ -21,7 +21,7 @@ import sys
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _ROOT)
-from integrations.rule_generator_common import flatten_alert_host, merge_into_bundle, report, verify  # noqa: E402
+from integrations.rule_generator_common import flatten_alert_host, merge_into_bundle, mitre_defs_for, mitre_text, report, verify  # noqa: E402
 if hasattr(sys.stdout, "reconfigure"):   # None under pythonw (the dashboard imports these)
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
@@ -217,7 +217,7 @@ _KC_COMP = ("count() as event_count,\n"
             "       values(_raw_log) as events_seen")
 _KC_ALERTS = {"agent_hostname": "linux_host", "actor_effective_username": "actors",
               "action_evtlog_message": "events_seen"}
-_KC_MITRE = {"TA0005 - Defense Evasion": ["T1562.001 - Impair Defenses: Disable or Modify Tools"],
+_KC_MITRE = {"TA0112 - Defense Impairment": ["T1685 - Disable or Modify Tools"],
              "TA0006 - Credential Access": ["T1003 - OS Credential Dumping"],
              "TA0002 - Execution": ["T1059 - Command and Scripting Interpreter"],
              "TA0003 - Persistence": ["T1053.003 - Scheduled Task/Job: Cron"],
@@ -294,11 +294,9 @@ _XMOD_QUERY = (
 )
 _XMOD_ALERTS = {"actor_effective_username": "victim", "agent_hostname": "source_linux_hosts",
                 "action_evtlog_message": "events_seen"}
-_XMOD_MITRE = {
-    "TA0006 - Credential Access": ["T1552.001 - Unsecured Credentials: Credentials In Files"],
-    "TA0010 - Exfiltration": ["T1567.002 - Exfiltration Over Web Service: Exfiltration to Cloud Storage"],
-    "TA0005 - Defense Evasion": ["T1078 - Valid Accounts"],
-}
+_XMOD_MITRE = {"TA0006 - Credential Access": ["T1552.001 - Unsecured Credentials: Credentials In Files"],
+               "TA0010 - Exfiltration": ["T1567.002 - Exfiltration Over Web Service: Exfiltration to Cloud Storage"],
+               "TA0005 - Stealth": ["T1078 - Valid Accounts"]}
 
 # --- CROSS-MODULE: stolen Linux credential reused for a Duo (MFA) sign-in ---
 # Sibling of the SharePoint join: the same Linux credential-theft arm, joined on the victim
@@ -343,10 +341,8 @@ _XDUO_QUERY = (
 )
 _XDUO_ALERTS = {"actor_effective_username": "victim", "agent_hostname": "source_linux_hosts",
                 "action_evtlog_message": "events_seen"}
-_XDUO_MITRE = {
-    "TA0006 - Credential Access": ["T1552.001 - Unsecured Credentials: Credentials In Files"],
-    "TA0005 - Defense Evasion": ["T1078 - Valid Accounts"],
-}
+_XDUO_MITRE = {"TA0006 - Credential Access": ["T1552.001 - Unsecured Credentials: Credentials In Files"],
+               "TA0005 - Stealth": ["T1078 - Valid Accounts"]}
 
 # --- CROSS-MODULE (Windows-side footprint): Kerberos credential-replay burst from one source ---
 # The AD leg of the Linux->AD lateral path (linux_to_ad_lateral) replays stolen creds to
@@ -890,7 +886,7 @@ _WAVE2 = [
 
     _w2("ld_preload", "ld_preload",
         title="Global Library Preload File Written (/etc/ld.so.preload)",
-        category="EVASION", tactic="TA0005 - Defense Evasion",
+        category="EVASION", tactic="TA0005 - Stealth",
         techniques=["T1574.006 - Hijack Execution Flow: Dynamic Linker Hijacking"],
         severity="SEV_040_HIGH",
         sig=r"COMMAND=.*" + _WRITE + r"/etc/ld\.so\.preload|type=PATH .*name=./etc/ld\.so\.preload.",
@@ -1023,8 +1019,8 @@ _WAVE2 = [
     # ── Defense evasion ──────────────────────────────────────────────────────────
     _w2("audit_tamper", "audit_tamper",
         title="Linux Audit or Syslog Forwarding Disabled",
-        category="EVASION", tactic="TA0005 - Defense Evasion",
-        techniques=["T1562.012 - Impair Defenses: Disable or Modify Linux Audit System"],
+        category="EVASION", tactic="TA0112 - Defense Impairment",
+        techniques=["T1685.004 - Disable or Modify Tools: Disable or Modify Linux Audit System Log"],
         severity="SEV_030_MEDIUM",
         sig=(r"COMMAND=\S*(?:auditctl\s+(?:-e\s*0|-D)\b|service\s+auditd\s+stop|"
              r"systemctl\s+(?:stop|disable|mask|kill)\s+(?:--now\s+)?(?:auditd|rsyslog|syslog-ng|systemd-journald)\b)|"
@@ -1058,8 +1054,8 @@ _WAVE2 = [
 
     _w2("log_clearing", "log_clearing",
         title="Linux Authentication Logs or Journal Cleared",
-        category="EVASION", tactic="TA0005 - Defense Evasion",
-        techniques=["T1070.002 - Indicator Removal: Clear Linux or Mac System Logs"],
+        category="EVASION", tactic="TA0112 - Defense Impairment",
+        techniques=["T1685.006 - Disable or Modify Tools: Clear Linux or Mac System Logs"],
         severity="SEV_030_MEDIUM",
         sig=(r"COMMAND=\S*journalctl\s+.*--vacuum-(?:time=\d+s|size=\d+[KM]?)\b|"
              r"COMMAND=.*" + _ERASE + r"/var/log/(?:auth\.log|secure|messages|syslog|audit/audit\.log)\b|"
@@ -1093,8 +1089,8 @@ _WAVE2 = [
 
     _w2("wtmp_tamper", "wtmp_tamper",
         title="Binary Login Records (wtmp/btmp/lastlog) Cleared",
-        category="EVASION", tactic="TA0005 - Defense Evasion",
-        techniques=["T1070.002 - Indicator Removal: Clear Linux or Mac System Logs"],
+        category="EVASION", tactic="TA0112 - Defense Impairment",
+        techniques=["T1685.006 - Disable or Modify Tools: Clear Linux or Mac System Logs"],
         severity="SEV_030_MEDIUM",
         sig=(r"COMMAND=.*" + _ERASE + r"/var/(?:log|run)/(?:wtmp|btmp|lastlog|utmp)\b|"
              r"type=PATH .*name=./var/(?:log|run)/(?:wtmp|btmp|lastlog|utmp)."),
@@ -1164,8 +1160,8 @@ RULES = [
     dict(
         event="disable_security_tools",
         title="Endpoint Security Tooling Disabled (Kill the EDR)",
-        category="EVASION", tactic="TA0005 - Defense Evasion",
-        techniques=["T1562.001 - Impair Defenses: Disable or Modify Tools"],
+        category="EVASION", tactic="TA0112 - Defense Impairment",
+        techniques=["T1685 - Disable or Modify Tools"],
         common=_KILL_EDR_COMMON, comp=_KILL_EDR_COMP, alert_fields=_KILL_EDR_ALERTS,
         # A sudo command that stops/kills/disables a known security agent. restart and status
         # do not match (kill_verb requires stop|disable|pkill|kill), so benign maintenance of
@@ -1188,9 +1184,11 @@ RULES = [
     dict(
         event="lolbin_exec",
         title="Living-off-the-Land Binary Shell-Out",
-        category="EXECUTION", tactic="TA0002 - Execution",
+        category="EXECUTION", tactic="TA0005 - Stealth",
         techniques=["T1218 - System Binary Proxy Execution",
-                    "T1059.004 - Command and Scripting Interpreter: Unix Shell"],
+                   "T1059.004 - Command and Scripting Interpreter: Unix Shell"],
+        mitre_defs={"TA0005 - Stealth": ["T1218 - System Binary Proxy Execution"],
+                    "TA0002 - Execution": ["T1059.004 - Command and Scripting Interpreter: Unix Shell"]},
         common=_LOLBIN_COMMON, comp=_LOLBIN_COMP, alert_fields=_LOLBIN_ALERTS,
         # auditd EXECVE record whose argv carries a living-off-the-land shell-out signature.
         # Matches the shell-out form (-exec /bin/sh, BEGIN{system(, pty.spawn(, ...), not the
@@ -1213,7 +1211,7 @@ RULES = [
     dict(
         event="memfd_exec",
         title="Fileless ELF Execution from Anonymous Memory (memfd)",
-        category="EVASION", tactic="TA0005 - Defense Evasion",
+        category="EVASION", tactic="TA0005 - Stealth",
         techniques=["T1620 - Reflective Code Loading"],
         common=_MEMFD_COMMON, comp=_MEMFD_COMP, alert_fields=_MEMFD_ALERTS,
         # An execve SYSCALL whose exe is backed by an anonymous memfd. /memfd: specifically,
@@ -1284,8 +1282,8 @@ RULES = [
     dict(
         event="process_masquerade",
         title="Process Masquerading as a Kernel Thread",
-        category="EVASION", tactic="TA0005 - Defense Evasion",
-        techniques=["T1036.003 - Masquerading: Rename System Utilities"],
+        category="EVASION", tactic="TA0005 - Stealth",
+        techniques=["T1036.003 - Masquerading: Rename Legitimate Utilities"],
         common=_MASQ_COMMON, comp=_MASQ_COMP, alert_fields=_MASQ_ALERTS,
         # A SYSCALL whose comm is a bracketed kernel-thread name but whose exe is a real file.
         # Genuine kernel threads have exe="(null)", so the exe=/ requirement excludes them.
@@ -1308,7 +1306,7 @@ RULES = [
     dict(
         event="path_hijack",
         title="Core Command Run from Outside a System Bin Directory (PATH Hijack)",
-        category="EVASION", tactic="TA0005 - Defense Evasion",
+        category="EVASION", tactic="TA0005 - Stealth",
         techniques=["T1574.007 - Hijack Execution Flow: Path Interception by PATH Environment Variable"],
         common=_PATHHIJACK_COMMON, comp=_PATHHIJACK_COMP, alert_fields=_PATHHIJACK_ALERTS,
         # A core system command (comm) whose exe resolves outside a system bin directory. Normal
@@ -1334,9 +1332,12 @@ RULES = [
         # The attack path(s) that fire this rule (on-demand fire maps them here).
         threats=["linux_ransomware_chain", "linux_fileless_implant"],
         title="Multi-Stage Intrusion on a Linux Host (Kill Chain)",
-        category="TAMPERING", tactic="TA0040 - Impact",
-        techniques=["T1562.001 - Impair Defenses", "T1003 - OS Credential Dumping",
-                    "T1496 - Resource Hijacking"],
+        category="TAMPERING", tactic="TA0112 - Defense Impairment",
+        techniques=["T1685 - Disable or Modify Tools",
+                   "T1003 - OS Credential Dumping",
+                   "T1059 - Command and Scripting Interpreter",
+                   "T1053.003 - Scheduled Task/Job: Cron",
+                   "T1496 - Resource Hijacking"],
         severity="SEV_030_MEDIUM", mitre_defs=_KC_MITRE,
         common=_KC_COMMON, comp=_KC_COMP, alert_fields=_KC_ALERTS,
         # Pre-select lines matching any stage signature, classify each into its ATT&CK tactic,
@@ -1394,10 +1395,10 @@ RULES = [
         # The attack path(s) that fire this rule (on-demand fire maps them here).
         threats=["linux_exfil_to_sharepoint"],
         title="Stolen Linux Credential Reused in Cloud Storage (Cross-Module Identity Compromise)",
-        category="EXFILTRATION", tactic="TA0010 - Exfiltration",
+        category="EXFILTRATION", tactic="TA0006 - Credential Access",
         techniques=["T1552.001 - Unsecured Credentials: Credentials In Files",
-                    "T1567.002 - Exfiltration Over Web Service: Exfiltration to Cloud Storage",
-                    "T1078 - Valid Accounts"],
+                   "T1567.002 - Exfiltration Over Web Service: Exfiltration to Cloud Storage",
+                   "T1078 - Valid Accounts"],
         severity="SEV_030_MEDIUM", mitre_defs=_XMOD_MITRE,
         raw_query=_XMOD_QUERY, alert_fields=_XMOD_ALERTS, keys=["victim"], span="1h",
         sources_note=(
@@ -1436,7 +1437,7 @@ RULES = [
         title="Stolen Linux Credential Reused for an MFA Sign-In (Cross-Module Identity Compromise)",
         category="CREDENTIAL_ACCESS", tactic="TA0006 - Credential Access",
         techniques=["T1552.001 - Unsecured Credentials: Credentials In Files",
-                    "T1078 - Valid Accounts"],
+                   "T1078 - Valid Accounts"],
         severity="SEV_030_MEDIUM", mitre_defs=_XDUO_MITRE,
         raw_query=_XDUO_QUERY, alert_fields=_XDUO_ALERTS, keys=["victim"], span="1h",
         sources_note=(
@@ -1625,8 +1626,8 @@ _WAVE3 = [
 
     _w2("firewall_disable", "firewall_disable",
         title="Host Firewall Disabled Through sudo",
-        category="EVASION", tactic="TA0005 - Defense Evasion",
-        techniques=["T1562.004 - Impair Defenses: Disable or Modify System Firewall"],
+        category="EVASION", tactic="TA0112 - Defense Impairment",
+        techniques=["T1686 - Disable or Modify System Firewall"],
         severity="SEV_030_MEDIUM",
         sig=(_SUDO_LINE + r"\S*(?:ufw disable|systemctl (?:disable --now|stop|disable|mask) firewalld|"
              r"iptables -F|nft flush ruleset)"),
@@ -1655,8 +1656,8 @@ _WAVE3 = [
 
     _w2("selinux_permissive", "selinux_permissive",
         title="SELinux Switched to Permissive",
-        category="EVASION", tactic="TA0005 - Defense Evasion",
-        techniques=["T1562.001 - Impair Defenses: Disable or Modify Tools"],
+        category="EVASION", tactic="TA0112 - Defense Impairment",
+        techniques=["T1685 - Disable or Modify Tools"],
         severity="SEV_030_MEDIUM",
         sig=(_SUDO_LINE + r"\S*setenforce (?:0|Permissive)|"
              r"type=MAC_STATUS .*enforcing=0 old_enforcing=1"),
@@ -1683,7 +1684,7 @@ _WAVE3 = [
 
     _w2("clock_change", "clock_change",
         title="System Clock Set by Hand",
-        category="EVASION", tactic="TA0005 - Defense Evasion",
+        category="EVASION", tactic="TA0005 - Stealth",
         techniques=["T1070.006 - Indicator Removal: Timestomp"],
         sig=(_SUDO_LINE + r"\S*(?:/date -s|/date --set|timedatectl set-time|hwclock --set)|"
              r"chronyd\[\d+\]: (?:Backward|Forward) time jump detected"),
@@ -1857,7 +1858,7 @@ _WAVE3 = [
 
     _w2("ptrace_attach", "ptrace_attach",
         title="ptrace Attach to a Credential-Holding Process",
-        category="CREDENTIAL_ACCESS", tactic="TA0006 - Credential Access",
+        category="CREDENTIAL_ACCESS", tactic="TA0004 - Privilege Escalation",
         techniques=["T1055.008 - Process Injection: Ptrace System Calls"],
         severity="SEV_030_MEDIUM",
         sig=r"kernel: ptrace attach of .\S*(?:gnome-keyring-daemon|ssh-agent|systemd --user|sshd: \S+ \[priv\]|polkitd|sudo)",
@@ -1886,7 +1887,7 @@ _WAVE3 = [
 
     _w2("suid_backdoor", "suid_backdoor",
         title="setuid Bit Set on a File Through sudo",
-        category="PERSISTENCE", tactic="TA0003 - Persistence",
+        category="PERSISTENCE", tactic="TA0004 - Privilege Escalation",
         techniques=["T1548.001 - Abuse Elevation Control Mechanism: Setuid and Setgid"],
         severity="SEV_040_HIGH",
         sig=r"COMMAND=\S*chmod (?:-\S+ )*(?:[4-7][0-7]{3}|[ugoa]*\+[rwx]*s[rwx]*) \S+",
@@ -2088,7 +2089,7 @@ _SEV_LABEL = {"SEV_010_INFO": "Informational", "SEV_020_LOW": "Low",
 def _build_rule(r):
     name = r.get("prefix", _PREFIX) + r["title"]
     keys = r["keys"]
-    mitre = "; ".join(r["techniques"])
+    mitre = mitre_text(mitre_defs_for(r))
     sev_label = _SEV_LABEL.get(r.get("severity", "SEV_020_LOW"), "Low")
     investigate = r.get("investigate") or (
         "  - Read commands/events_seen for the exact sudo lines and which agents were hit.\n"
@@ -2110,7 +2111,7 @@ def _build_rule(r):
         "alert_description": (
             f"What fired: {r['what']}\n\n"
             f"Why it matters: {r['why']} Assessed severity: {sev_label}.\n\n"
-            f"MITRE ATT&CK: {mitre} ({r['tactic']}).\n\n"
+            f"MITRE ATT&CK: {mitre}.\n\n"
             "Investigate:\n"
             f"{investigate}"
         ),
@@ -2127,7 +2128,7 @@ def _build_rule(r):
         "dataset": "alerts",
         "user_defined_severity": None,
         "user_defined_category": None,
-        "mitre_defs": r.get("mitre_defs") or {r["tactic"]: list(r["techniques"])},
+        "mitre_defs": mitre_defs_for(r),
         "investigation_query_link": "",
         "drilldown_query_timeframe": "ALERT",
         "mapping_strategy": "CUSTOM",

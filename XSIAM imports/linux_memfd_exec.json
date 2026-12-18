@@ -8,7 +8,7 @@
     "alert_name": "Linux \u2014 Fileless ELF Execution from Anonymous Memory (memfd) on $linux_host",
     "alert_category": "EVASION",
     "alert_type": null,
-    "alert_description": "What fired: A process executed from an anonymous in-memory file (exe backed by /memfd:... (deleted)) \u2014 fileless ELF execution that leaves nothing on disk.\n\nWhy it matters: Running an ELF straight from a memfd bypasses on-disk AV/YARA and inotify watches; it is the hallmark of modern Linux implants (BPFDoor, Symbiote). Assessed severity: Low.\n\nMITRE ATT&CK: T1620 - Reflective Code Loading (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Read commands/events_seen for the exact sudo lines and which agents were hit.\n  - Confirm with the host/security owner whether this was planned maintenance (change ticket) or an intrusion \u2014 a sweep across several agents is rarely planned.\n  - Pivot on the alert's key (linux_host, actor_uid) to the host's other activity in the same window (new accounts, cron/systemd persistence, mass file writes).\n  - Tune by excluding a legitimate maintenance account on the actor_user field, not in the rule.",
+    "alert_description": "What fired: A process executed from an anonymous in-memory file (exe backed by /memfd:... (deleted)) \u2014 fileless ELF execution that leaves nothing on disk.\n\nWhy it matters: Running an ELF straight from a memfd bypasses on-disk AV/YARA and inotify watches; it is the hallmark of modern Linux implants (BPFDoor, Symbiote). Assessed severity: Low.\n\nMITRE ATT&CK: T1620 - Reflective Code Loading (TA0005 - Stealth).\n\nInvestigate:\n  - Read commands/events_seen for the exact sudo lines and which agents were hit.\n  - Confirm with the host/security owner whether this was planned maintenance (change ticket) or an intrusion \u2014 a sweep across several agents is rarely planned.\n  - Pivot on the alert's key (linux_host, actor_uid) to the host's other activity in the same window (new accounts, cron/systemd persistence, mass file writes).\n  - Tune by excluding a legitimate maintenance account on the actor_user field, not in the rule.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "agent_hostname": "linux_host",
@@ -30,7 +30,7 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0005 - Defense Evasion": [
+      "TA0005 - Stealth": [
         "T1620 - Reflective Code Loading"
       ]
     },

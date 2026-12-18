@@ -8,7 +8,7 @@
     "alert_name": "Proofpoint - User has clicked bad links multiple times in a week",
     "alert_category": "INFILTRATION",
     "alert_type": null,
-    "alert_description": "What fired: one user clicked >=2 links flagged by Proofpoint URL Defense in the window.\n\nWhy it matters: repeated clicking on flagged links indicates a highly susceptible or actively-targeted user; if any click was PERMITTED they reached a malicious site.\n\nInvestigate:\n  - Review the mapped recipient and the list of clicked URLs on this alert.\n  - Determine which clicks were permitted vs blocked; check web proxy/EDR for successful connections.\n  - Review the user's authentication for compromise.\n\nMITRE ATT&CK: T1566.002 - Spearphishing Link (TA0001 - Initial Access).",
+    "alert_description": "What fired: one user clicked >=2 links flagged by Proofpoint URL Defense in the window.\n\nWhy it matters: repeated clicking on flagged links indicates a highly susceptible or actively-targeted user; if any click was PERMITTED they reached a malicious site.\n\nInvestigate:\n  - Review the mapped recipient and the list of clicked URLs on this alert.\n  - Determine which clicks were permitted vs blocked; check web proxy/EDR for successful connections.\n  - Review the user's authentication for compromise.\n\nMITRE ATT&CK: T1566.002 - Phishing: Spearphishing Link (TA0001 - Initial Access).",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "fw_url_domain": "url_domain",
@@ -32,7 +32,7 @@
     "user_defined_category": null,
     "mitre_defs": {
       "TA0001 - Initial Access": [
-        "T1566.002 - Spearphishing Link"
+        "T1566.002 - Phishing: Spearphishing Link"
       ]
     },
     "investigation_query_link": "",

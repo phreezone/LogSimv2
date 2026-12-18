@@ -8,7 +8,7 @@
     "alert_name": "Infoblox \u2014 DNS tunneling (TXT burst): $host_label via $tunnel_dom",
     "alert_category": "EXFILTRATION",
     "alert_type": null,
-    "alert_description": "What fired: One internal client sent a burst of DNS TXT queries under a single parent domain via Infoblox within the window \u2014 the high-volume, long-label pattern of DNS tunneling.\n\nWhy it matters: A flood of TXT lookups to one domain is a covert channel smuggling data or C2 over DNS, bypassing controls that watch HTTP but not DNS. Assessed severity: High.\n\nMITRE ATT&CK: T1048.003 - Exfiltration Over Unencrypted Non-C2 Protocol (TA0010 - Exfiltration).\n\nInvestigate:\n  - Look at txt_queries volume and the parent (tunnel_dom); sustained high-rate TXT to one domain is tunneling, not normal resolution.\n  - Identify the client (host_name/user_name) and the resolver path; block the tunneling domain.\n  - Pivot to what process on the host is generating the queries.\n\nProvenance: Corroborated \u2014 TXT-query-burst-to-one-domain is a recognised DNS-tunneling detection; Infoblox logs the query type, name and client. Observed \u2014 Modelled on a DNS-tunneling tool exfiltrating over TXT records.",
+    "alert_description": "What fired: One internal client sent a burst of DNS TXT queries under a single parent domain via Infoblox within the window \u2014 the high-volume, long-label pattern of DNS tunneling.\n\nWhy it matters: A flood of TXT lookups to one domain is a covert channel smuggling data or C2 over DNS, bypassing controls that watch HTTP but not DNS. Assessed severity: High.\n\nMITRE ATT&CK: T1048.003 - Exfiltration Over Alternative Protocol: Exfiltration Over Unencrypted Non-C2 Protocol (TA0010 - Exfiltration).\n\nInvestigate:\n  - Look at txt_queries volume and the parent (tunnel_dom); sustained high-rate TXT to one domain is tunneling, not normal resolution.\n  - Identify the client (host_name/user_name) and the resolver path; block the tunneling domain.\n  - Pivot to what process on the host is generating the queries.\n\nProvenance: Corroborated \u2014 TXT-query-burst-to-one-domain is a recognised DNS-tunneling detection; Infoblox logs the query type, name and client. Observed \u2014 Modelled on a DNS-tunneling tool exfiltrating over TXT records.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "xdm_url": "tunnel_dom",
@@ -35,7 +35,7 @@
     "user_defined_category": null,
     "mitre_defs": {
       "TA0010 - Exfiltration": [
-        "T1048.003 - Exfiltration Over Unencrypted Non-C2 Protocol"
+        "T1048.003 - Exfiltration Over Alternative Protocol: Exfiltration Over Unencrypted Non-C2 Protocol"
       ]
     },
     "investigation_query_link": "",

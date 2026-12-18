@@ -21,7 +21,7 @@
       "TA0001 - Initial Access": [
         "T1078.004 - Valid Accounts: Cloud Accounts"
       ],
-      "TA0005 - Defense Evasion": [
+      "TA0011 - Command and Control": [
         "T1090 - Proxy"
       ]
     },

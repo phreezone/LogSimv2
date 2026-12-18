@@ -2,14 +2,15 @@ name: ATT&CK tags
 
 # Every threat in every module must carry a MITRE ATT&CK technique tag, or be tagged []
 # (Unmapped) on purpose, so the dashboard storyboard never silently drops a new threat.
-# See modules/attack_tags.py.
+# Every enabled correlation rule must carry a current technique in mitre_defs, and
+# modules/detection_mitre.json must match XSIAM imports. See modules/attack_tags.py.
 
 on:
   push:
     branches: ["main"]
-    paths: ["modules/**", "integrations/*_correlation_rules.py", ".github/workflows/attack-tags.yml"]
+    paths: ["modules/**", "integrations/*_correlation_rules.py", "integrations/attack_mitre_sync.py", "XSIAM imports/**", ".github/workflows/attack-tags.yml"]
   pull_request:
-    paths: ["modules/**", "integrations/*_correlation_rules.py", ".github/workflows/attack-tags.yml"]
+    paths: ["modules/**", "integrations/*_correlation_rules.py", "integrations/attack_mitre_sync.py", "XSIAM imports/**", ".github/workflows/attack-tags.yml"]
 
 jobs:
   check:

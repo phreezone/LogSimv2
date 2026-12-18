@@ -91,6 +91,7 @@ def _tprint(*args, **kwargs):
 from integrations import transport as _transport
 from integrations import env_placeholders as _env_placeholders
 from modules import threat_scheduler
+from modules import threat_events
 _transport.set_logger(_tprint)
 
 def fetch_tor_exit_nodes():
@@ -1478,6 +1479,8 @@ def process_and_send(log_content, module, config, event_name=None):
             _tprint(f"[run-collector] record failed: {type(exc).__name__}: {exc}")
     if _dry_run:
         return
+    # A scenario's threats reach the dashboard storyboard here (no-op outside a scenario run).
+    threat_events.scenario_send(module, event_name, log_content)
     if _bulk_collector is not None:
         _bulk_collector.append((module, log_content, event_name))
         return

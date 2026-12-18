@@ -8,7 +8,7 @@
     "alert_name": "Linux \u2014 Global Library Preload File Written (/etc/ld.so.preload) on $linux_host",
     "alert_category": "EVASION",
     "alert_type": null,
-    "alert_description": "What fired: /etc/ld.so.preload was written through sudo, or a write to it was recorded by auditd, on a Linux host.\n\nWhy it matters: The file does not exist on a normal host; whatever library it names is loaded into every program, which is how a userland rootkit hides itself and hooks credentials. Assessed severity: High.\n\nMITRE ATT&CK: T1574.006 - Hijack Execution Flow: Dynamic Linker Hijacking (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Read commands, then inspect /etc/ld.so.preload and the library it names on linux_host.\n  - Treat on-host tooling as untrusted (ps/ls/netstat are hooked).\n  - Tune: nothing benign writes this file; exclude only a known EDR agent on actors.",
+    "alert_description": "What fired: /etc/ld.so.preload was written through sudo, or a write to it was recorded by auditd, on a Linux host.\n\nWhy it matters: The file does not exist on a normal host; whatever library it names is loaded into every program, which is how a userland rootkit hides itself and hooks credentials. Assessed severity: High.\n\nMITRE ATT&CK: T1574.006 - Hijack Execution Flow: Dynamic Linker Hijacking (TA0005 - Stealth).\n\nInvestigate:\n  - Read commands, then inspect /etc/ld.so.preload and the library it names on linux_host.\n  - Treat on-host tooling as untrusted (ps/ls/netstat are hooked).\n  - Tune: nothing benign writes this file; exclude only a known EDR agent on actors.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "agent_hostname": "linux_host",
@@ -29,7 +29,7 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0005 - Defense Evasion": [
+      "TA0005 - Stealth": [
         "T1574.006 - Hijack Execution Flow: Dynamic Linker Hijacking"
       ]
     },

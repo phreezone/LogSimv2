@@ -8,7 +8,7 @@
     "alert_name": "Linux \u2014 SELinux Switched to Permissive on $linux_host",
     "alert_category": "EVASION",
     "alert_type": null,
-    "alert_description": "What fired: SELinux was switched from enforcing to permissive on a RHEL host (setenforce 0, or the kernel's MAC_STATUS record).\n\nWhy it matters: Permissive mode stops SELinux from blocking anything, so an exploit or implant that the policy would have contained now runs freely. Assessed severity: Medium.\n\nMITRE ATT&CK: T1562.001 - Impair Defenses: Disable or Modify Tools (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Read actors for who ran it and check whether enforcing was restored.\n  - Look for what ran on linux_host while SELinux was permissive.\n  - Tune: exclude a documented troubleshooting window's admin on actors.",
+    "alert_description": "What fired: SELinux was switched from enforcing to permissive on a RHEL host (setenforce 0, or the kernel's MAC_STATUS record).\n\nWhy it matters: Permissive mode stops SELinux from blocking anything, so an exploit or implant that the policy would have contained now runs freely. Assessed severity: Medium.\n\nMITRE ATT&CK: T1685 - Disable or Modify Tools (TA0112 - Defense Impairment).\n\nInvestigate:\n  - Read actors for who ran it and check whether enforcing was restored.\n  - Look for what ran on linux_host while SELinux was permissive.\n  - Tune: exclude a documented troubleshooting window's admin on actors.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "agent_hostname": "linux_host",
@@ -30,8 +30,8 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0005 - Defense Evasion": [
-        "T1562.001 - Impair Defenses: Disable or Modify Tools"
+      "TA0112 - Defense Impairment": [
+        "T1685 - Disable or Modify Tools"
       ]
     },
     "investigation_query_link": "",

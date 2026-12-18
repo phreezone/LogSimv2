@@ -19,7 +19,7 @@ import sys
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _ROOT)
-from integrations.rule_generator_common import flatten_alert_host, merge_into_bundle, report, verify  # noqa: E402
+from integrations.rule_generator_common import flatten_alert_host, merge_into_bundle, mitre_defs_for, mitre_text, report, verify  # noqa: E402
 if hasattr(sys.stdout, "reconfigure"):   # None under pythonw (the dashboard imports these)
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
@@ -265,8 +265,8 @@ RULES = [
     dict(
         event="remote_syslog_disabled",
         title="Remote Syslog Forwarding Disabled",
-        category="EVASION", tactic="TA0005 - Defense Evasion",
-        techniques=["T1562.006 - Impair Defenses: Indicator Blocking"],
+        category="EVASION", tactic="TA0112 - Defense Impairment",
+        techniques=["T1685 - Disable or Modify Tools"],
         filter=r'''_raw_log ~= "(Syslog\.global\.logHost., value ..\s*$|syslog config set --loghost=(''|..)\s*$)"''',
         alter='''| alter event_action = "remote syslog disabled", target_object = "Syslog.global.logHost"''',
         threshold="event_count >= 1", span="1h",
@@ -335,7 +335,7 @@ RULES = [
     dict(
         event="vm_disk_attach",
         title="Another VM's Disk Attached to a VM",
-        category="COLLECTION", tactic="TA0009 - Collection",
+        category="COLLECTION", tactic="TA0005 - Stealth",
         techniques=["T1006 - Direct Volume Access"],
         filter='_raw_log contains "added existing disk"',
         alter=r'''| alter target_object = arrayindex(regextract(_raw_log, "Reconfigured (\S+) on"), 0),
@@ -414,9 +414,11 @@ RULES = [
     dict(
         event="log_rotation_disabled",
         title="Host Log Rotation or Log Directory Tampered",
-        category="EVASION", tactic="TA0005 - Defense Evasion",
-        techniques=["T1562.006 - Impair Defenses: Indicator Blocking",
-                    "T1070 - Indicator Removal"],
+        category="EVASION", tactic="TA0112 - Defense Impairment",
+        techniques=["T1685 - Disable or Modify Tools",
+                   "T1070 - Indicator Removal"],
+        mitre_defs={"TA0112 - Defense Impairment": ["T1685 - Disable or Modify Tools"],
+                    "TA0005 - Stealth": ["T1070 - Indicator Removal"]},
         filter=r'_raw_log ~= "(syslog config logger set .*--rotate 0|syslog config set .*--logdir=/tmp|Syslog\.global\.logDir., value ./tmp)"',
         alter=r'''| alter command_or_path = coalesce(''' + _CMD + r''',
                                    arrayindex(regextract(_raw_log, "(Syslog\.global\.logDir\S*, value \S+)"), 0)),
@@ -550,7 +552,7 @@ def _key(r):
 def _build_rule(r):
     name = _PREFIX + r["title"]
     key = _key(r)
-    mitre = "; ".join(r["techniques"])
+    mitre = mitre_text(mitre_defs_for(r))
     return {
         "name": name,
         "severity": "SEV_020_LOW",
@@ -563,7 +565,7 @@ def _build_rule(r):
         "alert_description": (
             f"What fired: {r['what']}\n\n"
             f"Why it matters: {r['why']} Assessed severity: Low.\n\n"
-            f"MITRE ATT&CK: {mitre} ({r['tactic']}).\n\n"
+            f"MITRE ATT&CK: {mitre}.\n\n"
             "Investigate:\n"
             "  - Read events_seen for the exact host log lines and the acting user / source.\n"
             "  - Confirm with the ESXi owner whether the change or access was planned "
@@ -586,7 +588,7 @@ def _build_rule(r):
         "dataset": "alerts",
         "user_defined_severity": None,
         "user_defined_category": None,
-        "mitre_defs": {r["tactic"]: list(r["techniques"])},
+        "mitre_defs": mitre_defs_for(r),
         "investigation_query_link": "",
         "drilldown_query_timeframe": "ALERT",
         "mapping_strategy": "CUSTOM",   # raw-dataset query + explicit alert_fields

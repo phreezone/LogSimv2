@@ -8,7 +8,7 @@
     "alert_name": "Linux \u2014 Binary Login Records (wtmp/btmp/lastlog) Cleared on $linux_host",
     "alert_category": "EVASION",
     "alert_type": null,
-    "alert_description": "What fired: A binary login record (wtmp, btmp, lastlog or utmp) was emptied or removed by hand on a Linux host.\n\nWhy it matters: These files are rotated by logrotate, never emptied by a person; clearing them erases who signed in and from where. Assessed severity: Medium.\n\nMITRE ATT&CK: T1070.002 - Indicator Removal: Clear Linux or Mac System Logs (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Read login_records and commands; rebuild the session history from sshd lines in the collector.\n  - Pivot to actors' sessions on linux_host in the hour before.\n  - Tune: exclude a housekeeping account on actors.",
+    "alert_description": "What fired: A binary login record (wtmp, btmp, lastlog or utmp) was emptied or removed by hand on a Linux host.\n\nWhy it matters: These files are rotated by logrotate, never emptied by a person; clearing them erases who signed in and from where. Assessed severity: Medium.\n\nMITRE ATT&CK: T1685.006 - Disable or Modify Tools: Clear Linux or Mac System Logs (TA0112 - Defense Impairment).\n\nInvestigate:\n  - Read login_records and commands; rebuild the session history from sshd lines in the collector.\n  - Pivot to actors' sessions on linux_host in the hour before.\n  - Tune: exclude a housekeeping account on actors.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "agent_hostname": "linux_host",
@@ -30,8 +30,8 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0005 - Defense Evasion": [
-        "T1070.002 - Indicator Removal: Clear Linux or Mac System Logs"
+      "TA0112 - Defense Impairment": [
+        "T1685.006 - Disable or Modify Tools: Clear Linux or Mac System Logs"
       ]
     },
     "investigation_query_link": "",

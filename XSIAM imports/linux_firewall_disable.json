@@ -8,7 +8,7 @@
     "alert_name": "Linux \u2014 Host Firewall Disabled Through sudo on $linux_host",
     "alert_category": "EVASION",
     "alert_type": null,
-    "alert_description": "What fired: A person turned off the host firewall (ufw disable, firewalld stopped or disabled, or the ruleset flushed) through sudo on a Linux host.\n\nWhy it matters: The host firewall is the last filter between the server and the network; switching it off opens every listening port, which is a step ahead of a reverse shell or a listener. Assessed severity: Medium.\n\nMITRE ATT&CK: T1562.004 - Impair Defenses: Disable or Modify System Firewall (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Read actors and commands, then check whether the firewall came back on.\n  - Look for a new listener or outbound session on linux_host right after.\n  - Tune: exclude a change window's admin on actors.",
+    "alert_description": "What fired: A person turned off the host firewall (ufw disable, firewalld stopped or disabled, or the ruleset flushed) through sudo on a Linux host.\n\nWhy it matters: The host firewall is the last filter between the server and the network; switching it off opens every listening port, which is a step ahead of a reverse shell or a listener. Assessed severity: Medium.\n\nMITRE ATT&CK: T1686 - Disable or Modify System Firewall (TA0112 - Defense Impairment).\n\nInvestigate:\n  - Read actors and commands, then check whether the firewall came back on.\n  - Look for a new listener or outbound session on linux_host right after.\n  - Tune: exclude a change window's admin on actors.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "agent_hostname": "linux_host",
@@ -30,8 +30,8 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0005 - Defense Evasion": [
-        "T1562.004 - Impair Defenses: Disable or Modify System Firewall"
+      "TA0112 - Defense Impairment": [
+        "T1686 - Disable or Modify System Firewall"
       ]
     },
     "investigation_query_link": "",

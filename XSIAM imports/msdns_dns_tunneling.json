@@ -8,7 +8,7 @@
     "alert_name": "Microsoft DNS \u2014 DNS Tunneling (Long-Label Query Burst) on $client_ip",
     "alert_category": "EXFILTRATION",
     "alert_type": null,
-    "alert_description": "What fired: One client made 15 or more recursive (non-authoritative) DNS queries carrying a label of 25 or more characters within 10 minutes.\n\nWhy it matters: Long encoded subdomains repeated to one domain are the signature of DNS tunnelling \u2014 data or C2 smuggled in the query name past egress controls. Assessed severity: Low.\n\nMITRE ATT&CK: T1048.003 - Exfiltration Over Unencrypted Non-C2 Protocol; T1071.004 - Application Layer Protocol: DNS (TA0010 - Exfiltration).\n\nInvestigate:\n  - Read events_seen for the exact raw log lines (client, MAC/query name, rcode).\n  - Confirm with the network/AD owner whether the client and activity were expected (new device onboarding, a monitoring tool, an authorized scan).\n  - Pivot on the alert's key (client_ip) to the firewall, proxy, Windows and identity activity from the same host in the same window.\n  - Check the host for other alerts (lateral movement, credential access) that would make this part of a chain rather than noise.",
+    "alert_description": "What fired: One client made 15 or more recursive (non-authoritative) DNS queries carrying a label of 25 or more characters within 10 minutes.\n\nWhy it matters: Long encoded subdomains repeated to one domain are the signature of DNS tunnelling \u2014 data or C2 smuggled in the query name past egress controls. Assessed severity: Low.\n\nMITRE ATT&CK: T1048.003 - Exfiltration Over Alternative Protocol: Exfiltration Over Unencrypted Non-C2 Protocol (TA0010 - Exfiltration); T1071.004 - Application Layer Protocol: DNS (TA0011 - Command and Control).\n\nInvestigate:\n  - Read events_seen for the exact raw log lines (client, MAC/query name, rcode).\n  - Confirm with the network/AD owner whether the client and activity were expected (new device onboarding, a monitoring tool, an authorized scan).\n  - Pivot on the alert's key (client_ip) to the firewall, proxy, Windows and identity activity from the same host in the same window.\n  - Check the host for other alerts (lateral movement, credential access) that would make this part of a chain rather than noise.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "action_remote_ip": "client_ip",
@@ -31,7 +31,9 @@
     "user_defined_category": null,
     "mitre_defs": {
       "TA0010 - Exfiltration": [
-        "T1048.003 - Exfiltration Over Unencrypted Non-C2 Protocol",
+        "T1048.003 - Exfiltration Over Alternative Protocol: Exfiltration Over Unencrypted Non-C2 Protocol"
+      ],
+      "TA0011 - Command and Control": [
         "T1071.004 - Application Layer Protocol: DNS"
       ]
     },

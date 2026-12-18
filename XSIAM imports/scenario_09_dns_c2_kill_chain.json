@@ -18,7 +18,7 @@
     "user_defined_category": null,
     "mitre_defs": {
       "TA0011 - Command and Control": [
-        "T1568.002 - Dynamic Resolution: DGA",
+        "T1568.002 - Dynamic Resolution: Domain Generation Algorithms",
         "T1071.004 - Application Layer Protocol: DNS"
       ]
     },

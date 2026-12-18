@@ -8,7 +8,7 @@
     "alert_name": "AWS \u2014 Kali / Penetration-Testing AMI Launched: $user_name",
     "alert_category": "PRIVILEGE_ESCALATION",
     "alert_type": null,
-    "alert_description": "What fired: RunInstances event referencing a known Kali Linux, Parrot, BlackArch, Pentoo, or similar offensive-security AMI ID, or a t3.medium pentest-pattern instance type.\n\nWhy it matters: a principal is acquiring rights beyond its normal level. Assessed severity: High.\n\nMITRE ATT&CK: T1583 - Acquire Infrastructure (TA0042 - Resource Development); T1078.004 - Valid Accounts: Cloud Accounts (TA0002 - Execution).\n\nInvestigate:\n  - Identify the principal and exactly what elevated role/policy/permission was granted, and by whom.\n  - Confirm the change was approved/change-managed; review the principal's recent logins and source IPs for signs of compromise.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
+    "alert_description": "What fired: RunInstances event referencing a known Kali Linux, Parrot, BlackArch, Pentoo, or similar offensive-security AMI ID, or a t3.medium pentest-pattern instance type.\n\nWhy it matters: a principal is acquiring rights beyond its normal level. Assessed severity: High.\n\nMITRE ATT&CK: T1078.004 - Valid Accounts: Cloud Accounts (TA0001 - Initial Access); T1583 - Acquire Infrastructure (TA0042 - Resource Development).\n\nInvestigate:\n  - Identify the principal and exactly what elevated role/policy/permission was granted, and by whom.\n  - Confirm the change was approved/change-managed; review the principal's recent logins and source IPs for signs of compromise.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "action_remote_ip": "source_ips",
@@ -29,7 +29,7 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0002 - Execution": [
+      "TA0001 - Initial Access": [
         "T1078.004 - Valid Accounts: Cloud Accounts"
       ],
       "TA0042 - Resource Development": [

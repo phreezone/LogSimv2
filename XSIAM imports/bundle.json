@@ -210,7 +210,7 @@
     "alert_name": "Infoblox \u2014 DNS tunneling (TXT burst): $host_label via $tunnel_dom",
     "alert_category": "EXFILTRATION",
     "alert_type": null,
-    "alert_description": "What fired: One internal client sent a burst of DNS TXT queries under a single parent domain via Infoblox within the window \u2014 the high-volume, long-label pattern of DNS tunneling.\n\nWhy it matters: A flood of TXT lookups to one domain is a covert channel smuggling data or C2 over DNS, bypassing controls that watch HTTP but not DNS. Assessed severity: High.\n\nMITRE ATT&CK: T1048.003 - Exfiltration Over Unencrypted Non-C2 Protocol (TA0010 - Exfiltration).\n\nInvestigate:\n  - Look at txt_queries volume and the parent (tunnel_dom); sustained high-rate TXT to one domain is tunneling, not normal resolution.\n  - Identify the client (host_name/user_name) and the resolver path; block the tunneling domain.\n  - Pivot to what process on the host is generating the queries.\n\nProvenance: Corroborated \u2014 TXT-query-burst-to-one-domain is a recognised DNS-tunneling detection; Infoblox logs the query type, name and client. Observed \u2014 Modelled on a DNS-tunneling tool exfiltrating over TXT records.",
+    "alert_description": "What fired: One internal client sent a burst of DNS TXT queries under a single parent domain via Infoblox within the window \u2014 the high-volume, long-label pattern of DNS tunneling.\n\nWhy it matters: A flood of TXT lookups to one domain is a covert channel smuggling data or C2 over DNS, bypassing controls that watch HTTP but not DNS. Assessed severity: High.\n\nMITRE ATT&CK: T1048.003 - Exfiltration Over Alternative Protocol: Exfiltration Over Unencrypted Non-C2 Protocol (TA0010 - Exfiltration).\n\nInvestigate:\n  - Look at txt_queries volume and the parent (tunnel_dom); sustained high-rate TXT to one domain is tunneling, not normal resolution.\n  - Identify the client (host_name/user_name) and the resolver path; block the tunneling domain.\n  - Pivot to what process on the host is generating the queries.\n\nProvenance: Corroborated \u2014 TXT-query-burst-to-one-domain is a recognised DNS-tunneling detection; Infoblox logs the query type, name and client. Observed \u2014 Modelled on a DNS-tunneling tool exfiltrating over TXT records.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "xdm_url": "tunnel_dom",
@@ -237,7 +237,7 @@
     "user_defined_category": null,
     "mitre_defs": {
       "TA0010 - Exfiltration": [
-        "T1048.003 - Exfiltration Over Unencrypted Non-C2 Protocol"
+        "T1048.003 - Exfiltration Over Alternative Protocol: Exfiltration Over Unencrypted Non-C2 Protocol"
       ]
     },
     "investigation_query_link": "",
@@ -536,7 +536,7 @@
     "alert_name": "AWS \u2014 Cloud Pentest Kill Chain (Multi-Op Privilege Escalation + Defense Evasion): $src_ip",
     "alert_category": "PRIVILEGE_ESCALATION",
     "alert_type": null,
-    "alert_description": "What fired: Same user performing 3+ sensitive AWS operations from a single source within 24h.\n\nWhy it matters: a principal is acquiring rights beyond its normal level. Assessed severity: Critical.\n\nMITRE ATT&CK: T1078.004 - Valid Accounts: Cloud Accounts (TA0004 - Privilege Escalation); T1562 - Impair Defenses (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Identify the principal and exactly what elevated role/policy/permission was granted, and by whom.\n  - Confirm the change was approved/change-managed; review the principal's recent logins and source IPs for signs of compromise.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
+    "alert_description": "What fired: Same user performing 3+ sensitive AWS operations from a single source within 24h.\n\nWhy it matters: a principal is acquiring rights beyond its normal level. Assessed severity: Critical.\n\nMITRE ATT&CK: T1685 - Disable or Modify Tools (TA0112 - Defense Impairment); T1078.004 - Valid Accounts: Cloud Accounts (TA0004 - Privilege Escalation).\n\nInvestigate:\n  - Identify the principal and exactly what elevated role/policy/permission was granted, and by whom.\n  - Confirm the change was approved/change-managed; review the principal's recent logins and source IPs for signs of compromise.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "action_remote_ip": "xdm.source.ipv4",
@@ -557,8 +557,8 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0005 - Defense Evasion": [
-        "T1562 - Impair Defenses"
+      "TA0112 - Defense Impairment": [
+        "T1685 - Disable or Modify Tools"
       ],
       "TA0004 - Privilege Escalation": [
         "T1078.004 - Valid Accounts: Cloud Accounts"
@@ -617,7 +617,7 @@
     "alert_name": "AWS \u2014 Insider Threat: Credential Access + Defense Evasion: $user_name",
     "alert_category": "EXFILTRATION",
     "alert_type": null,
-    "alert_description": "What fired: Same user performing multiple credential-access and defense-evasion ops.\n\nWhy it matters: an actor is attempting to obtain or brute-force credentials. Assessed severity: High.\n\nMITRE ATT&CK: T1552.001 - Credentials In Files (TA0006 - Credential Access); T1562 - Impair Defenses (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Identify the targeted account(s) and the source IP, and check for a SUCCESSFUL authentication following the failures.\n  - Determine whether the source is expected; look for MFA prompts, password resets, or new sessions from the same source.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
+    "alert_description": "What fired: Same user performing multiple credential-access and defense-evasion ops.\n\nWhy it matters: an actor is attempting to obtain or brute-force credentials. Assessed severity: High.\n\nMITRE ATT&CK: T1685 - Disable or Modify Tools (TA0112 - Defense Impairment); T1552.001 - Unsecured Credentials: Credentials In Files (TA0006 - Credential Access).\n\nInvestigate:\n  - Identify the targeted account(s) and the source IP, and check for a SUCCESSFUL authentication following the failures.\n  - Determine whether the source is expected; look for MFA prompts, password resets, or new sessions from the same source.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "action_remote_ip": "source_ips",
@@ -638,11 +638,11 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0005 - Defense Evasion": [
-        "T1562 - Impair Defenses"
+      "TA0112 - Defense Impairment": [
+        "T1685 - Disable or Modify Tools"
       ],
       "TA0006 - Credential Access": [
-        "T1552.001 - Credentials In Files"
+        "T1552.001 - Unsecured Credentials: Credentials In Files"
       ]
     },
     "investigation_query_link": "",
@@ -836,7 +836,7 @@
     "user_defined_category": null,
     "mitre_defs": {
       "TA0011 - Command and Control": [
-        "T1568.002 - Dynamic Resolution: DGA",
+        "T1568.002 - Dynamic Resolution: Domain Generation Algorithms",
         "T1071.004 - Application Layer Protocol: DNS"
       ]
     },
@@ -984,7 +984,7 @@
     "alert_name": "Cisco ASA \u2014 SSH Proxy / Tunnel-Like Activity: $proxy_host",
     "alert_category": "LATERAL_MOVEMENT",
     "alert_type": null,
-    "alert_description": "What fired: Single source SSH'ing to many internal targets with proxy-like byte volume.\n\nWhy it matters: an actor is pivoting from one host to others inside the network. Assessed severity: High.\n\nMITRE ATT&CK: T1021.004 - SSH (TA0008 - Lateral Movement).\n\nInvestigate:\n  - Map the source host, the internal targets reached, and the account used.\n  - Check for preceding credential access on the source and for new logons/sessions on the targets.\n  - Pivot on the alert's key entity (proxy_host) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
+    "alert_description": "What fired: Single source SSH'ing to many internal targets with proxy-like byte volume.\n\nWhy it matters: an actor is pivoting from one host to others inside the network. Assessed severity: High.\n\nMITRE ATT&CK: T1021.004 - Remote Services: SSH (TA0008 - Lateral Movement).\n\nInvestigate:\n  - Map the source host, the internal targets reached, and the account used.\n  - Check for preceding credential access on the source and for new logons/sessions on the targets.\n  - Pivot on the alert's key entity (proxy_host) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "action_local_ip": "proxy_host",
@@ -1006,7 +1006,7 @@
     "user_defined_category": null,
     "mitre_defs": {
       "TA0008 - Lateral Movement": [
-        "T1021.004 - SSH"
+        "T1021.004 - Remote Services: SSH"
       ]
     },
     "investigation_query_link": "",
@@ -1024,7 +1024,7 @@
     "alert_name": "Cisco ASA \u2014 VPN Credential Brute Force: $src_ip",
     "alert_category": "CREDENTIAL_ACCESS",
     "alert_type": null,
-    "alert_description": "What fired: Many 109006 auth failures from a single IP against the VPN gateway.\n\nWhy it matters: an actor is attempting to obtain or brute-force credentials. Assessed severity: High.\n\nMITRE ATT&CK: T1110 - Brute Force (TA0006 - Credential Access); T1110.003 - Password Spraying (TA0006 - Credential Access).\n\nInvestigate:\n  - Identify the targeted account(s) and the source IP, and check for a SUCCESSFUL authentication following the failures.\n  - Determine whether the source is expected; look for MFA prompts, password resets, or new sessions from the same source.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
+    "alert_description": "What fired: Many 109006 auth failures from a single IP against the VPN gateway.\n\nWhy it matters: an actor is attempting to obtain or brute-force credentials. Assessed severity: High.\n\nMITRE ATT&CK: T1110 - Brute Force; T1110.003 - Brute Force: Password Spraying (TA0006 - Credential Access).\n\nInvestigate:\n  - Identify the targeted account(s) and the source IP, and check for a SUCCESSFUL authentication following the failures.\n  - Determine whether the source is expected; look for MFA prompts, password resets, or new sessions from the same source.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "action_remote_ip": "src_ip",
@@ -1046,7 +1046,7 @@
     "mitre_defs": {
       "TA0006 - Credential Access": [
         "T1110 - Brute Force",
-        "T1110.003 - Password Spraying"
+        "T1110.003 - Brute Force: Password Spraying"
       ]
     },
     "investigation_query_link": "",
@@ -1064,7 +1064,7 @@
     "alert_name": "AWS \u2014 Kali / Penetration-Testing AMI Launched: $user_name",
     "alert_category": "PRIVILEGE_ESCALATION",
     "alert_type": null,
-    "alert_description": "What fired: RunInstances event referencing a known Kali Linux, Parrot, BlackArch, Pentoo, or similar offensive-security AMI ID, or a t3.medium pentest-pattern instance type.\n\nWhy it matters: a principal is acquiring rights beyond its normal level. Assessed severity: High.\n\nMITRE ATT&CK: T1583 - Acquire Infrastructure (TA0042 - Resource Development); T1078.004 - Valid Accounts: Cloud Accounts (TA0002 - Execution).\n\nInvestigate:\n  - Identify the principal and exactly what elevated role/policy/permission was granted, and by whom.\n  - Confirm the change was approved/change-managed; review the principal's recent logins and source IPs for signs of compromise.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
+    "alert_description": "What fired: RunInstances event referencing a known Kali Linux, Parrot, BlackArch, Pentoo, or similar offensive-security AMI ID, or a t3.medium pentest-pattern instance type.\n\nWhy it matters: a principal is acquiring rights beyond its normal level. Assessed severity: High.\n\nMITRE ATT&CK: T1078.004 - Valid Accounts: Cloud Accounts (TA0001 - Initial Access); T1583 - Acquire Infrastructure (TA0042 - Resource Development).\n\nInvestigate:\n  - Identify the principal and exactly what elevated role/policy/permission was granted, and by whom.\n  - Confirm the change was approved/change-managed; review the principal's recent logins and source IPs for signs of compromise.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "action_remote_ip": "source_ips",
@@ -1085,7 +1085,7 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0002 - Execution": [
+      "TA0001 - Initial Access": [
         "T1078.004 - Valid Accounts: Cloud Accounts"
       ],
       "TA0042 - Resource Development": [
@@ -1107,7 +1107,7 @@
     "alert_name": "AWS \u2014 Console Login From Multiple External IPs: $user_name",
     "alert_category": "PRIVILEGE_ESCALATION",
     "alert_type": null,
-    "alert_description": "What fired: Same IAM user successfully logged into AWS console from \u22652 distinct non-RFC1918 source IPs within one hour.\n\nWhy it matters: an actor may be gaining an initial foothold (phishing, exploit, or valid accounts). Assessed severity: High.\n\nMITRE ATT&CK: T1078.004 - Valid Accounts: Cloud Accounts (TA0001 - Initial Access); T1090 - Proxy (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Identify the entry vector, the targeted user/asset, and the source.\n  - Check for successful access and any follow-on execution or persistence from the same actor.\n  - Pivot on the alert's key entity (user_name) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
+    "alert_description": "What fired: Same IAM user successfully logged into AWS console from \u22652 distinct non-RFC1918 source IPs within one hour.\n\nWhy it matters: an actor may be gaining an initial foothold (phishing, exploit, or valid accounts). Assessed severity: High.\n\nMITRE ATT&CK: T1078.004 - Valid Accounts: Cloud Accounts (TA0001 - Initial Access); T1090 - Proxy (TA0011 - Command and Control).\n\nInvestigate:\n  - Identify the entry vector, the targeted user/asset, and the source.\n  - Check for successful access and any follow-on execution or persistence from the same actor.\n  - Pivot on the alert's key entity (user_name) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "action_remote_ip": "ip_list",
@@ -1130,7 +1130,7 @@
       "TA0001 - Initial Access": [
         "T1078.004 - Valid Accounts: Cloud Accounts"
       ],
-      "TA0005 - Defense Evasion": [
+      "TA0011 - Command and Control": [
         "T1090 - Proxy"
       ]
     },
@@ -1189,7 +1189,7 @@
     "alert_name": "AWS \u2014 CloudTrail Logging Disabled: $user_name",
     "alert_category": "PRIVILEGE_ESCALATION",
     "alert_type": null,
-    "alert_description": "What fired: StopLogging, DeleteTrail, or UpdateTrail event \u2014 CloudTrail audit logging being disabled or tampered with to evade forensic visibility.\n\nWhy it matters: security controls, logging, or data are being disabled, deleted, or altered to evade detection. Assessed severity: High.\n\nMITRE ATT&CK: T1562.008 - Impair Defenses: Disable Cloud Logs (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Identify what control/log/resource was changed and the principal that changed it.\n  - Treat as high urgency: inspect the activity immediately BEFORE and AFTER the change \u2014 tampering usually hides something.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
+    "alert_description": "What fired: StopLogging, DeleteTrail, or UpdateTrail event \u2014 CloudTrail audit logging being disabled or tampered with to evade forensic visibility.\n\nWhy it matters: security controls, logging, or data are being disabled, deleted, or altered to evade detection. Assessed severity: High.\n\nMITRE ATT&CK: T1685.002 - Disable or Modify Tools: Disable or Modify Cloud Log (TA0112 - Defense Impairment).\n\nInvestigate:\n  - Identify what control/log/resource was changed and the principal that changed it.\n  - Treat as high urgency: inspect the activity immediately BEFORE and AFTER the change \u2014 tampering usually hides something.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "action_remote_ip": "source_ips",
@@ -1210,8 +1210,8 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0005 - Defense Evasion": [
-        "T1562.008 - Impair Defenses: Disable Cloud Logs"
+      "TA0112 - Defense Impairment": [
+        "T1685.002 - Disable or Modify Tools: Disable or Modify Cloud Log"
       ]
     },
     "investigation_query_link": "",
@@ -1229,7 +1229,7 @@
     "alert_name": "AWS \u2014 GuardDuty / Inspector / Security Hub Detector Disabled: $user_name",
     "alert_category": "PRIVILEGE_ESCALATION",
     "alert_type": null,
-    "alert_description": "What fired: DisableDetector, DeleteDetector, Disable, UpdateDetector, or StopFindingsExportTask event against GuardDuty, Inspector2, or Security Hub.\n\nWhy it matters: security controls, logging, or data are being disabled, deleted, or altered to evade detection. Assessed severity: High.\n\nMITRE ATT&CK: T1562.001 - Impair Defenses: Disable or Modify Tools (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Identify what control/log/resource was changed and the principal that changed it.\n  - Treat as high urgency: inspect the activity immediately BEFORE and AFTER the change \u2014 tampering usually hides something.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
+    "alert_description": "What fired: DisableDetector, DeleteDetector, Disable, UpdateDetector, or StopFindingsExportTask event against GuardDuty, Inspector2, or Security Hub.\n\nWhy it matters: security controls, logging, or data are being disabled, deleted, or altered to evade detection. Assessed severity: High.\n\nMITRE ATT&CK: T1685 - Disable or Modify Tools (TA0112 - Defense Impairment).\n\nInvestigate:\n  - Identify what control/log/resource was changed and the principal that changed it.\n  - Treat as high urgency: inspect the activity immediately BEFORE and AFTER the change \u2014 tampering usually hides something.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "action_remote_ip": "source_ips",
@@ -1250,8 +1250,8 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0005 - Defense Evasion": [
-        "T1562.001 - Impair Defenses: Disable or Modify Tools"
+      "TA0112 - Defense Impairment": [
+        "T1685 - Disable or Modify Tools"
       ]
     },
     "investigation_query_link": "",
@@ -1269,7 +1269,7 @@
     "alert_name": "AWS \u2014 S3 Bucket Made Publicly Accessible: $user_name",
     "alert_category": "COLLECTION",
     "alert_type": null,
-    "alert_description": "What fired: PutBucketAcl, PutBucketPolicy, PutObjectAcl, or PutPublicAccessBlock event where requestParameters reference AllUsers, AuthenticatedUsers, public-read, or public-read-write.\n\nWhy it matters: data is being gathered or exposed for later theft. Assessed severity: High.\n\nMITRE ATT&CK: T1530 - Data from Cloud Storage Object (TA0009 - Collection).\n\nInvestigate:\n  - Identify the resource made accessible/collected and the responsible principal.\n  - Check the exposure scope (public vs internal) and whether a download/exfil followed.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
+    "alert_description": "What fired: PutBucketAcl, PutBucketPolicy, PutObjectAcl, or PutPublicAccessBlock event where requestParameters reference AllUsers, AuthenticatedUsers, public-read, or public-read-write.\n\nWhy it matters: data is being gathered or exposed for later theft. Assessed severity: High.\n\nMITRE ATT&CK: T1530 - Data from Cloud Storage (TA0009 - Collection).\n\nInvestigate:\n  - Identify the resource made accessible/collected and the responsible principal.\n  - Check the exposure scope (public vs internal) and whether a download/exfil followed.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "action_remote_ip": "source_ips",
@@ -1291,7 +1291,7 @@
     "user_defined_category": null,
     "mitre_defs": {
       "TA0009 - Collection": [
-        "T1530 - Data from Cloud Storage Object"
+        "T1530 - Data from Cloud Storage"
       ]
     },
     "investigation_query_link": "",
@@ -1739,7 +1739,7 @@
     "alert_name": "AWS \u2014 Security Hub Disabled or Standards Removed",
     "alert_category": "EVASION",
     "alert_type": null,
-    "alert_description": "What fired: DisableSecurityHub, DeleteInsight, BatchDisableStandards, UpdateStandardsControl, DeleteHub, or DisableImportFindingsForProduct event.\n\nWhy it matters: security controls, logging, or data are being disabled, deleted, or altered to evade detection. Assessed severity: Medium.\n\nMITRE ATT&CK: T1562.001 - Impair Defenses: Disable or Modify Tools (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Identify what control/log/resource was changed and the principal that changed it.\n  - Treat as high urgency: inspect the activity immediately BEFORE and AFTER the change \u2014 tampering usually hides something.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
+    "alert_description": "What fired: DisableSecurityHub, DeleteInsight, BatchDisableStandards, UpdateStandardsControl, DeleteHub, or DisableImportFindingsForProduct event.\n\nWhy it matters: security controls, logging, or data are being disabled, deleted, or altered to evade detection. Assessed severity: Medium.\n\nMITRE ATT&CK: T1685 - Disable or Modify Tools (TA0112 - Defense Impairment).\n\nInvestigate:\n  - Identify what control/log/resource was changed and the principal that changed it.\n  - Treat as high urgency: inspect the activity immediately BEFORE and AFTER the change \u2014 tampering usually hides something.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "action_remote_ip": "xdm.source.ipv4",
@@ -1760,8 +1760,8 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0005 - Defense Evasion": [
-        "T1562.001 - Impair Defenses: Disable or Modify Tools"
+      "TA0112 - Defense Impairment": [
+        "T1685 - Disable or Modify Tools"
       ]
     },
     "investigation_query_link": "",
@@ -1779,7 +1779,7 @@
     "alert_name": "AWS \u2014 Config Recorder Stopped or Deleted",
     "alert_category": "EVASION",
     "alert_type": null,
-    "alert_description": "What fired: StopConfigurationRecorder, DeleteConfigurationRecorder, DeleteDeliveryChannel, DeleteConfigurationAggregator, or DeleteConfigRule event.\n\nWhy it matters: security controls, logging, or data are being disabled, deleted, or altered to evade detection. Assessed severity: Medium.\n\nMITRE ATT&CK: T1562.008 - Impair Defenses: Disable Cloud Logs (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Identify what control/log/resource was changed and the principal that changed it.\n  - Treat as high urgency: inspect the activity immediately BEFORE and AFTER the change \u2014 tampering usually hides something.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
+    "alert_description": "What fired: StopConfigurationRecorder, DeleteConfigurationRecorder, DeleteDeliveryChannel, DeleteConfigurationAggregator, or DeleteConfigRule event.\n\nWhy it matters: security controls, logging, or data are being disabled, deleted, or altered to evade detection. Assessed severity: Medium.\n\nMITRE ATT&CK: T1685.002 - Disable or Modify Tools: Disable or Modify Cloud Log (TA0112 - Defense Impairment).\n\nInvestigate:\n  - Identify what control/log/resource was changed and the principal that changed it.\n  - Treat as high urgency: inspect the activity immediately BEFORE and AFTER the change \u2014 tampering usually hides something.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "action_remote_ip": "xdm.source.ipv4",
@@ -1800,8 +1800,8 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0005 - Defense Evasion": [
-        "T1562.008 - Impair Defenses: Disable Cloud Logs"
+      "TA0112 - Defense Impairment": [
+        "T1685.002 - Disable or Modify Tools: Disable or Modify Cloud Log"
       ]
     },
     "investigation_query_link": "",
@@ -1819,7 +1819,7 @@
     "alert_name": "Infoblox \u2014 DNS Resolution of Unsanctioned Cloud Storage: $client_ip",
     "alert_category": "EXFILTRATION",
     "alert_type": null,
-    "alert_description": "What fired: Infoblox DNS query for a personal or anonymous file-sharing service (mega, anonfiles, wetransfer, transfer.sh, pastebin, gofile, personal Dropbox / Google Drive / OneDrive, and the rest of the exfiltration pool; Box and the corporate tenant are authorized) \u2014 potential cloud-storage exfiltration target.\n\nWhy it matters: data may be leaving the environment through this channel. Assessed severity: Medium.\n\nMITRE ATT&CK: T1567.002 - Exfiltration Over Web Service: Cloud Storage (TA0010 - Exfiltration).\n\nInvestigate:\n  - Quantify the volume and destination, and identify the user/host/principal moving the data.\n  - Correlate with prior collection/staging and any defense-evasion steps; confirm the destination is not an approved service.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
+    "alert_description": "What fired: Infoblox DNS query for a personal or anonymous file-sharing service (mega, anonfiles, wetransfer, transfer.sh, pastebin, gofile, personal Dropbox / Google Drive / OneDrive, and the rest of the exfiltration pool; Box and the corporate tenant are authorized) \u2014 potential cloud-storage exfiltration target.\n\nWhy it matters: data may be leaving the environment through this channel. Assessed severity: Medium.\n\nMITRE ATT&CK: T1567.002 - Exfiltration Over Web Service: Exfiltration to Cloud Storage (TA0010 - Exfiltration).\n\nInvestigate:\n  - Quantify the volume and destination, and identify the user/host/principal moving the data.\n  - Correlate with prior collection/staging and any defense-evasion steps; confirm the destination is not an approved service.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "xdm_url": "bad_domains",
@@ -1842,7 +1842,7 @@
     "user_defined_category": null,
     "mitre_defs": {
       "TA0010 - Exfiltration": [
-        "T1567.002 - Exfiltration Over Web Service: Cloud Storage"
+        "T1567.002 - Exfiltration Over Web Service: Exfiltration to Cloud Storage"
       ]
     },
     "investigation_query_link": "",
@@ -1860,7 +1860,7 @@
     "alert_name": "Zscaler \u2014 DLP Block on Upload to Cloud Storage (Insider Exfil): $src_ip",
     "alert_category": "EXFILTRATION",
     "alert_type": null,
-    "alert_description": "What fired: Zscaler NSS web log Blocked action with reason=DLP Block \u2014 insider uploading sensitive data (Source Code / PII) to external cloud storage (Online Storage category, e.g. mega.nz). Correlated to the insider by src and suser.\n\nWhy it matters: data may be leaving the environment through this channel. Assessed severity: Medium.\n\nMITRE ATT&CK: T1567.002 - Exfiltration to Cloud Storage (TA0010 - Exfiltration).\n\nInvestigate:\n  - Quantify the volume and destination, and identify the user/host/principal moving the data.\n  - Correlate with prior collection/staging and any defense-evasion steps; confirm the destination is not an approved service.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
+    "alert_description": "What fired: Zscaler NSS web log Blocked action with reason=DLP Block \u2014 insider uploading sensitive data (Source Code / PII) to external cloud storage (Online Storage category, e.g. mega.nz). Correlated to the insider by src and suser.\n\nWhy it matters: data may be leaving the environment through this channel. Assessed severity: Medium.\n\nMITRE ATT&CK: T1567.002 - Exfiltration Over Web Service: Exfiltration to Cloud Storage (TA0010 - Exfiltration).\n\nInvestigate:\n  - Quantify the volume and destination, and identify the user/host/principal moving the data.\n  - Correlate with prior collection/staging and any defense-evasion steps; confirm the destination is not an approved service.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "xdm_url": "url",
@@ -1884,7 +1884,7 @@
     "user_defined_category": null,
     "mitre_defs": {
       "TA0010 - Exfiltration": [
-        "T1567.002 - Exfiltration to Cloud Storage"
+        "T1567.002 - Exfiltration Over Web Service: Exfiltration to Cloud Storage"
       ]
     },
     "investigation_query_link": "",
@@ -1957,7 +1957,7 @@
       "TA0001 - Initial Access": [
         "T1078.004 - Valid Accounts: Cloud Accounts"
       ],
-      "TA0005 - Defense Evasion": [
+      "TA0011 - Command and Control": [
         "T1090 - Proxy"
       ]
     },
@@ -2066,7 +2066,7 @@
     "alert_name": "GCP \u2014 Cloud Logging Sink Modified or Deleted: $user_name",
     "alert_category": "EVASION",
     "alert_type": null,
-    "alert_description": "What fired: google.logging.v2.ConfigServiceV2.UpdateSink, DeleteSink, or DeleteBucket method \u2014 audit log routing being tampered to evade detection.\n\nWhy it matters: security controls, logging, or data are being disabled, deleted, or altered to evade detection. Assessed severity: High.\n\nMITRE ATT&CK: T1562.008 - Impair Defenses: Disable Cloud Logs (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Identify what control/log/resource was changed and the principal that changed it.\n  - Treat as high urgency: inspect the activity immediately BEFORE and AFTER the change \u2014 tampering usually hides something.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
+    "alert_description": "What fired: google.logging.v2.ConfigServiceV2.UpdateSink, DeleteSink, or DeleteBucket method \u2014 audit log routing being tampered to evade detection.\n\nWhy it matters: security controls, logging, or data are being disabled, deleted, or altered to evade detection. Assessed severity: High.\n\nMITRE ATT&CK: T1685.002 - Disable or Modify Tools: Disable or Modify Cloud Log (TA0112 - Defense Impairment).\n\nInvestigate:\n  - Identify what control/log/resource was changed and the principal that changed it.\n  - Treat as high urgency: inspect the activity immediately BEFORE and AFTER the change \u2014 tampering usually hides something.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "action_remote_ip": "source_ips",
@@ -2087,8 +2087,8 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0005 - Defense Evasion": [
-        "T1562.008 - Impair Defenses: Disable Cloud Logs"
+      "TA0112 - Defense Impairment": [
+        "T1685.002 - Disable or Modify Tools: Disable or Modify Cloud Log"
       ]
     },
     "investigation_query_link": "",
@@ -2106,7 +2106,7 @@
     "alert_name": "GCP \u2014 Security Command Center Notification Disabled: $user_name",
     "alert_category": "EVASION",
     "alert_type": null,
-    "alert_description": "What fired: google.cloud.securitycenter Delete* or Update* method \u2014 SCC notification routing disabled to suppress findings.\n\nWhy it matters: security controls, logging, or data are being disabled, deleted, or altered to evade detection. Assessed severity: High.\n\nMITRE ATT&CK: T1562.001 - Impair Defenses: Disable or Modify Tools (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Identify what control/log/resource was changed and the principal that changed it.\n  - Treat as high urgency: inspect the activity immediately BEFORE and AFTER the change \u2014 tampering usually hides something.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
+    "alert_description": "What fired: google.cloud.securitycenter Delete* or Update* method \u2014 SCC notification routing disabled to suppress findings.\n\nWhy it matters: security controls, logging, or data are being disabled, deleted, or altered to evade detection. Assessed severity: High.\n\nMITRE ATT&CK: T1685 - Disable or Modify Tools (TA0112 - Defense Impairment).\n\nInvestigate:\n  - Identify what control/log/resource was changed and the principal that changed it.\n  - Treat as high urgency: inspect the activity immediately BEFORE and AFTER the change \u2014 tampering usually hides something.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "action_remote_ip": "source_ips",
@@ -2127,8 +2127,8 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0005 - Defense Evasion": [
-        "T1562.001 - Impair Defenses: Disable or Modify Tools"
+      "TA0112 - Defense Impairment": [
+        "T1685 - Disable or Modify Tools"
       ]
     },
     "investigation_query_link": "",
@@ -2146,7 +2146,7 @@
     "alert_name": "GCP \u2014 Cloud Storage Bucket Made Publicly Accessible: $user_name",
     "alert_category": "COLLECTION",
     "alert_type": null,
-    "alert_description": "What fired: storage.setIamPolicy or storage.buckets method granting allUsers or allAuthenticatedUsers \u2014 bucket exposed to the internet.\n\nWhy it matters: data is being gathered or exposed for later theft. Assessed severity: High.\n\nMITRE ATT&CK: T1530 - Data from Cloud Storage Object (TA0009 - Collection).\n\nInvestigate:\n  - Identify the resource made accessible/collected and the responsible principal.\n  - Check the exposure scope (public vs internal) and whether a download/exfil followed.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
+    "alert_description": "What fired: storage.setIamPolicy or storage.buckets method granting allUsers or allAuthenticatedUsers \u2014 bucket exposed to the internet.\n\nWhy it matters: data is being gathered or exposed for later theft. Assessed severity: High.\n\nMITRE ATT&CK: T1530 - Data from Cloud Storage (TA0009 - Collection).\n\nInvestigate:\n  - Identify the resource made accessible/collected and the responsible principal.\n  - Check the exposure scope (public vs internal) and whether a download/exfil followed.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "action_remote_ip": "source_ips",
@@ -2168,7 +2168,7 @@
     "user_defined_category": null,
     "mitre_defs": {
       "TA0009 - Collection": [
-        "T1530 - Data from Cloud Storage Object"
+        "T1530 - Data from Cloud Storage"
       ]
     },
     "investigation_query_link": "",
@@ -2787,7 +2787,7 @@
     "alert_name": "AWS \u2014 Security Hub Disabled Post-Compromise: $user_name",
     "alert_category": "EVASION",
     "alert_type": null,
-    "alert_description": "What fired: DisableSecurityHub, BatchDisableStandards, UpdateStandardsControl, or DeleteInsight event \u2014 defense evasion following session hijack.\n\nWhy it matters: security controls, logging, or data are being disabled, deleted, or altered to evade detection. Assessed severity: High.\n\nMITRE ATT&CK: T1562.001 - Impair Defenses: Disable or Modify Tools (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Identify what control/log/resource was changed and the principal that changed it.\n  - Treat as high urgency: inspect the activity immediately BEFORE and AFTER the change \u2014 tampering usually hides something.\n  - Pivot on the alert's key entity (xdm.source.user.username) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
+    "alert_description": "What fired: DisableSecurityHub, BatchDisableStandards, UpdateStandardsControl, or DeleteInsight event \u2014 defense evasion following session hijack.\n\nWhy it matters: security controls, logging, or data are being disabled, deleted, or altered to evade detection. Assessed severity: High.\n\nMITRE ATT&CK: T1685 - Disable or Modify Tools (TA0112 - Defense Impairment).\n\nInvestigate:\n  - Identify what control/log/resource was changed and the principal that changed it.\n  - Treat as high urgency: inspect the activity immediately BEFORE and AFTER the change \u2014 tampering usually hides something.\n  - Pivot on the alert's key entity (xdm.source.user.username) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "action_remote_ip": "source_ips",
@@ -2808,8 +2808,8 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0005 - Defense Evasion": [
-        "T1562.001 - Impair Defenses: Disable or Modify Tools"
+      "TA0112 - Defense Impairment": [
+        "T1685 - Disable or Modify Tools"
       ]
     },
     "investigation_query_link": "",
@@ -3019,7 +3019,7 @@
     "alert_name": "AWS \u2014 Config Recorder Stopped (Pre-Ransomware Evasion): $user_name",
     "alert_category": "EVASION",
     "alert_type": null,
-    "alert_description": "What fired: StopConfigurationRecorder or DeleteConfigurationRecorder event \u2014 defense evasion preceding impact-phase activity.\n\nWhy it matters: security controls, logging, or data are being disabled, deleted, or altered to evade detection. Assessed severity: High.\n\nMITRE ATT&CK: T1562.008 - Impair Defenses: Disable Cloud Logs (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Identify what control/log/resource was changed and the principal that changed it.\n  - Treat as high urgency: inspect the activity immediately BEFORE and AFTER the change \u2014 tampering usually hides something.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
+    "alert_description": "What fired: StopConfigurationRecorder or DeleteConfigurationRecorder event \u2014 defense evasion preceding impact-phase activity.\n\nWhy it matters: security controls, logging, or data are being disabled, deleted, or altered to evade detection. Assessed severity: High.\n\nMITRE ATT&CK: T1685.002 - Disable or Modify Tools: Disable or Modify Cloud Log (TA0112 - Defense Impairment).\n\nInvestigate:\n  - Identify what control/log/resource was changed and the principal that changed it.\n  - Treat as high urgency: inspect the activity immediately BEFORE and AFTER the change \u2014 tampering usually hides something.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "action_remote_ip": "source_ips",
@@ -3040,8 +3040,8 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0005 - Defense Evasion": [
-        "T1562.008 - Impair Defenses: Disable Cloud Logs"
+      "TA0112 - Defense Impairment": [
+        "T1685.002 - Disable or Modify Tools: Disable or Modify Cloud Log"
       ]
     },
     "investigation_query_link": "",
@@ -3059,7 +3059,7 @@
     "alert_name": "AWS WAF \u2014 WebACL, Rule, or IPSet Deleted: $user_name",
     "alert_category": "EVASION",
     "alert_type": null,
-    "alert_description": "What fired: DeleteWebACL, DisassociateWebACL, UpdateWebACL, DeleteRule, DeleteRuleGroup, DeleteIPSet, or DeleteFirewallPolicy event \u2014 inbound protection being removed.\n\nWhy it matters: security controls, logging, or data are being disabled, deleted, or altered to evade detection. Assessed severity: High.\n\nMITRE ATT&CK: T1562.007 - Impair Defenses: Disable or Modify Cloud Firewall (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Identify what control/log/resource was changed and the principal that changed it.\n  - Treat as high urgency: inspect the activity immediately BEFORE and AFTER the change \u2014 tampering usually hides something.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
+    "alert_description": "What fired: DeleteWebACL, DisassociateWebACL, UpdateWebACL, DeleteRule, DeleteRuleGroup, DeleteIPSet, or DeleteFirewallPolicy event \u2014 inbound protection being removed.\n\nWhy it matters: security controls, logging, or data are being disabled, deleted, or altered to evade detection. Assessed severity: High.\n\nMITRE ATT&CK: T1686.001 - Disable or Modify System Firewall: Cloud Firewall (TA0112 - Defense Impairment).\n\nInvestigate:\n  - Identify what control/log/resource was changed and the principal that changed it.\n  - Treat as high urgency: inspect the activity immediately BEFORE and AFTER the change \u2014 tampering usually hides something.\n  - Pivot on the alert's key entity (xdm.source.ipv4) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "action_remote_ip": "source_ips",
@@ -3080,8 +3080,8 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0005 - Defense Evasion": [
-        "T1562.007 - Impair Defenses: Disable or Modify Cloud Firewall"
+      "TA0112 - Defense Impairment": [
+        "T1686.001 - Disable or Modify System Firewall: Cloud Firewall"
       ]
     },
     "investigation_query_link": "",
@@ -3159,7 +3159,11 @@
     "dataset": "alerts",
     "user_defined_severity": null,
     "user_defined_category": null,
-    "mitre_defs": {},
+    "mitre_defs": {
+      "TA0040 - Impact": [
+        "T1498 - Network Denial of Service"
+      ]
+    },
     "investigation_query_link": "",
     "drilldown_query_timeframe": "ALERT",
     "mapping_strategy": "CUSTOM",
@@ -3397,7 +3401,11 @@
     "dataset": "alerts",
     "user_defined_severity": null,
     "user_defined_category": null,
-    "mitre_defs": {},
+    "mitre_defs": {
+      "TA0001 - Initial Access": [
+        "T1200 - Hardware Additions"
+      ]
+    },
     "investigation_query_link": "",
     "drilldown_query_timeframe": "ALERT",
     "mapping_strategy": "CUSTOM",
@@ -3959,7 +3967,7 @@
     "alert_name": "VMware ESXi \u2014 Remote Syslog Forwarding Disabled on $esxi_host",
     "alert_category": "EVASION",
     "alert_type": null,
-    "alert_description": "What fired: Syslog.global.logHost was set to empty, so the host stopped forwarding logs.\n\nWhy it matters: Cutting log forwarding blinds the SIEM to everything the attacker does next on the host. Assessed severity: Low.\n\nMITRE ATT&CK: T1562.006 - Impair Defenses: Indicator Blocking (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Read events_seen for the exact host log lines and the acting user / source.\n  - Confirm with the ESXi owner whether the change or access was planned (change ticket, maintenance window).\n  - Pivot on the alert's key (esxi_host) and the source IP to firewall, VPN, and identity activity in the same window.\n  - Check the same host for other ESXi alerts (shell enabled, uncommon commands, syslog changes, VM power-offs) that would make this part of a ransomware chain.",
+    "alert_description": "What fired: Syslog.global.logHost was set to empty, so the host stopped forwarding logs.\n\nWhy it matters: Cutting log forwarding blinds the SIEM to everything the attacker does next on the host. Assessed severity: Low.\n\nMITRE ATT&CK: T1685 - Disable or Modify Tools (TA0112 - Defense Impairment).\n\nInvestigate:\n  - Read events_seen for the exact host log lines and the acting user / source.\n  - Confirm with the ESXi owner whether the change or access was planned (change ticket, maintenance window).\n  - Pivot on the alert's key (esxi_host) and the source IP to firewall, VPN, and identity activity in the same window.\n  - Check the same host for other ESXi alerts (shell enabled, uncommon commands, syslog changes, VM power-offs) that would make this part of a ransomware chain.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "agent_hostname": "esxi_host",
@@ -3994,8 +4002,8 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0005 - Defense Evasion": [
-        "T1562.006 - Impair Defenses: Indicator Blocking"
+      "TA0112 - Defense Impairment": [
+        "T1685 - Disable or Modify Tools"
       ]
     },
     "investigation_query_link": "",
@@ -4177,7 +4185,7 @@
     "alert_name": "VMware ESXi \u2014 Another VM's Disk Attached to a VM on $esxi_host",
     "alert_category": "COLLECTION",
     "alert_type": null,
-    "alert_description": "What fired: A VM was reconfigured to mount a virtual disk that belongs to a different VM.\n\nWhy it matters: Mounting a domain controller or database disk on a scratch VM reads it raw, bypassing the guest OS and its controls (e.g. NTDS.dit theft). Assessed severity: Low.\n\nMITRE ATT&CK: T1006 - Direct Volume Access (TA0009 - Collection).\n\nInvestigate:\n  - Read events_seen for the exact host log lines and the acting user / source.\n  - Confirm with the ESXi owner whether the change or access was planned (change ticket, maintenance window).\n  - Pivot on the alert's key (esxi_host) and the source IP to firewall, VPN, and identity activity in the same window.\n  - Check the same host for other ESXi alerts (shell enabled, uncommon commands, syslog changes, VM power-offs) that would make this part of a ransomware chain.",
+    "alert_description": "What fired: A VM was reconfigured to mount a virtual disk that belongs to a different VM.\n\nWhy it matters: Mounting a domain controller or database disk on a scratch VM reads it raw, bypassing the guest OS and its controls (e.g. NTDS.dit theft). Assessed severity: Low.\n\nMITRE ATT&CK: T1006 - Direct Volume Access (TA0005 - Stealth).\n\nInvestigate:\n  - Read events_seen for the exact host log lines and the acting user / source.\n  - Confirm with the ESXi owner whether the change or access was planned (change ticket, maintenance window).\n  - Pivot on the alert's key (esxi_host) and the source IP to firewall, VPN, and identity activity in the same window.\n  - Check the same host for other ESXi alerts (shell enabled, uncommon commands, syslog changes, VM power-offs) that would make this part of a ransomware chain.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "agent_hostname": "esxi_host",
@@ -4212,7 +4220,7 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0009 - Collection": [
+      "TA0005 - Stealth": [
         "T1006 - Direct Volume Access"
       ]
     },
@@ -4447,7 +4455,7 @@
     "alert_name": "VMware ESXi \u2014 Host Log Rotation or Log Directory Tampered on $esxi_host",
     "alert_category": "EVASION",
     "alert_type": null,
-    "alert_description": "What fired: Host log rotation was set to size 0 / rotate 0, or the log directory was moved to /tmp.\n\nWhy it matters: On ESXi /tmp is a ramdisk wiped at reboot; together with disabled rotation the host's local log evidence is lost. Assessed severity: Low.\n\nMITRE ATT&CK: T1562.006 - Impair Defenses: Indicator Blocking; T1070 - Indicator Removal (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Read events_seen for the exact host log lines and the acting user / source.\n  - Confirm with the ESXi owner whether the change or access was planned (change ticket, maintenance window).\n  - Pivot on the alert's key (esxi_host) and the source IP to firewall, VPN, and identity activity in the same window.\n  - Check the same host for other ESXi alerts (shell enabled, uncommon commands, syslog changes, VM power-offs) that would make this part of a ransomware chain.",
+    "alert_description": "What fired: Host log rotation was set to size 0 / rotate 0, or the log directory was moved to /tmp.\n\nWhy it matters: On ESXi /tmp is a ramdisk wiped at reboot; together with disabled rotation the host's local log evidence is lost. Assessed severity: Low.\n\nMITRE ATT&CK: T1685 - Disable or Modify Tools (TA0112 - Defense Impairment); T1070 - Indicator Removal (TA0005 - Stealth).\n\nInvestigate:\n  - Read events_seen for the exact host log lines and the acting user / source.\n  - Confirm with the ESXi owner whether the change or access was planned (change ticket, maintenance window).\n  - Pivot on the alert's key (esxi_host) and the source IP to firewall, VPN, and identity activity in the same window.\n  - Check the same host for other ESXi alerts (shell enabled, uncommon commands, syslog changes, VM power-offs) that would make this part of a ransomware chain.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "agent_hostname": "esxi_host",
@@ -4482,8 +4490,10 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0005 - Defense Evasion": [
-        "T1562.006 - Impair Defenses: Indicator Blocking",
+      "TA0112 - Defense Impairment": [
+        "T1685 - Disable or Modify Tools"
+      ],
+      "TA0005 - Stealth": [
         "T1070 - Indicator Removal"
       ]
     },
@@ -4656,7 +4666,7 @@
     "alert_name": "Microsoft DHCP \u2014 DHCP Lease to Spoofed MAC with Address Conflict on $client_host",
     "alert_category": "TAMPERING",
     "alert_type": null,
-    "alert_description": "What fired: One host name leased from two or more MAC addresses in a day, with a new lease (event 10) and an address conflict (event 13).\n\nWhy it matters: A host's NIC keeps one MAC. A lease for that name from a second MAC, followed by an address conflict while the genuine host is still online, is MAC/NIC spoofing \u2014 identity impersonation or an adversary-in-the-middle setup. Assessed severity: Low.\n\nMITRE ATT&CK: T1021 - Remote Services; T1557 - Adversary-in-the-Middle (TA0040 - Impact).\n\nInvestigate:\n  - Read events_seen for the exact raw log lines (client, MAC/query name, rcode).\n  - Confirm with the network/AD owner whether the client and activity were expected (new device onboarding, a monitoring tool, an authorized scan).\n  - Pivot on the alert's key (client_host) to the firewall, proxy, Windows and identity activity from the same host in the same window.\n  - Check the host for other alerts (lateral movement, credential access) that would make this part of a chain rather than noise.",
+    "alert_description": "What fired: One host name leased from two or more MAC addresses in a day, with a new lease (event 10) and an address conflict (event 13).\n\nWhy it matters: A host's NIC keeps one MAC. A lease for that name from a second MAC, followed by an address conflict while the genuine host is still online, is MAC/NIC spoofing \u2014 identity impersonation or an adversary-in-the-middle setup. Assessed severity: Low.\n\nMITRE ATT&CK: T1021 - Remote Services (TA0008 - Lateral Movement); T1557 - Adversary-in-the-Middle (TA0006 - Credential Access).\n\nInvestigate:\n  - Read events_seen for the exact raw log lines (client, MAC/query name, rcode).\n  - Confirm with the network/AD owner whether the client and activity were expected (new device onboarding, a monitoring tool, an authorized scan).\n  - Pivot on the alert's key (client_host) to the firewall, proxy, Windows and identity activity from the same host in the same window.\n  - Check the host for other alerts (lateral movement, credential access) that would make this part of a chain rather than noise.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "agent_hostname": "client_host",
@@ -4680,8 +4690,10 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0040 - Impact": [
-        "T1021 - Remote Services",
+      "TA0008 - Lateral Movement": [
+        "T1021 - Remote Services"
+      ],
+      "TA0006 - Credential Access": [
         "T1557 - Adversary-in-the-Middle"
       ]
     },
@@ -4700,7 +4712,7 @@
     "alert_name": "Microsoft DNS \u2014 DNS Tunneling (Long-Label Query Burst) on $client_ip",
     "alert_category": "EXFILTRATION",
     "alert_type": null,
-    "alert_description": "What fired: One client made 15 or more recursive (non-authoritative) DNS queries carrying a label of 25 or more characters within 10 minutes.\n\nWhy it matters: Long encoded subdomains repeated to one domain are the signature of DNS tunnelling \u2014 data or C2 smuggled in the query name past egress controls. Assessed severity: Low.\n\nMITRE ATT&CK: T1048.003 - Exfiltration Over Unencrypted Non-C2 Protocol; T1071.004 - Application Layer Protocol: DNS (TA0010 - Exfiltration).\n\nInvestigate:\n  - Read events_seen for the exact raw log lines (client, MAC/query name, rcode).\n  - Confirm with the network/AD owner whether the client and activity were expected (new device onboarding, a monitoring tool, an authorized scan).\n  - Pivot on the alert's key (client_ip) to the firewall, proxy, Windows and identity activity from the same host in the same window.\n  - Check the host for other alerts (lateral movement, credential access) that would make this part of a chain rather than noise.",
+    "alert_description": "What fired: One client made 15 or more recursive (non-authoritative) DNS queries carrying a label of 25 or more characters within 10 minutes.\n\nWhy it matters: Long encoded subdomains repeated to one domain are the signature of DNS tunnelling \u2014 data or C2 smuggled in the query name past egress controls. Assessed severity: Low.\n\nMITRE ATT&CK: T1048.003 - Exfiltration Over Alternative Protocol: Exfiltration Over Unencrypted Non-C2 Protocol (TA0010 - Exfiltration); T1071.004 - Application Layer Protocol: DNS (TA0011 - Command and Control).\n\nInvestigate:\n  - Read events_seen for the exact raw log lines (client, MAC/query name, rcode).\n  - Confirm with the network/AD owner whether the client and activity were expected (new device onboarding, a monitoring tool, an authorized scan).\n  - Pivot on the alert's key (client_ip) to the firewall, proxy, Windows and identity activity from the same host in the same window.\n  - Check the host for other alerts (lateral movement, credential access) that would make this part of a chain rather than noise.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "action_remote_ip": "client_ip",
@@ -4723,7 +4735,9 @@
     "user_defined_category": null,
     "mitre_defs": {
       "TA0010 - Exfiltration": [
-        "T1048.003 - Exfiltration Over Unencrypted Non-C2 Protocol",
+        "T1048.003 - Exfiltration Over Alternative Protocol: Exfiltration Over Unencrypted Non-C2 Protocol"
+      ],
+      "TA0011 - Command and Control": [
         "T1071.004 - Application Layer Protocol: DNS"
       ]
     },
@@ -4783,7 +4797,7 @@
     "alert_name": "Microsoft DNS \u2014 Internal Name Enumeration (Authoritative NXDOMAIN Burst) on $client_ip",
     "alert_category": "DISCOVERY",
     "alert_type": null,
-    "alert_description": "What fired: One client got authoritative NXDOMAIN answers for 10 or more distinct names in the AD-integrated zone within 10 minutes.\n\nWhy it matters: Authoritative NXDOMAIN (not public recursion) means the client is guessing server names directly against the internal zone \u2014 brute-force enumeration of the AD namespace to map targets. Assessed severity: Low.\n\nMITRE ATT&CK: T1590.002 - Gather Victim Network Information: DNS; T1087 - Account Discovery (TA0007 - Discovery).\n\nInvestigate:\n  - Read events_seen for the exact raw log lines (client, MAC/query name, rcode).\n  - Confirm with the network/AD owner whether the client and activity were expected (new device onboarding, a monitoring tool, an authorized scan).\n  - Pivot on the alert's key (client_ip) to the firewall, proxy, Windows and identity activity from the same host in the same window.\n  - Check the host for other alerts (lateral movement, credential access) that would make this part of a chain rather than noise.",
+    "alert_description": "What fired: One client got authoritative NXDOMAIN answers for 10 or more distinct names in the AD-integrated zone within 10 minutes.\n\nWhy it matters: Authoritative NXDOMAIN (not public recursion) means the client is guessing server names directly against the internal zone \u2014 brute-force enumeration of the AD namespace to map targets. Assessed severity: Low.\n\nMITRE ATT&CK: T1590.002 - Gather Victim Network Information: DNS (TA0043 - Reconnaissance); T1087 - Account Discovery (TA0007 - Discovery).\n\nInvestigate:\n  - Read events_seen for the exact raw log lines (client, MAC/query name, rcode).\n  - Confirm with the network/AD owner whether the client and activity were expected (new device onboarding, a monitoring tool, an authorized scan).\n  - Pivot on the alert's key (client_ip) to the firewall, proxy, Windows and identity activity from the same host in the same window.\n  - Check the host for other alerts (lateral movement, credential access) that would make this part of a chain rather than noise.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "action_remote_ip": "client_ip",
@@ -4805,8 +4819,10 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
+      "TA0043 - Reconnaissance": [
+        "T1590.002 - Gather Victim Network Information: DNS"
+      ],
       "TA0007 - Discovery": [
-        "T1590.002 - Gather Victim Network Information: DNS",
         "T1087 - Account Discovery"
       ]
     },
@@ -4825,7 +4841,7 @@
     "alert_name": "Microsoft DNS \u2014 DNS Zone Transfer Attempt (AXFR) on $client_ip",
     "alert_category": "DISCOVERY",
     "alert_type": null,
-    "alert_description": "What fired: A client requested a full zone transfer (AXFR, over TCP) of the AD zone.\n\nWhy it matters: AXFR dumps every record in a zone at once; the server should allow it only to its secondaries, so a request from a workstation is reconnaissance or an attempt to exfiltrate the whole internal namespace. Assessed severity: Low.\n\nMITRE ATT&CK: T1590.002 - Gather Victim Network Information: DNS (TA0007 - Discovery).\n\nInvestigate:\n  - Read events_seen for the exact raw log lines (client, MAC/query name, rcode).\n  - Confirm with the network/AD owner whether the client and activity were expected (new device onboarding, a monitoring tool, an authorized scan).\n  - Pivot on the alert's key (client_ip) to the firewall, proxy, Windows and identity activity from the same host in the same window.\n  - Check the host for other alerts (lateral movement, credential access) that would make this part of a chain rather than noise.",
+    "alert_description": "What fired: A client requested a full zone transfer (AXFR, over TCP) of the AD zone.\n\nWhy it matters: AXFR dumps every record in a zone at once; the server should allow it only to its secondaries, so a request from a workstation is reconnaissance or an attempt to exfiltrate the whole internal namespace. Assessed severity: Low.\n\nMITRE ATT&CK: T1590.002 - Gather Victim Network Information: DNS (TA0043 - Reconnaissance).\n\nInvestigate:\n  - Read events_seen for the exact raw log lines (client, MAC/query name, rcode).\n  - Confirm with the network/AD owner whether the client and activity were expected (new device onboarding, a monitoring tool, an authorized scan).\n  - Pivot on the alert's key (client_ip) to the firewall, proxy, Windows and identity activity from the same host in the same window.\n  - Check the host for other alerts (lateral movement, credential access) that would make this part of a chain rather than noise.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "action_remote_ip": "client_ip",
@@ -4847,7 +4863,7 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0007 - Discovery": [
+      "TA0043 - Reconnaissance": [
         "T1590.002 - Gather Victim Network Information: DNS"
       ]
     },
@@ -4866,7 +4882,7 @@
     "alert_name": "Linux \u2014 Endpoint Security Tooling Disabled (Kill the EDR) on $linux_host",
     "alert_category": "EVASION",
     "alert_type": null,
-    "alert_description": "What fired: One actor stopped, killed or disabled three or more distinct endpoint-security agents (EDR/AV) through sudo on one host within 10 minutes.\n\nWhy it matters: Disabling the security agents is the first move of nearly every Linux ransomware operator; a sweep across several agents by one account is not maintenance. Assessed severity: Low.\n\nMITRE ATT&CK: T1562.001 - Impair Defenses: Disable or Modify Tools (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Read commands/events_seen for the exact sudo lines and which agents were hit.\n  - Confirm with the host/security owner whether this was planned maintenance (change ticket) or an intrusion \u2014 a sweep across several agents is rarely planned.\n  - Pivot on the alert's key (linux_host, actor_user) to the host's other activity in the same window (new accounts, cron/systemd persistence, mass file writes).\n  - Tune by excluding a legitimate maintenance account on the actor_user field, not in the rule.",
+    "alert_description": "What fired: One actor stopped, killed or disabled three or more distinct endpoint-security agents (EDR/AV) through sudo on one host within 10 minutes.\n\nWhy it matters: Disabling the security agents is the first move of nearly every Linux ransomware operator; a sweep across several agents by one account is not maintenance. Assessed severity: Low.\n\nMITRE ATT&CK: T1685 - Disable or Modify Tools (TA0112 - Defense Impairment).\n\nInvestigate:\n  - Read commands/events_seen for the exact sudo lines and which agents were hit.\n  - Confirm with the host/security owner whether this was planned maintenance (change ticket) or an intrusion \u2014 a sweep across several agents is rarely planned.\n  - Pivot on the alert's key (linux_host, actor_user) to the host's other activity in the same window (new accounts, cron/systemd persistence, mass file writes).\n  - Tune by excluding a legitimate maintenance account on the actor_user field, not in the rule.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "agent_hostname": "linux_host",
@@ -4888,8 +4904,8 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0005 - Defense Evasion": [
-        "T1562.001 - Impair Defenses: Disable or Modify Tools"
+      "TA0112 - Defense Impairment": [
+        "T1685 - Disable or Modify Tools"
       ]
     },
     "investigation_query_link": "",
@@ -4907,7 +4923,7 @@
     "alert_name": "Linux \u2014 Living-off-the-Land Binary Shell-Out on $linux_host",
     "alert_category": "EXECUTION",
     "alert_type": null,
-    "alert_description": "What fired: An interpreter or utility (awk, find, vim, python, perl, tar, gdb, xxd) spawned a shell or read a secret via a living-off-the-land shell-out, in an auditd EXECVE event.\n\nWhy it matters: These binaries almost never fork a shell in normal use; the shell-out argv is the signature of GTFOBins privilege escalation or parent-process evasion. Assessed severity: Low.\n\nMITRE ATT&CK: T1218 - System Binary Proxy Execution; T1059.004 - Command and Scripting Interpreter: Unix Shell (TA0002 - Execution).\n\nInvestigate:\n  - Read commands/events_seen for the exact sudo lines and which agents were hit.\n  - Confirm with the host/security owner whether this was planned maintenance (change ticket) or an intrusion \u2014 a sweep across several agents is rarely planned.\n  - Pivot on the alert's key (linux_host) to the host's other activity in the same window (new accounts, cron/systemd persistence, mass file writes).\n  - Tune by excluding a legitimate maintenance account on the actor_user field, not in the rule.",
+    "alert_description": "What fired: An interpreter or utility (awk, find, vim, python, perl, tar, gdb, xxd) spawned a shell or read a secret via a living-off-the-land shell-out, in an auditd EXECVE event.\n\nWhy it matters: These binaries almost never fork a shell in normal use; the shell-out argv is the signature of GTFOBins privilege escalation or parent-process evasion. Assessed severity: Low.\n\nMITRE ATT&CK: T1218 - System Binary Proxy Execution (TA0005 - Stealth); T1059.004 - Command and Scripting Interpreter: Unix Shell (TA0002 - Execution).\n\nInvestigate:\n  - Read commands/events_seen for the exact sudo lines and which agents were hit.\n  - Confirm with the host/security owner whether this was planned maintenance (change ticket) or an intrusion \u2014 a sweep across several agents is rarely planned.\n  - Pivot on the alert's key (linux_host) to the host's other activity in the same window (new accounts, cron/systemd persistence, mass file writes).\n  - Tune by excluding a legitimate maintenance account on the actor_user field, not in the rule.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "agent_hostname": "linux_host",
@@ -4928,8 +4944,10 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
+      "TA0005 - Stealth": [
+        "T1218 - System Binary Proxy Execution"
+      ],
       "TA0002 - Execution": [
-        "T1218 - System Binary Proxy Execution",
         "T1059.004 - Command and Scripting Interpreter: Unix Shell"
       ]
     },
@@ -4948,7 +4966,7 @@
     "alert_name": "Linux \u2014 Fileless ELF Execution from Anonymous Memory (memfd) on $linux_host",
     "alert_category": "EVASION",
     "alert_type": null,
-    "alert_description": "What fired: A process executed from an anonymous in-memory file (exe backed by /memfd:... (deleted)) \u2014 fileless ELF execution that leaves nothing on disk.\n\nWhy it matters: Running an ELF straight from a memfd bypasses on-disk AV/YARA and inotify watches; it is the hallmark of modern Linux implants (BPFDoor, Symbiote). Assessed severity: Low.\n\nMITRE ATT&CK: T1620 - Reflective Code Loading (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Read commands/events_seen for the exact sudo lines and which agents were hit.\n  - Confirm with the host/security owner whether this was planned maintenance (change ticket) or an intrusion \u2014 a sweep across several agents is rarely planned.\n  - Pivot on the alert's key (linux_host, actor_uid) to the host's other activity in the same window (new accounts, cron/systemd persistence, mass file writes).\n  - Tune by excluding a legitimate maintenance account on the actor_user field, not in the rule.",
+    "alert_description": "What fired: A process executed from an anonymous in-memory file (exe backed by /memfd:... (deleted)) \u2014 fileless ELF execution that leaves nothing on disk.\n\nWhy it matters: Running an ELF straight from a memfd bypasses on-disk AV/YARA and inotify watches; it is the hallmark of modern Linux implants (BPFDoor, Symbiote). Assessed severity: Low.\n\nMITRE ATT&CK: T1620 - Reflective Code Loading (TA0005 - Stealth).\n\nInvestigate:\n  - Read commands/events_seen for the exact sudo lines and which agents were hit.\n  - Confirm with the host/security owner whether this was planned maintenance (change ticket) or an intrusion \u2014 a sweep across several agents is rarely planned.\n  - Pivot on the alert's key (linux_host, actor_uid) to the host's other activity in the same window (new accounts, cron/systemd persistence, mass file writes).\n  - Tune by excluding a legitimate maintenance account on the actor_user field, not in the rule.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "agent_hostname": "linux_host",
@@ -4970,7 +4988,7 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0005 - Defense Evasion": [
+      "TA0005 - Stealth": [
         "T1620 - Reflective Code Loading"
       ]
     },
@@ -5072,7 +5090,7 @@
     "alert_name": "Linux \u2014 Process Masquerading as a Kernel Thread on $linux_host",
     "alert_category": "EVASION",
     "alert_type": null,
-    "alert_description": "What fired: A process with a kernel-thread name (e.g. [kworker/0:0]) executed from, or ran with, a real userspace backing file \u2014 a masquerade, since genuine kernel threads have no backing file.\n\nWhy it matters: Naming a userspace implant after a kernel worker hides it from eyeballing `ps`; the real exe and the syscalls it makes (exec, sockets) are activity no kworker performs. Assessed severity: Low.\n\nMITRE ATT&CK: T1036.003 - Masquerading: Rename System Utilities (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Read commands/events_seen for the exact sudo lines and which agents were hit.\n  - Confirm with the host/security owner whether this was planned maintenance (change ticket) or an intrusion \u2014 a sweep across several agents is rarely planned.\n  - Pivot on the alert's key (linux_host, actor_uid) to the host's other activity in the same window (new accounts, cron/systemd persistence, mass file writes).\n  - Tune by excluding a legitimate maintenance account on the actor_user field, not in the rule.",
+    "alert_description": "What fired: A process with a kernel-thread name (e.g. [kworker/0:0]) executed from, or ran with, a real userspace backing file \u2014 a masquerade, since genuine kernel threads have no backing file.\n\nWhy it matters: Naming a userspace implant after a kernel worker hides it from eyeballing `ps`; the real exe and the syscalls it makes (exec, sockets) are activity no kworker performs. Assessed severity: Low.\n\nMITRE ATT&CK: T1036.003 - Masquerading: Rename Legitimate Utilities (TA0005 - Stealth).\n\nInvestigate:\n  - Read commands/events_seen for the exact sudo lines and which agents were hit.\n  - Confirm with the host/security owner whether this was planned maintenance (change ticket) or an intrusion \u2014 a sweep across several agents is rarely planned.\n  - Pivot on the alert's key (linux_host, actor_uid) to the host's other activity in the same window (new accounts, cron/systemd persistence, mass file writes).\n  - Tune by excluding a legitimate maintenance account on the actor_user field, not in the rule.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "agent_hostname": "linux_host",
@@ -5094,8 +5112,8 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0005 - Defense Evasion": [
-        "T1036.003 - Masquerading: Rename System Utilities"
+      "TA0005 - Stealth": [
+        "T1036.003 - Masquerading: Rename Legitimate Utilities"
       ]
     },
     "investigation_query_link": "",
@@ -5113,7 +5131,7 @@
     "alert_name": "Linux \u2014 Core Command Run from Outside a System Bin Directory (PATH Hijack) on $linux_host",
     "alert_category": "EVASION",
     "alert_type": null,
-    "alert_description": "What fired: A core system command (ls, ps, sudo, ssh, \u2026) was executed from a binary outside any system bin directory (e.g. /tmp, ~/.local/bin, /dev/shm) \u2014 a PATH hijack.\n\nWhy it matters: These utilities always live in /bin or /usr/bin; a copy run from a writable directory ahead of them in PATH is command interception, not normal execution. Assessed severity: Low.\n\nMITRE ATT&CK: T1574.007 - Hijack Execution Flow: Path Interception by PATH Environment Variable (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Read commands/events_seen for the exact sudo lines and which agents were hit.\n  - Confirm with the host/security owner whether this was planned maintenance (change ticket) or an intrusion \u2014 a sweep across several agents is rarely planned.\n  - Pivot on the alert's key (linux_host, actor_uid) to the host's other activity in the same window (new accounts, cron/systemd persistence, mass file writes).\n  - Tune by excluding a legitimate maintenance account on the actor_user field, not in the rule.",
+    "alert_description": "What fired: A core system command (ls, ps, sudo, ssh, \u2026) was executed from a binary outside any system bin directory (e.g. /tmp, ~/.local/bin, /dev/shm) \u2014 a PATH hijack.\n\nWhy it matters: These utilities always live in /bin or /usr/bin; a copy run from a writable directory ahead of them in PATH is command interception, not normal execution. Assessed severity: Low.\n\nMITRE ATT&CK: T1574.007 - Hijack Execution Flow: Path Interception by PATH Environment Variable (TA0005 - Stealth).\n\nInvestigate:\n  - Read commands/events_seen for the exact sudo lines and which agents were hit.\n  - Confirm with the host/security owner whether this was planned maintenance (change ticket) or an intrusion \u2014 a sweep across several agents is rarely planned.\n  - Pivot on the alert's key (linux_host, actor_uid) to the host's other activity in the same window (new accounts, cron/systemd persistence, mass file writes).\n  - Tune by excluding a legitimate maintenance account on the actor_user field, not in the rule.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "agent_hostname": "linux_host",
@@ -5136,7 +5154,7 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0005 - Defense Evasion": [
+      "TA0005 - Stealth": [
         "T1574.007 - Hijack Execution Flow: Path Interception by PATH Environment Variable"
       ]
     },
@@ -5155,7 +5173,7 @@
     "alert_name": "Linux \u2014 Multi-Stage Intrusion on a Linux Host (Kill Chain) on $linux_host",
     "alert_category": "TAMPERING",
     "alert_type": null,
-    "alert_description": "What fired: One Linux host showed three or more distinct ATT&CK tactics (defense evasion, credential access, execution, C2, persistence, impact) within an hour.\n\nWhy it matters: A single host exhibiting several kill-chain stages together is an active, multi-stage intrusion, not isolated noise; the attack_stages field shows the chain. Assessed severity: Medium.\n\nMITRE ATT&CK: T1562.001 - Impair Defenses; T1003 - OS Credential Dumping; T1496 - Resource Hijacking (TA0040 - Impact).\n\nInvestigate:\n  - Read commands/events_seen for the exact sudo lines and which agents were hit.\n  - Confirm with the host/security owner whether this was planned maintenance (change ticket) or an intrusion \u2014 a sweep across several agents is rarely planned.\n  - Pivot on the alert's key (linux_host) to the host's other activity in the same window (new accounts, cron/systemd persistence, mass file writes).\n  - Tune by excluding a legitimate maintenance account on the actor_user field, not in the rule.",
+    "alert_description": "What fired: One Linux host showed three or more distinct ATT&CK tactics (defense evasion, credential access, execution, C2, persistence, impact) within an hour.\n\nWhy it matters: A single host exhibiting several kill-chain stages together is an active, multi-stage intrusion, not isolated noise; the attack_stages field shows the chain. Assessed severity: Medium.\n\nMITRE ATT&CK: T1685 - Disable or Modify Tools (TA0112 - Defense Impairment); T1003 - OS Credential Dumping (TA0006 - Credential Access); T1059 - Command and Scripting Interpreter (TA0002 - Execution); T1053.003 - Scheduled Task/Job: Cron (TA0003 - Persistence); T1496 - Resource Hijacking (TA0040 - Impact).\n\nInvestigate:\n  - Read commands/events_seen for the exact sudo lines and which agents were hit.\n  - Confirm with the host/security owner whether this was planned maintenance (change ticket) or an intrusion \u2014 a sweep across several agents is rarely planned.\n  - Pivot on the alert's key (linux_host) to the host's other activity in the same window (new accounts, cron/systemd persistence, mass file writes).\n  - Tune by excluding a legitimate maintenance account on the actor_user field, not in the rule.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "agent_hostname": "linux_host",
@@ -5176,8 +5194,8 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0005 - Defense Evasion": [
-        "T1562.001 - Impair Defenses: Disable or Modify Tools"
+      "TA0112 - Defense Impairment": [
+        "T1685 - Disable or Modify Tools"
       ],
       "TA0006 - Credential Access": [
         "T1003 - OS Credential Dumping"
@@ -5207,7 +5225,7 @@
     "alert_name": "Linux \u2014 Lateral Movement with Attack Activity (Cross-Host Chain) on $actor_user",
     "alert_category": "LATERAL_MOVEMENT",
     "alert_type": null,
-    "alert_description": "What fired: One account logged into two or more Linux hosts and also triggered at least one attack-stage signal (credential access, execution, defense evasion, persistence) within an hour.\n\nWhy it matters: Benign admins pivot across many hosts but do not trip the attack signatures; a pivoting account that also runs hands-on-keyboard attack activity is an intrusion spreading laterally. Tune by excluding a known automation account on actor_user. Assessed severity: Medium.\n\nMITRE ATT&CK: T1021.004 - Remote Services: SSH; T1570 - Lateral Tool Transfer (TA0008 - Lateral Movement).\n\nInvestigate:\n  - Read commands/events_seen for the exact sudo lines and which agents were hit.\n  - Confirm with the host/security owner whether this was planned maintenance (change ticket) or an intrusion \u2014 a sweep across several agents is rarely planned.\n  - Pivot on the alert's key (actor_user) to the host's other activity in the same window (new accounts, cron/systemd persistence, mass file writes).\n  - Tune by excluding a legitimate maintenance account on the actor_user field, not in the rule.",
+    "alert_description": "What fired: One account logged into two or more Linux hosts and also triggered at least one attack-stage signal (credential access, execution, defense evasion, persistence) within an hour.\n\nWhy it matters: Benign admins pivot across many hosts but do not trip the attack signatures; a pivoting account that also runs hands-on-keyboard attack activity is an intrusion spreading laterally. Tune by excluding a known automation account on actor_user. Assessed severity: Medium.\n\nMITRE ATT&CK: T1021.004 - Remote Services: SSH (TA0008 - Lateral Movement); T1003 - OS Credential Dumping (TA0006 - Credential Access).\n\nInvestigate:\n  - Read commands/events_seen for the exact sudo lines and which agents were hit.\n  - Confirm with the host/security owner whether this was planned maintenance (change ticket) or an intrusion \u2014 a sweep across several agents is rarely planned.\n  - Pivot on the alert's key (actor_user) to the host's other activity in the same window (new accounts, cron/systemd persistence, mass file writes).\n  - Tune by excluding a legitimate maintenance account on the actor_user field, not in the rule.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "actor_effective_username": "actor_user",
@@ -5250,7 +5268,7 @@
     "alert_name": "Linux \u2014 Stolen Linux Credential Reused in Cloud Storage (Cross-Module Identity Compromise) on $victim",
     "alert_category": "EXFILTRATION",
     "alert_type": null,
-    "alert_description": "What fired: One victim identity had its credential/sync material read through sudo on a Linux host (SSH key, cloud creds, rclone/.netrc, OneDrive mirror) AND, within the hour, that same identity pulled 20 or more files out of SharePoint \u2014 a stolen on-host credential reused to exfiltrate the victim's cloud data.\n\nWhy it matters: Neither leg is conclusive alone, but the same username being looted on a Linux host and then mass-downloading from SharePoint in the same window is a credential-theft-to-exfiltration chain across two data sources \u2014 a high-fidelity identity compromise. Assessed severity: Medium.\n\nMITRE ATT&CK: T1552.001 - Unsecured Credentials: Credentials In Files; T1567.002 - Exfiltration Over Web Service: Exfiltration to Cloud Storage; T1078 - Valid Accounts (TA0010 - Exfiltration).\n\nInvestigate:\n  - Read theft_actors for WHO ran the sudo credential reads on source_linux_hosts, and events_seen for the exact sudo lines and the downloaded ObjectIds.\n  - Confirm whether the victim identity legitimately operates on that Linux host; a third party reading /home/<victim>/.ssh or .aws is theft, not self-service.\n  - Pivot on the victim username to their other feeds in the window (Duo/Entra sign-ins from new locations, mailbox rules, further SharePoint/OneDrive sharing).\n  - Tune by excluding a known backup/sync service account on the victim field.",
+    "alert_description": "What fired: One victim identity had its credential/sync material read through sudo on a Linux host (SSH key, cloud creds, rclone/.netrc, OneDrive mirror) AND, within the hour, that same identity pulled 20 or more files out of SharePoint \u2014 a stolen on-host credential reused to exfiltrate the victim's cloud data.\n\nWhy it matters: Neither leg is conclusive alone, but the same username being looted on a Linux host and then mass-downloading from SharePoint in the same window is a credential-theft-to-exfiltration chain across two data sources \u2014 a high-fidelity identity compromise. Assessed severity: Medium.\n\nMITRE ATT&CK: T1552.001 - Unsecured Credentials: Credentials In Files (TA0006 - Credential Access); T1567.002 - Exfiltration Over Web Service: Exfiltration to Cloud Storage (TA0010 - Exfiltration); T1078 - Valid Accounts (TA0005 - Stealth).\n\nInvestigate:\n  - Read theft_actors for WHO ran the sudo credential reads on source_linux_hosts, and events_seen for the exact sudo lines and the downloaded ObjectIds.\n  - Confirm whether the victim identity legitimately operates on that Linux host; a third party reading /home/<victim>/.ssh or .aws is theft, not self-service.\n  - Pivot on the victim username to their other feeds in the window (Duo/Entra sign-ins from new locations, mailbox rules, further SharePoint/OneDrive sharing).\n  - Tune by excluding a known backup/sync service account on the victim field.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "actor_effective_username": "victim",
@@ -5277,7 +5295,7 @@
       "TA0010 - Exfiltration": [
         "T1567.002 - Exfiltration Over Web Service: Exfiltration to Cloud Storage"
       ],
-      "TA0005 - Defense Evasion": [
+      "TA0005 - Stealth": [
         "T1078 - Valid Accounts"
       ]
     },
@@ -5296,7 +5314,7 @@
     "alert_name": "Linux \u2014 Stolen Linux Credential Reused for an MFA Sign-In (Cross-Module Identity Compromise) on $victim",
     "alert_category": "CREDENTIAL_ACCESS",
     "alert_type": null,
-    "alert_description": "What fired: One victim identity had its credential material read through sudo on a Linux host (SSH key, cloud creds, rclone/.netrc, OneDrive mirror) AND, within the hour, that same identity completed a successful Duo (MFA) authentication \u2014 a stolen on-host credential reused to sign in as the victim.\n\nWhy it matters: The on-host theft and a successful MFA sign-in for the same username in one window is credential theft followed by reuse across two data sources; benign Duo UNIX sign-ins come from internal addresses, and the theft leg never fires benignly. Assessed severity: Medium.\n\nMITRE ATT&CK: T1552.001 - Unsecured Credentials: Credentials In Files; T1078 - Valid Accounts (TA0006 - Credential Access).\n\nInvestigate:\n  - Read theft_actors for WHO ran the sudo credential reads on source_linux_hosts, and events_seen for the sudo lines and the Duo app/source-IP of the sign-in.\n  - Confirm the Duo sign-in's source IP and device against the victim's norm; a UNIX-app Duo success from an external address is itself anomalous.\n  - Pivot on the victim username to their other feeds in the window (SharePoint/OneDrive downloads, Entra sign-ins, mailbox rules).\n  - Tune by excluding a known automation/service identity on the victim field.",
+    "alert_description": "What fired: One victim identity had its credential material read through sudo on a Linux host (SSH key, cloud creds, rclone/.netrc, OneDrive mirror) AND, within the hour, that same identity completed a successful Duo (MFA) authentication \u2014 a stolen on-host credential reused to sign in as the victim.\n\nWhy it matters: The on-host theft and a successful MFA sign-in for the same username in one window is credential theft followed by reuse across two data sources; benign Duo UNIX sign-ins come from internal addresses, and the theft leg never fires benignly. Assessed severity: Medium.\n\nMITRE ATT&CK: T1552.001 - Unsecured Credentials: Credentials In Files (TA0006 - Credential Access); T1078 - Valid Accounts (TA0005 - Stealth).\n\nInvestigate:\n  - Read theft_actors for WHO ran the sudo credential reads on source_linux_hosts, and events_seen for the sudo lines and the Duo app/source-IP of the sign-in.\n  - Confirm the Duo sign-in's source IP and device against the victim's norm; a UNIX-app Duo success from an external address is itself anomalous.\n  - Pivot on the victim username to their other feeds in the window (SharePoint/OneDrive downloads, Entra sign-ins, mailbox rules).\n  - Tune by excluding a known automation/service identity on the victim field.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "actor_effective_username": "victim",
@@ -5320,7 +5338,7 @@
       "TA0006 - Credential Access": [
         "T1552.001 - Unsecured Credentials: Credentials In Files"
       ],
-      "TA0005 - Defense Evasion": [
+      "TA0005 - Stealth": [
         "T1078 - Valid Accounts"
       ]
     },
@@ -5870,7 +5888,7 @@
     "alert_name": "Linux \u2014 Global Library Preload File Written (/etc/ld.so.preload) on $linux_host",
     "alert_category": "EVASION",
     "alert_type": null,
-    "alert_description": "What fired: /etc/ld.so.preload was written through sudo, or a write to it was recorded by auditd, on a Linux host.\n\nWhy it matters: The file does not exist on a normal host; whatever library it names is loaded into every program, which is how a userland rootkit hides itself and hooks credentials. Assessed severity: High.\n\nMITRE ATT&CK: T1574.006 - Hijack Execution Flow: Dynamic Linker Hijacking (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Read commands, then inspect /etc/ld.so.preload and the library it names on linux_host.\n  - Treat on-host tooling as untrusted (ps/ls/netstat are hooked).\n  - Tune: nothing benign writes this file; exclude only a known EDR agent on actors.",
+    "alert_description": "What fired: /etc/ld.so.preload was written through sudo, or a write to it was recorded by auditd, on a Linux host.\n\nWhy it matters: The file does not exist on a normal host; whatever library it names is loaded into every program, which is how a userland rootkit hides itself and hooks credentials. Assessed severity: High.\n\nMITRE ATT&CK: T1574.006 - Hijack Execution Flow: Dynamic Linker Hijacking (TA0005 - Stealth).\n\nInvestigate:\n  - Read commands, then inspect /etc/ld.so.preload and the library it names on linux_host.\n  - Treat on-host tooling as untrusted (ps/ls/netstat are hooked).\n  - Tune: nothing benign writes this file; exclude only a known EDR agent on actors.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "agent_hostname": "linux_host",
@@ -5891,7 +5909,7 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0005 - Defense Evasion": [
+      "TA0005 - Stealth": [
         "T1574.006 - Hijack Execution Flow: Dynamic Linker Hijacking"
       ]
     },
@@ -6032,7 +6050,7 @@
     "alert_name": "Linux \u2014 Linux Audit or Syslog Forwarding Disabled on $linux_host",
     "alert_category": "EVASION",
     "alert_type": null,
-    "alert_description": "What fired: Kernel auditing was disabled (auditctl -e 0 / CONFIG_CHANGE audit_enabled=0), auditd was stopped, or the syslog forwarder was stopped by hand on a Linux host.\n\nWhy it matters: Restarts of rsyslog are routine; switching auditing off or stopping the forwarder is how an intruder makes the host go quiet before the real work. A host that stops sending logs right after this alert is the tell. Assessed severity: Medium.\n\nMITRE ATT&CK: T1562.012 - Impair Defenses: Disable or Modify Linux Audit System (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Read mechanisms and commands; confirm linux_host is still sending logs.\n  - Treat the window after the alert as unobserved: pivot to firewall/EDR for linux_host.\n  - Tune: exclude a maintenance account on actors only with a change ticket.",
+    "alert_description": "What fired: Kernel auditing was disabled (auditctl -e 0 / CONFIG_CHANGE audit_enabled=0), auditd was stopped, or the syslog forwarder was stopped by hand on a Linux host.\n\nWhy it matters: Restarts of rsyslog are routine; switching auditing off or stopping the forwarder is how an intruder makes the host go quiet before the real work. A host that stops sending logs right after this alert is the tell. Assessed severity: Medium.\n\nMITRE ATT&CK: T1685.004 - Disable or Modify Tools: Disable or Modify Linux Audit System Log (TA0112 - Defense Impairment).\n\nInvestigate:\n  - Read mechanisms and commands; confirm linux_host is still sending logs.\n  - Treat the window after the alert as unobserved: pivot to firewall/EDR for linux_host.\n  - Tune: exclude a maintenance account on actors only with a change ticket.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "agent_hostname": "linux_host",
@@ -6053,8 +6071,8 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0005 - Defense Evasion": [
-        "T1562.012 - Impair Defenses: Disable or Modify Linux Audit System"
+      "TA0112 - Defense Impairment": [
+        "T1685.004 - Disable or Modify Tools: Disable or Modify Linux Audit System Log"
       ]
     },
     "investigation_query_link": "",
@@ -6072,7 +6090,7 @@
     "alert_name": "Linux \u2014 Linux Authentication Logs or Journal Cleared on $linux_host",
     "alert_category": "EVASION",
     "alert_type": null,
-    "alert_description": "What fired: Authentication/system logs were emptied, the journal was vacuumed to almost nothing, or the syslog forwarding rule was edited out, by hand on a Linux host.\n\nWhy it matters: Log housekeeping is size-based vacuums and logrotate; emptying the auth log or the journal by hand removes the record of what was just done. Assessed severity: Medium.\n\nMITRE ATT&CK: T1070.002 - Indicator Removal: Clear Linux or Mac System Logs (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Read methods and commands; recover the lost window from the collector's copy.\n  - Pivot to what actors did on linux_host just before the clearing.\n  - Tune: exclude a housekeeping account on actors.",
+    "alert_description": "What fired: Authentication/system logs were emptied, the journal was vacuumed to almost nothing, or the syslog forwarding rule was edited out, by hand on a Linux host.\n\nWhy it matters: Log housekeeping is size-based vacuums and logrotate; emptying the auth log or the journal by hand removes the record of what was just done. Assessed severity: Medium.\n\nMITRE ATT&CK: T1685.006 - Disable or Modify Tools: Clear Linux or Mac System Logs (TA0112 - Defense Impairment).\n\nInvestigate:\n  - Read methods and commands; recover the lost window from the collector's copy.\n  - Pivot to what actors did on linux_host just before the clearing.\n  - Tune: exclude a housekeeping account on actors.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "agent_hostname": "linux_host",
@@ -6093,8 +6111,8 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0005 - Defense Evasion": [
-        "T1070.002 - Indicator Removal: Clear Linux or Mac System Logs"
+      "TA0112 - Defense Impairment": [
+        "T1685.006 - Disable or Modify Tools: Clear Linux or Mac System Logs"
       ]
     },
     "investigation_query_link": "",
@@ -6112,7 +6130,7 @@
     "alert_name": "Linux \u2014 Binary Login Records (wtmp/btmp/lastlog) Cleared on $linux_host",
     "alert_category": "EVASION",
     "alert_type": null,
-    "alert_description": "What fired: A binary login record (wtmp, btmp, lastlog or utmp) was emptied or removed by hand on a Linux host.\n\nWhy it matters: These files are rotated by logrotate, never emptied by a person; clearing them erases who signed in and from where. Assessed severity: Medium.\n\nMITRE ATT&CK: T1070.002 - Indicator Removal: Clear Linux or Mac System Logs (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Read login_records and commands; rebuild the session history from sshd lines in the collector.\n  - Pivot to actors' sessions on linux_host in the hour before.\n  - Tune: exclude a housekeeping account on actors.",
+    "alert_description": "What fired: A binary login record (wtmp, btmp, lastlog or utmp) was emptied or removed by hand on a Linux host.\n\nWhy it matters: These files are rotated by logrotate, never emptied by a person; clearing them erases who signed in and from where. Assessed severity: Medium.\n\nMITRE ATT&CK: T1685.006 - Disable or Modify Tools: Clear Linux or Mac System Logs (TA0112 - Defense Impairment).\n\nInvestigate:\n  - Read login_records and commands; rebuild the session history from sshd lines in the collector.\n  - Pivot to actors' sessions on linux_host in the hour before.\n  - Tune: exclude a housekeeping account on actors.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "agent_hostname": "linux_host",
@@ -6134,8 +6152,8 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0005 - Defense Evasion": [
-        "T1070.002 - Indicator Removal: Clear Linux or Mac System Logs"
+      "TA0112 - Defense Impairment": [
+        "T1685.006 - Disable or Modify Tools: Clear Linux or Mac System Logs"
       ]
     },
     "investigation_query_link": "",
@@ -6320,7 +6338,7 @@
     "alert_name": "Linux \u2014 Host Firewall Disabled Through sudo on $linux_host",
     "alert_category": "EVASION",
     "alert_type": null,
-    "alert_description": "What fired: A person turned off the host firewall (ufw disable, firewalld stopped or disabled, or the ruleset flushed) through sudo on a Linux host.\n\nWhy it matters: The host firewall is the last filter between the server and the network; switching it off opens every listening port, which is a step ahead of a reverse shell or a listener. Assessed severity: Medium.\n\nMITRE ATT&CK: T1562.004 - Impair Defenses: Disable or Modify System Firewall (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Read actors and commands, then check whether the firewall came back on.\n  - Look for a new listener or outbound session on linux_host right after.\n  - Tune: exclude a change window's admin on actors.",
+    "alert_description": "What fired: A person turned off the host firewall (ufw disable, firewalld stopped or disabled, or the ruleset flushed) through sudo on a Linux host.\n\nWhy it matters: The host firewall is the last filter between the server and the network; switching it off opens every listening port, which is a step ahead of a reverse shell or a listener. Assessed severity: Medium.\n\nMITRE ATT&CK: T1686 - Disable or Modify System Firewall (TA0112 - Defense Impairment).\n\nInvestigate:\n  - Read actors and commands, then check whether the firewall came back on.\n  - Look for a new listener or outbound session on linux_host right after.\n  - Tune: exclude a change window's admin on actors.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "agent_hostname": "linux_host",
@@ -6342,8 +6360,8 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0005 - Defense Evasion": [
-        "T1562.004 - Impair Defenses: Disable or Modify System Firewall"
+      "TA0112 - Defense Impairment": [
+        "T1686 - Disable or Modify System Firewall"
       ]
     },
     "investigation_query_link": "",
@@ -6361,7 +6379,7 @@
     "alert_name": "Linux \u2014 SELinux Switched to Permissive on $linux_host",
     "alert_category": "EVASION",
     "alert_type": null,
-    "alert_description": "What fired: SELinux was switched from enforcing to permissive on a RHEL host (setenforce 0, or the kernel's MAC_STATUS record).\n\nWhy it matters: Permissive mode stops SELinux from blocking anything, so an exploit or implant that the policy would have contained now runs freely. Assessed severity: Medium.\n\nMITRE ATT&CK: T1562.001 - Impair Defenses: Disable or Modify Tools (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Read actors for who ran it and check whether enforcing was restored.\n  - Look for what ran on linux_host while SELinux was permissive.\n  - Tune: exclude a documented troubleshooting window's admin on actors.",
+    "alert_description": "What fired: SELinux was switched from enforcing to permissive on a RHEL host (setenforce 0, or the kernel's MAC_STATUS record).\n\nWhy it matters: Permissive mode stops SELinux from blocking anything, so an exploit or implant that the policy would have contained now runs freely. Assessed severity: Medium.\n\nMITRE ATT&CK: T1685 - Disable or Modify Tools (TA0112 - Defense Impairment).\n\nInvestigate:\n  - Read actors for who ran it and check whether enforcing was restored.\n  - Look for what ran on linux_host while SELinux was permissive.\n  - Tune: exclude a documented troubleshooting window's admin on actors.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "agent_hostname": "linux_host",
@@ -6383,8 +6401,8 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0005 - Defense Evasion": [
-        "T1562.001 - Impair Defenses: Disable or Modify Tools"
+      "TA0112 - Defense Impairment": [
+        "T1685 - Disable or Modify Tools"
       ]
     },
     "investigation_query_link": "",
@@ -6402,7 +6420,7 @@
     "alert_name": "Linux \u2014 System Clock Set by Hand on $linux_host",
     "alert_category": "EVASION",
     "alert_type": null,
-    "alert_description": "What fired: A person set the system clock by hand (date -s, timedatectl set-time, hwclock --set) through sudo on a Linux host.\n\nWhy it matters: Moving the clock back makes new log lines and file times look old, hiding activity among older records and breaking correlation and certificate checks. Assessed severity: Low.\n\nMITRE ATT&CK: T1070.006 - Indicator Removal: Timestomp (TA0005 - Defense Evasion).\n\nInvestigate:\n  - Read commands for the time it was set to and actors for who did it.\n  - Treat linux_host's timestamps after the change as unreliable.\n  - Tune: exclude a lab host that is reset by hand on linux_host.",
+    "alert_description": "What fired: A person set the system clock by hand (date -s, timedatectl set-time, hwclock --set) through sudo on a Linux host.\n\nWhy it matters: Moving the clock back makes new log lines and file times look old, hiding activity among older records and breaking correlation and certificate checks. Assessed severity: Low.\n\nMITRE ATT&CK: T1070.006 - Indicator Removal: Timestomp (TA0005 - Stealth).\n\nInvestigate:\n  - Read commands for the time it was set to and actors for who did it.\n  - Treat linux_host's timestamps after the change as unreliable.\n  - Tune: exclude a lab host that is reset by hand on linux_host.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "agent_hostname": "linux_host",
@@ -6424,7 +6442,7 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0005 - Defense Evasion": [
+      "TA0005 - Stealth": [
         "T1070.006 - Indicator Removal: Timestomp"
       ]
     },
@@ -6648,7 +6666,7 @@
     "alert_name": "Linux \u2014 ptrace Attach to a Credential-Holding Process on $linux_host",
     "alert_category": "CREDENTIAL_ACCESS",
     "alert_type": null,
-    "alert_description": "What fired: A process tried to ptrace-attach to a process that holds credentials (ssh-agent, the keyring, a privileged sshd) on a Linux host.\n\nWhy it matters: Attaching to those processes reads keys and passwords from their memory or injects code into them; there is no debugging reason to touch them. Assessed severity: Medium.\n\nMITRE ATT&CK: T1055.008 - Process Injection: Ptrace System Calls (TA0006 - Credential Access).\n\nInvestigate:\n  - Read targets and tracers; a tracer from /tmp or named ./x is an attack tool.\n  - Find the session that ran the tracer and rotate any key the target held.\n  - Tune: exclude a security agent that inspects processes on tracers.",
+    "alert_description": "What fired: A process tried to ptrace-attach to a process that holds credentials (ssh-agent, the keyring, a privileged sshd) on a Linux host.\n\nWhy it matters: Attaching to those processes reads keys and passwords from their memory or injects code into them; there is no debugging reason to touch them. Assessed severity: Medium.\n\nMITRE ATT&CK: T1055.008 - Process Injection: Ptrace System Calls (TA0004 - Privilege Escalation).\n\nInvestigate:\n  - Read targets and tracers; a tracer from /tmp or named ./x is an attack tool.\n  - Find the session that ran the tracer and rotate any key the target held.\n  - Tune: exclude a security agent that inspects processes on tracers.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "agent_hostname": "linux_host",
@@ -6669,7 +6687,7 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0006 - Credential Access": [
+      "TA0004 - Privilege Escalation": [
         "T1055.008 - Process Injection: Ptrace System Calls"
       ]
     },
@@ -6688,7 +6706,7 @@
     "alert_name": "Linux \u2014 setuid Bit Set on a File Through sudo on $linux_host",
     "alert_category": "PERSISTENCE",
     "alert_type": null,
-    "alert_description": "What fired: A person set the setuid (or setgid) bit on a file with chmod through sudo on a Linux host.\n\nWhy it matters: A setuid-root copy of a shell lets any account become root later without sudo or a password, and survives the removal of the person's own access. Assessed severity: High.\n\nMITRE ATT&CK: T1548.001 - Abuse Elevation Control Mechanism: Setuid and Setgid (TA0003 - Persistence).\n\nInvestigate:\n  - Read files: a shell copy in /tmp, /dev/shm or a hidden name is a backdoor.\n  - Remove the bit and look for who has run that file since.\n  - Tune: exclude a vendor installer's known path on files.",
+    "alert_description": "What fired: A person set the setuid (or setgid) bit on a file with chmod through sudo on a Linux host.\n\nWhy it matters: A setuid-root copy of a shell lets any account become root later without sudo or a password, and survives the removal of the person's own access. Assessed severity: High.\n\nMITRE ATT&CK: T1548.001 - Abuse Elevation Control Mechanism: Setuid and Setgid (TA0004 - Privilege Escalation).\n\nInvestigate:\n  - Read files: a shell copy in /tmp, /dev/shm or a hidden name is a backdoor.\n  - Remove the bit and look for who has run that file since.\n  - Tune: exclude a vendor installer's known path on files.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
       "agent_hostname": "linux_host",
@@ -6710,7 +6728,7 @@
     "user_defined_severity": null,
     "user_defined_category": null,
     "mitre_defs": {
-      "TA0003 - Persistence": [
+      "TA0004 - Privilege Escalation": [
         "T1548.001 - Abuse Elevation Control Mechanism: Setuid and Setgid"
       ]
     },
