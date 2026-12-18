@@ -3063,6 +3063,13 @@ CORRELATION_RULES = {
     # Web-only form of the malicious-block pair: raised when DNS RPZ did not also block the host.
     "web_threat":     ["Zscaler — Malicious Web Content Blocked (Post-Phishing)"],
     "sandbox_threat": ["Zscaler — Malicious Web Content Blocked (Post-Phishing)"],
+    # >= 10 firewall denies from one source in the hour (measured 20 fires each: port scan 100-131,
+    # brute force 27-60, VPN brute force 20-35, port sweep 22-32, RDP lateral 10-15).
+    "port_scan":       ["Zscaler - Identify Hosts with Anomalous Firewall Denies"],
+    "brute_force":     ["Zscaler - Identify Hosts with Anomalous Firewall Denies"],
+    "vpn_brute_force": ["Zscaler - Identify Hosts with Anomalous Firewall Denies"],
+    "port_sweep":      ["Zscaler - Identify Hosts with Anomalous Firewall Denies"],
+    "rdp_lateral":     ["Zscaler - Identify Hosts with Anomalous Firewall Denies"],
 }
 
 def get_threat_names():

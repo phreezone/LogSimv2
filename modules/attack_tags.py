@@ -550,10 +550,20 @@ OVERRIDES: dict[str, dict[str, list[str]]] = {
     "okta_sso": {
         "impersonation": ["T1550.004"],       # Okta session impersonation: a hijacked session
         "honey_auth": ["T1078.004"],
+        # Stolen credentials through residential proxy exits (External Proxy).
+        "residential_proxy_rotation": ["T1078.004", "T1090.002"],
     },
     "cisco_asa": {
         "ssh_proxy_attack": ["T1572"],
         "vpn_concurrent_sessions": ["T1133", "T1078"],
+        "vpn_slow_guessing": ["T1110.001", "T1133"],   # password guessing at the VPN
+    },
+    "cisco_firepower": {
+        "ips_critical_exploit": ["T1190"],             # inbound, against published services
+    },
+    "proofpoint_email": {
+        "targeted_phishing_repeat": ["T1566.002"],     # quarantined link phish, one target
+        "repeat_link_clicks": ["T1204.001", "T1566.002"],
     },
     "panw_ngfw": {
         "dns_tunnel_pattern": ["T1071.004", "T1572"],
@@ -729,6 +739,17 @@ SCENARIO_STEP_RULES: dict[tuple[str, str], dict[str, list[str]]] = {
                                              "Proofpoint / Zscaler"],
         "run_dns_c2_killchain_scenario": ["Zscaler — C2 / Malicious Domain Blocked (Post-DNS Beacon)"],
         "run_device_compromise_scenario": ["Zscaler — C2 / Malicious Domain Blocked (Post-DNS Beacon)"],
+    },
+    # The implant's HTTPS callbacks: 11-16 small sessions (<= 1,000 bytes each way) from the
+    # host to one C2 address and name on every firewall (beacon rules: >= 8 in 15 minutes).
+    ("checkpoint_firewall", "c2_egress"): {
+        "run_beaconing_implant_scenario": ["Check Point — Web C2 Beacon (entity-mapped v2)"],
+    },
+    ("cisco_firepower", "c2_egress"): {
+        "run_beaconing_implant_scenario": ["Cisco Firepower — Web C2 Beacon (entity-mapped v2)"],
+    },
+    ("fortinet_fortigate", "c2_egress"): {
+        "run_beaconing_implant_scenario": ["Fortinet FortiGate — Web C2 Beacon (entity-mapped v2)"],
     },
     # --- Chains, on the step that completes them ---------------------------------------
     # The QR phishing kit that mailed the victim is the AiTM proxy that signs in as them, from

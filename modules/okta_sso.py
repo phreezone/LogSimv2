@@ -2881,6 +2881,68 @@ def _generate_sso_impossible_travel(config, user_info, session_context=None):
     return logs
 
 
+def _generate_residential_proxy_rotation(config, user_info, session_context=None):
+    """Stolen credentials used through a residential proxy network: 3-5 successful
+    sign-ins for one user within ~20 minutes, each from a different home-broadband
+    network in ONE country (the proxy service picks exits near the victim to dodge
+    impossible-travel checks). Rule: "Okta — Successful Login From Multiple External IPs"
+    (>= 3 IPs on >= 3 /16 networks, one country, in 30 minutes).
+
+    Exits come from the estate's own home-ISP ranges (benign_ingress_sources) of the
+    country with the most distinct /16 networks, so each looks like an ordinary
+    consumer address: no anonymizer flag, which is what makes residential proxies hard."""
+    print("    - Okta Module generating residential-proxy sign-in rotation...")
+    by_country = {}
+    for src in config.get("benign_ingress_sources") or []:
+        rng = src.get("ip_range")
+        if rng and src.get("country"):
+            by_country.setdefault(src["country"], {}).setdefault(".".join(rng.split(".")[:2]), src)
+    country = max(by_country, key=lambda c: len(by_country[c]), default=None)
+    nets = list(by_country.get(country, {}).values())
+    if len(nets) < 3:
+        return []
+    exits = random.sample(nets, k=min(random.randint(3, 5), len(nets)))
+    actor = _build_actor(user_info["username"], user_info["full_name"])
+    apps  = config.get("okta_config", {}).get("okta_sso_apps", ["Salesforce"])
+    ts    = _event_times(len(exits) * 2, gap_range=(20, 90))
+    # The rule counts in fixed 30-minute bins: squeeze the sequence into the current one
+    # (it ends now), so a :00 / :30 boundary never splits it below 3 networks.
+    bin_start = ts[-1].replace(minute=ts[-1].minute - ts[-1].minute % 30, second=0, microsecond=0)
+    if ts[0] < bin_start:
+        room, span = ts[-1] - bin_start, ts[-1] - ts[0]
+        ts = [bin_start + (t - ts[0]) * (room / span) for t in ts]
+    logs  = []
+    for i, src in enumerate(exits):
+        ip_ctx = _get_random_ip_and_context(dict(config, benign_ingress_sources=[src]))
+        # The exit is the proxy's, not the user's own egress (which _benign_pool would
+        # swap in), and the browser is the attacker's, not the user's sticky one.
+        ip_ctx.pop("_benign_pool", None)
+        client = _build_client(ip_ctx, config, interactive_only=True)
+        sec_ctx = _build_security_context(ip_ctx)
+        sid = f"ext-session-{uuid.uuid4()}"
+        logs.append(_assemble(
+            "user.session.start", actor, client,
+            outcome={"result": "SUCCESS", "reason": None},
+            severity="INFO", display_message="User login to Okta",
+            authentication_context=_build_authentication_context("PASSWORD"),
+            security_context=sec_ctx,
+            debug_context=_build_debug_context("PASSWORD", include_auth_signals=True),
+            target=_session_start_targets("PASSWORD"),
+            session_id=sid, published_override=ts[2 * i],
+        ))
+        logs.append(_assemble(
+            "user.authentication.sso", actor, client,
+            outcome={"result": "SUCCESS", "reason": None},
+            severity="INFO", display_message="User single sign on to app",
+            authentication_context=_build_authentication_context("PASSWORD"),
+            security_context=sec_ctx,
+            debug_context=_build_debug_context("PASSWORD"),
+            target=_make_sso_target(random.choice(apps)),
+            session_id=sid, published_override=ts[2 * i + 1],
+        ))
+    return logs
+
+
 def _generate_sso_possible_impossible_travel(config, user_info, session_context=None):
     """SSO from two different countries, plausible but unusual — Possible Impossible Travel Pattern SSO."""
     logs  = []
@@ -7227,6 +7289,7 @@ def _make_threat_dict(config, user_info, session_context):
         "sso_rejected_country":   lambda: _generate_sso_rejected_unusual_country(config, user_info, session_context),
         "sso_impossible_travel":  lambda: _generate_sso_impossible_travel(config, user_info, session_context),
         "sso_possible_imp_travel":lambda: _generate_sso_possible_impossible_travel(config, user_info, session_context),
+        "wip_residential_proxy_rotation": lambda: _generate_residential_proxy_rotation(config, user_info, session_context),
         "sso_tor":                lambda: [_generate_sso_from_tor(config, user_info, session_context)],
         "sso_suspicious_country": lambda: [_generate_sso_suspicious_country(config, user_info, session_context)],
         "sso_suspicious_asn":     lambda: [_generate_sso_suspicious_asn(config, user_info, session_context)],
@@ -7377,6 +7440,11 @@ CORRELATION_RULES = {
     "mfa_reset":            ["Okta — MFA Factor Reset or Deactivation"],
     "bulk_mfa_reset":       ["Okta — MFA Factor Reset or Deactivation"],
     "mfa_downgrade_access": ["Okta — MFA Factor Reset or Deactivation"],
+    # Two successful sign-ins from two countries on two /16 networks. Plain impossible_travel
+    # is left out: its second hop is a Tor exit, in the same country about half the time.
+    "sso_impossible_travel":   ["Okta — Same User Authenticated From ≥2 Countries"],
+    "sso_possible_imp_travel": ["Okta — Same User Authenticated From ≥2 Countries"],
+    "wip_residential_proxy_rotation": ["Okta — Successful Login From Multiple External IPs"],
 }
 
 def get_threat_names():

@@ -166,6 +166,9 @@ _DEFAULT_THREAT_NAMES = [
     # are in _NON_ANALYTIC_EVENTS: they exist for hunting / correlation rules.
     "mgmt_admin_unexpected_source", "mgmt_config_route_change",
     "mgmt_logging_suppressed", "mgmt_config_harvest", "snmp_unexpected_source",
+    # 2026-12-18: a slow VPN password guesser (raw 109006, like vpn_bruteforce): for the
+    # "VPN Authentication Brute Force From Single IP" correlation rule, no analytic.
+    "wip_vpn_slow_guessing",
 ]
 # Positional 1:1 with _DEFAULT_THREAT_NAMES — keep the two lists in step when editing.
 # Line groupings mirror the groupings in _DEFAULT_THREAT_NAMES above: 13 / 2 / 2 / 10 / 6 / 5.
@@ -179,7 +182,8 @@ _DEFAULT_THREAT_WEIGHTS = [15, 8, 10, 8, 4, 5, 3, 4, 3, 2, 1, 1, 1,
                            4, 4,
                            3, 4, 4, 3, 5, 3, 2, 3, 2, 3,
                            2, 2, 2, 2, 2, 2,
-                           1, 1, 1, 1, 1]
+                           1, 1, 1, 1, 1,
+                           1]
 
 # Events with no built-in XSIAM detection. They still run in long-running sessions (raw /
 # hunt / custom-rule use) but are not offered for on-demand firing. The "[Non-Analytic] "
@@ -256,6 +260,9 @@ _NON_ANALYTIC_EVENTS = {
     # query executed"), not a Third-Party Firewall analytic — Firepower and Check Point
     # already classify it this way.
     "ldap_recon",
+    # Slow VPN guessing: 109006 is outside the parsed set (see vpn_bruteforce above);
+    # it serves the single-IP brute-force correlation rule only.
+    "wip_vpn_slow_guessing",
 }
 
 # Threat -> the XSIAM analytic it targets, for every threat NOT in _NON_ANALYTIC_EVENTS.
@@ -316,6 +323,7 @@ CORRELATION_RULES = {
     "smb_rare_file_transfer":   ["Cisco ASA — Large SMB Session (Pre-Encryption Data Staging)"],
     "ssh_proxy_attack":         ["Cisco ASA — SSH Proxy / Tunnel-Like Activity"],
     "vpn_impossible_travel":    ["Cisco ASA — VPN Login From ≥2 Distinct IPs for Same User"],
+    "wip_vpn_slow_guessing":    ["Cisco ASA — VPN Authentication Brute Force From Single IP"],
 }
 
 def get_threat_names():
@@ -1690,6 +1698,44 @@ def _simulate_vpn_bruteforce_or_scan(config, session_context=None, victim_user=N
     vpn_logs.append(_generate_full_syslog_message(config, success_start))
     vpn_logs.append(_generate_full_syslog_message(config, success_msg))
     return vpn_logs
+
+
+def _simulate_vpn_slow_guessing(config, session_context=None, attacker_ip=None):
+    """A slow VPN password guesser: one external IP, 3-9 cut-through-auth failures
+    (109001 + 109006) against 1-3 usernames, spread over the last 20-45 minutes, and no
+    success. It stays under the >= 10-in-30-minutes bar of "VPN Credential Brute Force"
+    on purpose: low and slow is how a guesser avoids lockouts and rate alerts, and it is
+    what "VPN Authentication Brute Force From Single IP" looks for.
+
+    RAW-ONLY, like vpn_bruteforce: 109006 is not parsed into XDM, so no analytic fires;
+    the correlation rule reads cisco_asa_raw text."""
+    print("    - ASA Module simulating: Slow VPN password guessing")
+    asa_conf    = _get_asa_config(config)
+    outside_ip  = asa_conf.get('outside_ip', '203.0.113.1')
+    attacker_ip = attacker_ip or _random_external_ip()
+    if session_context:
+        pool = list(session_context.keys())
+    else:
+        pool = list(_get_user_ip_map(config).keys())
+    if not pool:
+        return None
+    users = random.sample(pool, k=min(random.randint(1, 3), len(pool)))
+    n_fails = random.randint(3, 9)
+    now = datetime.now(timezone.utc)
+    span = random.randint(20 * 60, 45 * 60)
+    # Oldest first, the last attempt at most a minute ago (sequences end by now).
+    offsets = sorted((random.randint(60, span) for _ in range(n_fails)), reverse=True)
+    logs = []
+    for off in offsets:
+        user, t = random.choice(users), now - timedelta(seconds=off)
+        src_port = random.randint(1024, 65535)
+        logs.append(_generate_full_syslog_message(config,
+            f"%ASA-6-109001: Auth start for user '{_ad_user(user)}' "
+            f"from {attacker_ip}/{src_port} to {outside_ip}/443 on interface outside", event_time=t))
+        logs.append(_generate_full_syslog_message(config,
+            f"%ASA-6-109006: Authentication failed for user '{_ad_user(user)}' "
+            f"from {attacker_ip}/{src_port} to {outside_ip}/443 on interface outside", event_time=t))
+    return logs
 
 
 def _simulate_vpn_impossible_travel(config, session_context=None, victim_user=None, vpn_inside_ip=None):
@@ -3129,6 +3175,10 @@ def generate_log(config, scenario=None, threat_level="Realistic",
         _result = _simulate_vpn_bruteforce_or_scan(config, session_context,
                                                    victim_user=(context or {}).get('user'),
                                                    attacker_ip=(context or {}).get('src_ip'))
+
+    elif log_choice == "wip_vpn_slow_guessing":
+        _result = _simulate_vpn_slow_guessing(config, session_context,
+                                              attacker_ip=(context or {}).get('src_ip'))
 
     elif log_choice == "vpn_impossible_travel":
         _result = _simulate_vpn_impossible_travel(config, session_context,

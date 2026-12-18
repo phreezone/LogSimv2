@@ -6251,6 +6251,11 @@ CORRELATION_RULES = {
     "DISABLE_SCC":                    ["GCP — Security Command Center Notification Disabled"],
     "CREATE_SA_KEY":                  ["GCP — Service Account Key Created (Persistence)"],
     "SA_CREATE_KEY_IMPERSONATE_CHAIN": ["GCP — Service Account Key Created (Persistence)"],
+    # A GCP user calling from a live Tor exit no other principal used. The rule also needs >= 24 h
+    # of the principal's history, which the generator cannot show; the rule's own tenant notes
+    # record a threat fire matching. Other threats call from the user's usual egress: not this rule.
+    "TOR_API_ACCESS":                 ["GCP — API Access From External / Non-Corporate IP (v2)"],
+    "VERTEX_TOR_PREDICT":             ["GCP — API Access From External / Non-Corporate IP (v2)"],
 }
 
 def get_threat_names():

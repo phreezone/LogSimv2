@@ -27,7 +27,7 @@ Notable changes to LogSim, newest first.
   `mitre_defs` (`rule_generator_common.mitre_defs_for` / `mitre_text`), and a rule spanning
   tactics declares `mitre_defs`. The four Infoblox DHCP rules had no mapping and now do
   (T1498, T1200, T1557). Push the rules to the tenant with the usual deploy.
-- **59 more rules linked to the threats and scenario steps that raise them.** AWS, GCP, Okta,
+- **Every enabled correlation rule is now linked to the threats and scenario steps that raise it** (71 more). AWS, GCP, Okta,
   Cisco ASA, Firepower, Zscaler and Windows now list the rules one fire raises in
   `CORRELATION_RULES`, each checked against a generated fire and the rule's threshold; links
   that fire only some of the time are left out and say why. Alerts the tenant raised for a
@@ -37,7 +37,20 @@ Notable changes to LogSim, newest first.
   compromise, ransomware precursor, phishing click → Okta sign-in, DNS → firewall C2), each on
   the step that completes it. An entry can name the Nth time a step is recorded in a run, for
   scenarios that resolve a benign domain before the C2 one. `--check` lists the enabled rules
-  still unlinked: 12, each needing a generator change.
+  still unlinked; there are none now.
+- **Five new threats for rules nothing could raise** (each `wip_` until it alerts in the
+  tenant): Firepower `wip_ips_critical_exploit` (an IPS hit rated severity 9-10; plain `ips`
+  is critical on ~40% of fires), ASA `wip_vpn_slow_guessing` (3-9 VPN auth failures from one
+  IP, under the brute-force bar), Okta `wip_residential_proxy_rotation` (sign-ins through
+  3-5 home-broadband exits in one country, kept inside one 30-minute bin), Proofpoint
+  `wip_targeted_phishing_repeat` (3-5 quarantined phishing mails to one user) and
+  `wip_repeat_link_clicks` (one user clicking 2-3 threat links). Each raised its rule on 20 of
+  20 local fires; they are in the config mixes and Bad User's outside-source lists.
+- **Seven rules linked to threats that already raised them:** Zscaler anomalous firewall
+  denies (port scan, brute force, port sweep, VPN brute force, RDP lateral), Proofpoint high
+  volume of blocked mail (spam campaign), Okta two countries (the two SSO travel threats),
+  GCP external IP (the two Tor threats), and the Check Point, Firepower and FortiGate web
+  beacon rules (the beaconing-implant scenario's callbacks).
 - **Three scenario chains now complete.** The AiTM scenario's Okta sign-ins come from the
   QR phishing mail's sending IP (`aitm_phishing` takes the scenario's attacker IP), which is
   the Okta victim-login rule's join. The phishing kill chain resolves real XTI phishing and

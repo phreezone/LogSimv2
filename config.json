@@ -9540,6 +9540,10 @@
         {
           "event": "snmp_unexpected_source",
           "weight": 1
+        },
+        {
+          "event": "wip_vpn_slow_guessing",
+          "weight": 1
         }
       ]
     },
@@ -13851,7 +13855,9 @@
         "click_permitted": 5,
         "qr_code_phishing": 3,
         "callback_phishing": 2,
-        "phishing_campaign": 7
+        "phishing_campaign": 7,
+        "wip_targeted_phishing_repeat": 2,
+        "wip_repeat_link_clicks": 2
       }
     }
   },
@@ -14506,6 +14512,10 @@
         {
           "event": "snmp_unexpected_source",
           "weight": 1
+        },
+        {
+          "event": "wip_ips_critical_exploit",
+          "weight": 3
         }
       ]
     },

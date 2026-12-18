@@ -95,6 +95,7 @@ EXCLUDED = {
     },
     "Cisco ASA Firewall": {
         "failed_connections_burst",                                        # outside-in
+        "wip_vpn_slow_guessing",                                           # outside-in
         "vpn_impossible_travel", "vpn_tor_login", "vpn_new_country_login", "vpn_data_exfil",
         "vpn_concurrent_sessions",
         "new_ftp_server",                                                  # inbound clients
@@ -104,6 +105,7 @@ EXCLUDED = {
     },
     "Cisco Firepower": {
         "ips", "brute_force", "network_anomaly",                           # outside-in
+        "wip_ips_critical_exploit",
         "vpn_brute_force", "vpn_impossible_travel", "vpn_tor_login", "vpn_new_country_login",
         "new_ftp_server",
         "server_outbound_http", "dc_smb_outbound",
@@ -185,6 +187,7 @@ EXCLUDED = {
         "tor_zone_bypass_access", "tor_admin_app_pivot", "rogue_oauth_client_spray",
         "mfa_enroll_attack", "device_assurance_bypass", "radius_brute_force", "oauth2_token_farm",
         "refresh_token_persistence", "sms_otp_bombing", "aitm_phishing",
+        "wip_residential_proxy_rotation",
         # other actors
         "threat_detected", "honey_auth", "honey_sso", "scim_bulk_create", "registration_abuse",
         "service_account_login_abuse", "break_glass_login",
@@ -199,7 +202,7 @@ EXCLUDED = {
         # mail delivered TO the user; only their clicks are their own doing
         "phishing_url", "malware_attachment", "credential_phishing", "bec_impostor",
         "spam_campaign", "malicious_macro", "qr_code_phishing", "callback_phishing",
-        "phishing_campaign",
+        "phishing_campaign", "wip_targeted_phishing_repeat",
     },
     "VMware ESXi": {
         "uncommon_host_command", "ssh_brute_force", "vuln_scan", "root_login_rare_source",
