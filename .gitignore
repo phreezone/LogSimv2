@@ -103,3 +103,6 @@ threat_intel_cache.json
 # release download, never in the repo.
 dashboard/static/app/
 dashboard/ui/node_modules/
+
+# Dashboard UI release zip or its extracted folder, installed on start
+logsim-dashboard-ui-*

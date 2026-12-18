@@ -1,8 +1,8 @@
 name: Dashboard UI
 
 # Type-checks, tests and builds the React dashboard (dashboard/ui). On a published
-# release it also attaches the built UI as a zip, for installs that run LogSim with
-# plain Python: unpack it in the LogSim folder and it lands in dashboard/static/app/.
+# release it also attaches, for installs that run LogSim with plain Python, the built UI as
+# a zip (put it in the LogSim folder) and a full LogSim download with the UI already inside.
 
 on:
   push:
@@ -52,4 +52,12 @@ jobs:
           TAG: ${{ github.event.release.tag_name }}
         run: |
           zip -r "logsim-dashboard-ui-${TAG}.zip" dashboard/static/app
-          gh release upload "$TAG" "logsim-dashboard-ui-${TAG}.zip" --clobber
+          # The full download: the release's source with the built UI already in place,
+          # so a plain-Python install never has to fetch anything from GitHub.
+          full="LogSimv2-${TAG}"
+          mkdir -p "stage/$full"
+          git archive HEAD | tar -x -C "stage/$full"
+          mkdir -p "stage/$full/dashboard/static"
+          cp -r dashboard/static/app "stage/$full/dashboard/static/"
+          (cd stage && zip -qr "../${full}-with-dashboard.zip" "$full")
+          gh release upload "$TAG" "logsim-dashboard-ui-${TAG}.zip" "${full}-with-dashboard.zip" --clobber

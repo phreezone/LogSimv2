@@ -12,6 +12,12 @@ Which release:
 
 Turn it off with LOGSIM_UI_AUTO_DOWNLOAD=0. LOGSIM_UI_REPO=<owner/name> points a fork at
 its own releases.
+
+Certificates: the download always verifies GitHub's certificate. It trusts the operating
+system's certificates, then the certifi bundle (python.org builds on macOS ship without any),
+then the OS store again through `truststore` if that is installed. Behind a proxy that
+inspects HTTPS (Zscaler, Netskope, Palo Alto decryption), set LOGSIM_CA_BUNDLE (or the usual
+SSL_CERT_FILE / REQUESTS_CA_BUNDLE) to a .pem file holding the proxy's root certificate.
 """
 
 from __future__ import annotations
@@ -21,6 +27,7 @@ import json
 import os
 import posixpath
 import shutil
+import ssl
 import subprocess
 import tempfile
 import threading
@@ -59,9 +66,81 @@ def _git_tag(project_root: str) -> str | None:
     return tag if out.returncode == 0 and tag else None
 
 
+CA_BUNDLE_VARS = ("LOGSIM_CA_BUNDLE", "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE")
+
+
+def _extra_ca_files() -> list[str]:
+    files = []
+    for var in CA_BUNDLE_VARS:
+        path = os.getenv(var, "").strip()
+        if path and os.path.isfile(path) and path not in files:
+            files.append(path)
+    return files
+
+
+def _with_extras(ctx: ssl.SSLContext) -> ssl.SSLContext:
+    for path in _extra_ca_files():
+        try:
+            ctx.load_verify_locations(cafile=path)
+        except (OSError, ssl.SSLError):
+            pass  # a bad bundle must not hide the certificates that do load
+    return ctx
+
+
+def _ssl_contexts():
+    """The trust stores to try, most specific first. Every one verifies certificates."""
+    yield "the system certificates", lambda: _with_extras(ssl.create_default_context())
+    try:
+        import certifi
+    except ImportError:
+        pass
+    else:
+        yield "the certifi bundle", lambda: _with_extras(
+            ssl.create_default_context(cafile=certifi.where()))
+    try:
+        import truststore
+    except ImportError:
+        pass
+    else:
+        yield "truststore", lambda: _with_extras(truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT))
+
+
+def _is_cert_error(e: BaseException) -> bool:
+    reason = getattr(e, "reason", e)
+    return isinstance(reason, ssl.SSLCertVerificationError) or isinstance(
+        e, ssl.SSLCertVerificationError)
+
+
+_working_context: ssl.SSLContext | None = None
+
+
+def _open(req: urllib.request.Request):
+    """urlopen with the first trust store that verifies GitHub, remembered for later calls."""
+    global _working_context
+    if _working_context is not None:
+        return urllib.request.urlopen(req, timeout=TIMEOUT, context=_working_context)
+    last = None
+    for _name, make in _ssl_contexts():
+        try:
+            ctx = make()
+        except (OSError, ssl.SSLError) as e:
+            last = e
+            continue
+        try:
+            resp = urllib.request.urlopen(req, timeout=TIMEOUT, context=ctx)
+        except urllib.error.URLError as e:
+            if not _is_cert_error(e):
+                raise
+            last = e
+            continue
+        _working_context = ctx
+        return resp
+    raise last if last else urllib.error.URLError("no trust store available")
+
+
 def _get(url: str, accept: str) -> bytes:
     req = urllib.request.Request(url, headers={"Accept": accept, "User-Agent": USER_AGENT})
-    with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+    with _open(req) as resp:
         data = resp.read(MAX_DOWNLOAD_BYTES + 1)
     if len(data) > MAX_DOWNLOAD_BYTES:
         raise ValueError(f"download is larger than {MAX_DOWNLOAD_BYTES // (1024 * 1024)} MB")
@@ -153,8 +232,16 @@ def fetch_ui(app_dir: str, project_root: str, log=print) -> bool:
             "Reload the page to use it; the classic dashboard stays at /classic.")
         return True
     except Exception as e:  # network, GitHub rate limit, bad archive: all non-fatal
-        log(f"[dashboard] Could not download the new dashboard ({type(e).__name__}: {e}); "
-            "serving the classic dashboard. Set LOGSIM_UI_AUTO_DOWNLOAD=0 to stop trying.")
+        if _is_cert_error(e):
+            log("[dashboard] Could not download the new dashboard: GitHub's certificate could "
+                "not be verified. This is usually a proxy that inspects HTTPS. Set "
+                "LOGSIM_CA_BUNDLE in .env to a .pem file with your proxy's root certificate, "
+                f"or put {ASSET_PREFIX}<version>.zip from the release page in the LogSim "
+                "folder and restart. Serving the classic dashboard; set LOGSIM_UI_AUTO_DOWNLOAD=0 to stop "
+                f"trying. ({e})")
+        else:
+            log(f"[dashboard] Could not download the new dashboard ({type(e).__name__}: {e}); "
+                "serving the classic dashboard. Set LOGSIM_UI_AUTO_DOWNLOAD=0 to stop trying.")
         return False
 
 
@@ -175,8 +262,72 @@ def needs_fetch(app_dir: str, project_root: str) -> bool:
     return bool(wanted) and wanted != installed
 
 
+def _local_candidates(project_root: str):
+    """Release UI the user already has in the LogSim folder, newest first: the zip itself, or
+    the folder Windows "Extract All" makes (logsim-dashboard-ui-<tag>/dashboard/static/app)."""
+    try:
+        names = os.listdir(project_root)
+    except OSError:
+        return []
+    found = []
+    for name in names:
+        if not name.lower().startswith(ASSET_PREFIX):
+            continue
+        path = os.path.join(project_root, name)
+        if name.lower().endswith(".zip") and os.path.isfile(path):
+            found.append(("zip", path, name[len(ASSET_PREFIX):-4]))
+        elif os.path.isdir(path):
+            # Extract All may nest once more: <name>/<name>/dashboard/static/app
+            for root in (path, os.path.join(path, name)):
+                if os.path.isfile(os.path.join(root, *ZIP_ROOT.split("/"), "index.html")):
+                    found.append(("dir", os.path.join(root, *ZIP_ROOT.strip("/").split("/")),
+                                  name[len(ASSET_PREFIX):]))
+                    break
+    found.sort(key=lambda c: os.path.getmtime(c[1]), reverse=True)
+    return found
+
+
+def _zip_dir(src: str) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        for root, _dirs, files in os.walk(src):
+            for f in files:
+                full = os.path.join(root, f)
+                rel = os.path.relpath(full, src).replace(os.sep, "/")
+                zf.write(full, ZIP_ROOT + rel)
+    return buf.getvalue()
+
+
+def install_local(app_dir: str, project_root: str, log=print) -> bool:
+    """Install the UI from a release zip (or its extracted folder) left in the LogSim folder.
+    Goes through the same checks as a download. Never raises."""
+    for kind, path, tag in _local_candidates(project_root):
+        try:
+            if kind == "zip":
+                with open(path, "rb") as f:
+                    data = f.read(MAX_DOWNLOAD_BYTES + 1)
+                if len(data) > MAX_DOWNLOAD_BYTES:
+                    raise ValueError("zip is larger than the size limit")
+            else:
+                data = _zip_dir(path)
+            count = extract_ui(data, app_dir, tag)
+        except Exception as e:
+            log(f"[dashboard] Could not install the new dashboard from {path} "
+                f"({type(e).__name__}: {e}).")
+            continue
+        shown = os.path.relpath(path, project_root).split(os.sep)[0]
+        log(f"[dashboard] New dashboard installed from {shown} "
+            f"({count} files). The classic dashboard stays at /classic.")
+        return True
+    return False
+
+
 def start_background_fetch(app_dir: str, project_root: str, log=print) -> threading.Thread | None:
-    """Fetch in the background if the UI is missing or stale and downloads are allowed."""
+    """Install the UI if it is missing: from a release zip in the LogSim folder if there is
+    one, otherwise by downloading it in the background (when downloads are allowed)."""
+    if not os.path.isfile(os.path.join(app_dir, "index.html")):
+        if install_local(app_dir, project_root, log):
+            return None
     if not enabled() or not needs_fetch(app_dir, project_root):
         return None
     t = threading.Thread(target=fetch_ui, args=(app_dir, project_root, log),

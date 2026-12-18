@@ -26,6 +26,11 @@ git clone https://github.com/phreezone/LogSimv2.git
 cd LogSimv2
 ```
 
+No git? Download **LogSimv2-&lt;version&gt;-with-dashboard.zip** from the
+[latest release](https://github.com/phreezone/LogSimv2/releases/latest) and extract it. It
+already has the new dashboard inside, so LogSim never needs to download anything. (The
+**Source code** zips GitHub adds to every release don't include it.)
+
 ## 3. Create a virtual environment and install
 
 A virtual environment keeps LogSim's packages separate from the rest of your system.
@@ -101,8 +106,9 @@ once the terminal says **New dashboard installed**. The current dashboard stays 
 
 | To | Do |
 |---|---|
-| Install it on a box with no internet | Download `logsim-dashboard-ui-<version>.zip` from the release page and unzip it in the `LogSimv2` folder |
+| Install it on a box with no internet | Download `logsim-dashboard-ui-<version>.zip` from the release page, put it in the `LogSimv2` folder and restart. LogSim installs it from there. Extracting it there works too, including into the subfolder Windows' Extract All makes |
 | Stop LogSim trying to download it | Add `LOGSIM_UI_AUTO_DOWNLOAD=0` to `.env` |
+| Fix `CERTIFICATE_VERIFY_FAILED` | Your network has a proxy that inspects HTTPS. Export its root certificate as a `.pem` file and add `LOGSIM_CA_BUNDLE=<path to the .pem>` to `.env`. Or install it by hand, as for a box with no internet |
 | Use the current dashboard at `/` | Add `LOGSIM_CLASSIC_UI=1` to `.env` |
 | Update it | Nothing: after you update LogSim to a new release, it downloads the matching one on the next start |
 
