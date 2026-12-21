@@ -3618,6 +3618,33 @@ _load_plans_and_schedule()
 # returned batch with the threat that fired, so reading it here would steal the
 # label and under-count threats in the module metrics.
 _WEC_STALE_AFTER_S = 300.0
+# The benign workers share one events-per-second cap, so at a low rate each host only
+# gets a turn now and then (800 hosts at 1/s = one event each ~13 min), and a draw can
+# produce nothing or a burst. So "quiet" is judged against the fleet: a worker is stalled
+# when it has been silent far longer than a typical worker is (median), which tracks the
+# rate, the host count and the draw sizes without modelling any of them.
+_WEC_STALE_VS_MEDIAN = 20.0
+
+
+def _wec_stale_after(idles):
+    """Seconds of silence before a benign worker counts as stalled, given every producing
+    worker's current silence. Never below _WEC_STALE_AFTER_S."""
+    if not idles:
+        return _WEC_STALE_AFTER_S
+    mid = sorted(idles)[len(idles) // 2]
+    return max(_WEC_STALE_AFTER_S, _WEC_STALE_VS_MEDIAN * mid)
+
+
+def _wec_fleet_quiet_after(stats):
+    """Seconds with no benign event from ANY worker before the whole fleet counts as
+    stalled. The cap is shared, so the fleet's newest event is ~1/rate old when healthy."""
+    try:
+        rate = float(stats.get("benign_rate") or 0)
+    except (TypeError, ValueError):
+        rate = 0.0
+    return max(_WEC_STALE_AFTER_S, 10.0 / rate) if rate > 0 else _WEC_STALE_AFTER_S
+
+
 # Workers tick on an interval and there is one per workstation (hundreds), so for
 # the first minutes of a run plenty legitimately have not fired yet.  Flagging
 # those as "silent" would warn on every startup, so the check is suppressed until
@@ -3783,9 +3810,12 @@ def _wec_worker_checks():
                    if k != "threats" and not w.get("events_generated"))
     # The threats worker is paced by the threat level (Realistic = one fire per 2 h),
     # so long idle stretches are its normal state, not a stall.
-    stale = sorted(k for k, w in workers.items()
-                   if k != "threats" and w.get("events_generated")
-                   and now - w.get("last_event_time", 0) > _WEC_STALE_AFTER_S)
+    idle = {k: now - w.get("last_event_time", 0) for k, w in workers.items()
+            if k != "threats" and w.get("events_generated")}
+    stale_after = _wec_stale_after(list(idle.values()))
+    stale = sorted(k for k, t in idle.items() if t > stale_after)
+    fleet_quiet = min(idle.values()) if idle else 0
+    fleet_quiet_after = _wec_fleet_quiet_after(stats)
     out.append({
         "group": "Windows WEC Workers", "check": "events generated",
         "status": "warn" if not total else "ok",
@@ -3802,10 +3832,14 @@ def _wec_worker_checks():
                     "status": "ok",
                     "detail": f"{len(never)} not yet fired — within "
                               f"{int(_WEC_SILENT_GRACE_S)}s startup grace"})
-    if stale:
+    if idle and fleet_quiet > fleet_quiet_after:
         out.append({"group": "Windows WEC Workers", "check": "stalled workers",
                     "status": "warn",
-                    "detail": f"{len(stale)} idle >{int(_WEC_STALE_AFTER_S)}s: "
+                    "detail": f"no worker has produced an event in {int(fleet_quiet)}s"})
+    elif stale:
+        out.append({"group": "Windows WEC Workers", "check": "stalled workers",
+                    "status": "warn",
+                    "detail": f"{len(stale)} idle >{int(stale_after)}s: "
                               f"{', '.join(stale[:4])}" + (" …" if len(stale) > 4 else "")})
 
     # Output queue backs up when generation outpaces the drain in generate_log().

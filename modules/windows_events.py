@@ -11683,6 +11683,9 @@ def get_worker_stats() -> dict:
         **_worker_stats,
         "queue_depth": _output_queue.qsize(),
         "parallel_active": _orchestrator_started,
+        # Cap on total benign events per second (None = no cap), shared by every
+        # benign worker: the dashboard needs it to tell a slow fleet from a stalled one.
+        "benign_rate": _BENIGN_RATE.rate,
     }
 
 
