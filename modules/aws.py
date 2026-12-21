@@ -22,6 +22,15 @@ except ImportError:
         rand_ip_from_network,
     )
 
+# A config parsed straight from config.json (no PLACEHOLDER_* text pass) would put
+# PLACEHOLDER_AWS_ACCOUNT_ID into recipientAccountId and every ARN. The entry points
+# below resolve such a config in place; a no-op once resolved.
+try:
+    from integrations.env_placeholders import resolve_config as _resolve_placeholders
+except ImportError:  # module imported outside the repo root
+    def _resolve_placeholders(config):
+        return config
+
 # Realistic AWS SDK/CLI user agents for CloudTrail events.
 # CloudTrail records the SDK/CLI used by the caller, NOT browser user agents.
 _AWS_USER_AGENTS = [
@@ -218,6 +227,7 @@ def _subject_identity(config, context, actor_identity, ip_address, account_id,
 
 def _get_random_user(config, allow_root=False):
     """Gets a random user/role identity from the config."""
+    _resolve_placeholders(config)
     aws_conf = config.get(CONFIG_KEY, {})
     user_pool = aws_conf.get('users_and_roles', [])
     account_id = aws_conf.get('aws_account_id', '123456789012')
@@ -406,6 +416,7 @@ def _get_base_event(config, user_identity, ip_address, region, event_name, event
     Creates the comprehensive base structure for a CloudTrail event.
     Comments map raw fields to their corresponding XDM fields.
     """
+    _resolve_placeholders(config)
     aws_conf = config.get(CONFIG_KEY, {})
     account_id = user_identity.get('accountId', aws_conf.get('aws_account_id', '123456789012')) # Use accountId from identity if present
 
@@ -12025,6 +12036,8 @@ def generate_log(config, context=None, threat_level="Benign", benign_only=False,
     """
     # These imports are needed here
     import random, io, gzip, json, logging, traceback, time, datetime 
+
+    _resolve_placeholders(config)
     
     # Extract session context — if provided, enrich IAM user pool with linked users.
     # The merge is idempotent, so it runs ONCE per (session_context, aws_config) pair:

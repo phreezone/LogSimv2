@@ -102,6 +102,60 @@ def substitute(config_str: str, warn: Optional[Callable[[str], None]] = None) ->
     return config_str
 
 
+def _needs_resolve(config) -> bool:
+    """O(1) sentinel: a config loaded without `substitute` still has the literal
+    placeholder in its account / project id fields (every placeholder comes from the
+    same text pass, so these stand for the rest)."""
+    if not isinstance(config, dict):
+        return False
+    for section, key in (("aws_config", "aws_account_id"),
+                         ("gcp_config", "gcp_project_id"),
+                         ("gcp_config", "gcp_project_number")):
+        v = (config.get(section) or {}).get(key)
+        if isinstance(v, str) and "PLACEHOLDER_" in v:
+            return True
+    return False
+
+
+def resolve_config(config):
+    """Substitute PLACEHOLDER_* inside an already-parsed config dict, in place.
+
+    log_simulator.main() and the dashboard substitute the raw text before parsing, but
+    a script that does `json.load(open("config.json"))` and hands the dict to a
+    generator skipped that, and its CloudTrail records went out with
+    PLACEHOLDER_AWS_ACCOUNT_ID as the account and inside every ARN (2026-12-15 and
+    2026-12-18 tenant sends). Generators call this at their entry points so any caller
+    is safe. Cheap when already resolved (one sentinel lookup); returns `config`."""
+    if not _needs_resolve(config):
+        return config
+    values = {ph: val for ph, (val, _) in resolve().items()}
+
+    def fix(s: str) -> str:
+        for ph, val in values.items():
+            if ph in s:
+                s = s.replace(ph, val)
+        return s
+
+    stack = [config]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            for k, v in node.items():
+                if isinstance(v, str):
+                    if "PLACEHOLDER_" in v:
+                        node[k] = fix(v)
+                elif isinstance(v, (dict, list)):
+                    stack.append(v)
+        elif isinstance(node, list):
+            for i, v in enumerate(node):
+                if isinstance(v, str):
+                    if "PLACEHOLDER_" in v:
+                        node[i] = fix(v)
+                elif isinstance(v, (dict, list)):
+                    stack.append(v)
+    return config
+
+
 def is_fallback(value) -> bool:
     """True for a stand-in id, which must not count as a configured AWS/GCP target."""
     return isinstance(value, str) and value.strip() in FALLBACK_VALUES

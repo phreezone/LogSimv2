@@ -1843,6 +1843,7 @@ def _get_random_user_from_template(config, user_template):
 
 def run_aws_pentest_scenario(modules, config):
     """Generates a sequence of logs simulating a pentest/attack scenario in AWS."""
+    _env_placeholders.resolve_config(config)  # raw-loaded config: no PLACEHOLDER_* in AWS ids
     print("\n--- Running 'AWS Pentest & Defense Evasion' Scenario ---")
 
     aws_module = modules.get("aws") # Match the NAME from the module
@@ -2174,6 +2175,7 @@ def run_insider_threat_scenario(modules, config):
       - insider_ip links Okta xdm.source.ipv4 → AWS sourceIPAddress → Zscaler src → Firepower src
       - insider username links Okta xdm.source.user.upn → AWS xdm.source.user.username → Zscaler suser
     """
+    _env_placeholders.resolve_config(config)  # raw-loaded config: no PLACEHOLDER_* in AWS ids
     print("\n--- Running 'Insider Threat / Cloud Data Exfiltration' Scenario ---")
 
     okta_module     = modules.get("Okta SSO")
@@ -2749,6 +2751,7 @@ def run_gcp_cloud_pentest_scenario(modules, config):
           SetIamPolicy → CreateServiceAccountKey → UpdateSink → UpdateNotificationConfig →
           SetBucketAcl → CreateSnapshot events within the same session window.
     """
+    _env_placeholders.resolve_config(config)  # raw-loaded config: no PLACEHOLDER_* in GCP ids
     print("\n--- Running 'GCP Cloud Pentest' Scenario ---")
 
     gcp_module = modules.get("Google Cloud Compute")
@@ -3085,6 +3088,7 @@ def run_aitm_session_hijack_scenario(modules, config):
           access key within 10 min. Find Okta user matching AWS principalEmail within session window.
     OOB Detections: Proofpoint phishing delivered; Okta impossible travel may fire.
     """
+    _env_placeholders.resolve_config(config)  # raw-loaded config: no PLACEHOLDER_* in AWS ids
     print("\n--- Running 'AiTM Session Hijack -> Cloud Abuse' Scenario ---")
 
     pp_module   = modules.get("Proofpoint Email Gateway")
@@ -3951,6 +3955,7 @@ def run_identity_attack_cloud_scenario(all_modules, config):
     exfiltrates. Spine: the victim username, carried from Okta into the AWS SAML session —
     pre-staging the exact Okta↔AWS link the identity graph will resolve.
     """
+    _env_placeholders.resolve_config(config)  # raw-loaded config: no PLACEHOLDER_* in AWS ids
     print("\n--- Running 'Identity Attack -> Cloud' Scenario ---")
 
     okta_module = all_modules.get("Okta SSO")

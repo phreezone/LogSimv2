@@ -6,6 +6,18 @@ import time
 import logging
 from ipaddress import ip_network, ip_address
 
+# A config parsed straight from config.json (no PLACEHOLDER_* text pass) would put
+# PLACEHOLDER_GCP_PROJECT_ID / _NUMBER into every resource name and SA email. The entry
+# points below resolve such a config in place; a no-op once resolved.
+try:
+    from integrations.env_placeholders import resolve_config as _resolve_placeholders
+    from integrations.env_placeholders import PLACEHOLDERS as _PLACEHOLDERS
+    _FALLBACK_PROJECT_ID = _PLACEHOLDERS["PLACEHOLDER_GCP_PROJECT_ID"][1]
+except ImportError:  # module imported outside the repo root
+    def _resolve_placeholders(config):
+        return config
+    _FALLBACK_PROJECT_ID = "examplecorp-sim-prod"
+
 # --- Module Metadata ---
 NAME = "Google Cloud Compute"
 DESCRIPTION = "Simulates GCP Cloud Audit Log events to trigger XSIAM analytics."
@@ -255,6 +267,7 @@ def _random_external_ip():
 
 
 def _random_region(config):
+    _resolve_placeholders(config)
     gcp_conf = config.get(CONFIG_KEY, {})
     regions = gcp_conf.get('gcp_regions', _GCP_REGIONS)
     return random.choice(regions)
@@ -268,8 +281,9 @@ def _random_zone(region=None):
 
 
 def _get_project_id(config):
+    _resolve_placeholders(config)
     gcp_conf = config.get(CONFIG_KEY, {})
-    return gcp_conf.get('gcp_project_id', 'PLACEHOLDER_GCP_PROJECT_ID')
+    return gcp_conf.get('gcp_project_id') or _FALLBACK_PROJECT_ID
 
 
 _GCP_USERS = {}     # id(session_context) -> (ctx, len, day, [usernames with GCP access])
@@ -302,6 +316,7 @@ def _get_random_principal(config, context=None, force_service_account=False):
     Prefers session_context users; falls back to gcp_config.service_accounts.
     Returns a dict with keys: email, display_name, caller_ip, is_service_account
     """
+    _resolve_placeholders(config)
     # A scenario pins ONE actor across its steps (run_gcp_cloud_pentest_scenario passes
     # principal_email + ip_address). Ignoring it gave every step a different user on a
     # different IP, so no per-principal or per-caller-IP chain could ever form.
@@ -361,6 +376,7 @@ def _get_random_principal(config, context=None, force_service_account=False):
 
 def _get_random_sa(config):
     """Pick a service account email from config."""
+    _resolve_placeholders(config)
     gcp_conf = config.get(CONFIG_KEY, {})
     sa_list = gcp_conf.get('service_accounts', [])
     if sa_list:
@@ -371,6 +387,7 @@ def _get_random_sa(config):
 
 def _get_random_sa_excluding(config, exclude_email):
     """Pick a SA email from config that is NOT exclude_email (caller != target guard)."""
+    _resolve_placeholders(config)
     gcp_conf  = config.get(CONFIG_KEY, {})
     sa_list   = gcp_conf.get('service_accounts', [])
     candidates = [sa for sa in sa_list if sa != exclude_email]
@@ -6282,6 +6299,7 @@ def generate_log(config, context=None, threat_level="Benign", benign_only=False,
     """
     logger = logging.getLogger('simulator.gcp')
     global last_threat_event_time
+    _resolve_placeholders(config)
 
     entries = None
     chosen_func = None
