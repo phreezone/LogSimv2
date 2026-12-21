@@ -215,6 +215,37 @@ _RARE_COMMANDS = [
     """/bin/sh -c 'printf "\\x65\\x73\\x78\\x63\\x6c\\x69" | sh'""",
     """/bin/sh -c "$(echo 'ZXN4Y2xpIHN5c3RlbSBhY2NvdW50IGxpc3Q=' | base64 -d)" """,
     """/bin/sh -c 'eval $(echo -e "\\145\\163\\170\\143\\154\\151 \\163\\171\\163\\164\\145\\155 \\141\\143\\143\\157\\165\\156\\164 \\154\\151\\163\\164")'""",
+    # ── New detectors (Dec 2026 XSIAM update) ───────────────────────────────
+    # Advanced-setting manipulation — suppress shell warnings / disable signed-binary check.
+    "/bin/vim-cmd hostsvc/advopt/update UserVars.SuppressShellWarning int 1",
+    "/bin/esxcli system settings advanced set -o /UserVars/SuppressShellWarning -i 1",
+    # Direct host config — enable ESXi shell / remote shell, destroy datastore.
+    "/bin/vim-cmd hostsvc/enable_esx_shell",
+    "/bin/vim-cmd hostsvc/enable_remote_esx",
+    "/bin/vim-cmd hostsvc/datastore/destroy datastore2",
+    # VM inventory manipulation — destroy/unregister/register.
+    "/bin/vim-cmd vmsvc/destroy 1",
+    "/bin/vim-cmd vmsvc/unregister 1",
+    "/bin/vim-cmd solo/registervm /vmfs/volumes/datastore1/rogue/rogue.vmx",
+    # NFS datastore — mount attacker share, remove datastore, change credentials.
+    "/bin/esxcli storage nfs add -H %s -s /exports/stage -v nfs_staging",
+    "/bin/esxcli storage nfs remove -v nfs_backup",
+    "/bin/esxcli storage nfs param set -v nfs_backup -u attacker -p *****",
+    # Storage detach — take VM storage offline before encryption.
+    "/bin/esxcli storage filesystem unmount -l datastore1",
+    "/bin/esxcli storage core device detached remove -d naa.600508b400105e3e0000600001490000",
+    # Software integrity — change profile, alter security settings.
+    "/bin/esxcli software profile set -p no-tools",
+    "/bin/esxcli system settings security set --exec-installed-only=false",
+    # Software recon — enumerate installed VIBs and acceptance level.
+    "/bin/esxcli software vib list",
+    "/bin/esxcli software acceptance get",
+    # Host shutdown / reboot — disruptive host-level commands.
+    "/bin/esxcli system shutdown poweroff -r 'maintenance'",
+    "/bin/esxcli system shutdown reboot -r 'update'",
+    # Ransom note — replace welcome message / MOTD.
+    "/bin/sh -c 'echo ALL YOUR FILES ARE ENCRYPTED > /etc/motd'",
+    "/bin/vim-cmd hostsvc/advopt/update Annotations.WelcomeMessage string 'ENCRYPTED - contact attacker@onion'",
 ]
 
 
