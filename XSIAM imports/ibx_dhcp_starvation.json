@@ -2,7 +2,7 @@
   {
     "name": "Infoblox \u2014 DHCP Starvation",
     "severity": "SEV_030_MEDIUM",
-    "xql_query": "// One alert per DHCP relay whose segment sees >= 150 DHCPDISCOVERs in a 5-minute bin; suppressed per relay.\n// Measured 2026-12-14 over 7 days of tenant data: benign max 6 per 5 min; threat fires 163-170 (generator 161-197). Exclude on: relay (surfaced).\ndatamodel dataset = infoblox_infoblox_raw\n| filter xdm.event.type = \"DHCP\"\n| filter xdm.event.description contains \"DHCPDISCOVER\"\n| alter relay = arrayindex(regextract(xdm.event.description, \" via (\\d+\\.\\d+\\.\\d+\\.\\d+)\"), 0),\n        mac = lowercase(arrayindex(regextract(xdm.event.description, \"from ([0-9a-fA-F:]{17})\"), 0))\n| filter relay != null\n| bin _time span = 5m\n| comp count() as discovers, count_distinct(mac) as distinct_macs by relay, _time\n| filter discovers >= 150\n| fields relay, discovers, distinct_macs",
+    "xql_query": "// One alert per DHCP relay whose segment sees >= 150 DHCPDISCOVERs in a 5-minute bin; suppressed per relay.\n// Measured 2026-12-14 over 7 days of tenant data: benign max 6 per 5 min; threat fires 163-170 (generator 161-197). Exclude on: relay (surfaced).\n// Alert fields (CUSTOM, 2026-12-21; it mapped nothing before): the relay (the flooded segment's\n// gateway) is the local IP, the leases the server handed out in the bin are the remote IPs.\n// OFFER/ACK lines are read only for those leases; the threshold still counts DISCOVERs alone.\ndatamodel dataset = infoblox_infoblox_raw\n| filter xdm.event.type = \"DHCP\"\n| filter xdm.event.description contains \"DHCPDISCOVER\" or xdm.event.description contains \"DHCPOFFER\"\n      or xdm.event.description contains \"DHCPACK\"\n| alter relay = arrayindex(regextract(xdm.event.description, \" via (\\d+\\.\\d+\\.\\d+\\.\\d+)\"), 0),\n        is_discover = if(xdm.event.description contains \"DHCPDISCOVER\", 1, 0),\n        discover_mac = if(xdm.event.description contains \"DHCPDISCOVER\",\n            lowercase(arrayindex(regextract(xdm.event.description, \"from ([0-9a-fA-F:]{17})\"), 0)), null),\n        leased_ip = arrayindex(regextract(xdm.event.description, \"DHCP(?:OFFER|ACK) on (\\d+\\.\\d+\\.\\d+\\.\\d+)\"), 0)\n| filter relay != null\n| bin _time span = 5m\n| comp sum(is_discover) as discovers, count_distinct(discover_mac) as distinct_macs,\n       count_distinct(leased_ip) as leases_handed_out, values(leased_ip) as leased_ips by relay, _time\n| filter discovers >= 150\n| alter summary = concat(to_string(discovers), \" DHCPDISCOVERs from \", to_string(distinct_macs),\n        \" MACs via relay \", relay, \"; \", to_string(leases_handed_out), \" leases offered or acked\")\n| fields relay, discovers, distinct_macs, leases_handed_out, leased_ips, summary",
     "is_enabled": true,
     "description": "High volume of DHCPDISCOVER events \u2014 DHCP pool exhaustion attempt.",
     "alert_name": "Infoblox \u2014 DHCP Starvation: relay $relay",
@@ -10,7 +10,11 @@
     "alert_type": null,
     "alert_description": "What fired: High volume of DHCPDISCOVER events \u2014 DHCP pool exhaustion attempt.\n\nWhy it matters: activity may degrade, deny, or destroy systems or data. Assessed severity: Medium.\n\nMITRE ATT&CK: T1498 - Network Denial of Service (TA0040 - Impact).\n\nInvestigate:\n  - Identify the affected systems and the source/principal driving the volume.\n  - Assess blast radius and whether service degradation, encryption, or deletion is actively occurring.\n  - Pivot on the alert's key entity (_time) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
-    "alert_fields": {},
+    "alert_fields": {
+      "action_local_ip": "relay",
+      "action_remote_ip": "leased_ips",
+      "action_evtlog_message": "summary"
+    },
     "execution_mode": "SCHEDULED",
     "search_window": "10 minutes",
     "simple_schedule": "10 minutes",
@@ -31,7 +35,7 @@
     },
     "investigation_query_link": "",
     "drilldown_query_timeframe": "ALERT",
-    "mapping_strategy": "AUTO",
+    "mapping_strategy": "CUSTOM",
     "action": "ALERTS",
     "lookup_mapping": []
   }
