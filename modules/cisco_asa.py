@@ -1210,7 +1210,8 @@ def _simulate_dns_c2_beacon(config, internal_host_ip, session_context=None):
     )
 
 
-def _simulate_server_outbound_http(config, session_context=None, src_ip_override=None):
+def _simulate_server_outbound_http(config, session_context=None, src_ip_override=None,
+                                    dst_ip_override=None):
     """Anomalous outbound HTTP from an internal server (servers should not browse).
 
     Triggers XSIAM "Abnormal Communication to a Rare IP" / "Recurring access to
@@ -1218,6 +1219,8 @@ def _simulate_server_outbound_http(config, session_context=None, src_ip_override
     org's perspective — picking a benign destination defeats the signal because
     benign destinations have heavy baseline traffic from many other hosts.
     Use a stable rare external IP per server so recurrence emerges across runs.
+    A scenario passes dst_ip_override (its attacker): the cached per-server address
+    was shared by every run on that server and merged their cases.
     """
     if not config.get('internal_servers'):
         return None
@@ -1229,7 +1232,7 @@ def _simulate_server_outbound_http(config, session_context=None, src_ip_override
         stable_subset(config.get('internal_servers'), "cisco_asa:server_outbound_http"))
     user   = _get_user_from_ip(config, src_ip, session_context)
 
-    dest_ip = _beacon_target_map.get(f"srv_http::{src_ip}")
+    dest_ip = dst_ip_override or _beacon_target_map.get(f"srv_http::{src_ip}")
     if not dest_ip:
         dest_ip = _random_external_ip()
         _beacon_target_map[f"srv_http::{src_ip}"] = dest_ip
@@ -1880,10 +1883,13 @@ def _simulate_vpn_new_country_login(config, session_context=None):
     ]
 
 
-def _simulate_vpn_tor_login(config, session_context=None):
+def _simulate_vpn_tor_login(config, session_context=None, victim_user=None, tor_ip=None,
+                            vpn_inside_ip=None):
     """Full conversation: TLS handshake + VPN auth + post-auth internal activity from Tor.
 
-    Triggers XSIAM: Suspicious VPN Login / TOR-based Access analytics detection.
+    Triggers XSIAM: "A Successful VPN connection from TOR" (High, Identity Analytics).
+    A scenario pins victim_user / tor_ip / vpn_inside_ip so the login is the run's victim,
+    from the run's Tor exit, landing on the run's VPN address.
     """
     print("    - ASA Module simulating: VPN Login from TOR Exit Node (successful)")
     # DO NOT "FIX" THIS BACK to random.choice(config['tor_exit_nodes']).
@@ -1896,9 +1902,11 @@ def _simulate_vpn_tor_login(config, session_context=None):
     # 182 probed /16 prefixes that resolve ONLY to the genuine Tor-heavy
     # countries (US/DE/NL/FR/RO) — still 930 live nodes, so the HIGH-severity
     # "A Successful VPN connection from TOR" analytic is unaffected.
-    tor_ip    = tor_vpn_ip(config, default=_random_external_ip())
+    tor_ip    = tor_ip or tor_vpn_ip(config, default=_random_external_ip())
 
-    if session_context:
+    if victim_user:
+        user = victim_user
+    elif session_context:
         user_info = get_random_user(session_context, preferred_device_type='workstation')
         user      = user_info['username'] if user_info else None
     else:
@@ -1914,10 +1922,11 @@ def _simulate_vpn_tor_login(config, session_context=None):
 
     # Assign VPN pool inside IP for post-auth traffic
     vpn_pool = asa_conf.get('vpn_pool', '10.250.0.0/16')
-    try:
-        vpn_inside_ip = rand_ip_from_network(ip_network(vpn_pool, strict=False))
-    except Exception:
-        vpn_inside_ip = f"10.250.{random.randint(1,254)}.{random.randint(1,254)}"
+    if not vpn_inside_ip:
+        try:
+            vpn_inside_ip = rand_ip_from_network(ip_network(vpn_pool, strict=False))
+        except Exception:
+            vpn_inside_ip = f"10.250.{random.randint(1,254)}.{random.randint(1,254)}"
 
     base_time = datetime.now(timezone.utc)
     logs = []
@@ -3194,7 +3203,8 @@ def generate_log(config, scenario=None, threat_level="Realistic",
         _srv_ip = (context or {}).get('src_ip') or random.choice(config.get('internal_servers', ['10.0.10.50']))
         _srv_user = _get_user_from_ip(config, _srv_ip, session_context)
         _dns = _dns_precursor(config, _srv_ip, _srv_user)
-        _http = _simulate_server_outbound_http(config, session_context, src_ip_override=_srv_ip)
+        _http = _simulate_server_outbound_http(config, session_context, src_ip_override=_srv_ip,
+                                               dst_ip_override=(context or {}).get('dst_ip'))
         _result = _dns + (_http if isinstance(_http, list) else [_http]) if _http else _dns
 
     elif log_choice == "workstation_lateral_rdp":
@@ -3222,7 +3232,10 @@ def generate_log(config, scenario=None, threat_level="Realistic",
         _result = _simulate_dc_smb_outbound(config, session_context)
 
     elif log_choice == "vpn_tor_login":
-        _result = _simulate_vpn_tor_login(config, session_context)
+        _result = _simulate_vpn_tor_login(config, session_context,
+                                          victim_user=(context or {}).get('user'),
+                                          tor_ip=(context or {}).get('src_ip'),
+                                          vpn_inside_ip=(context or {}).get('vpn_inside_ip'))
 
     elif log_choice == "vpn_new_country_login":
         _result = _simulate_vpn_new_country_login(config, session_context)

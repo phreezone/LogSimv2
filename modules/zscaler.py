@@ -1340,8 +1340,12 @@ def _generate_tor_connection(config, user, dept, internal_host_ip, device_info):
     return logs
 
 
-def _generate_server_outbound_http(config, user, dept, internal_host_ip, device_info):
+def _generate_server_outbound_http(config, user, dept, internal_host_ip, device_info,
+                                   server_ip=None, dst_ip=None):
     """Internal server initiating outbound HTTP — anomalous.
+
+    A scenario pins server_ip / dst_ip (its compromised server and its attacker) so every
+    firewall's leg of the run shares one destination and groups into one case.
 
     Returns [DNS precursor, NSSFWlog HTTP allowed].
     Servers should not initiate HTTP sessions. Allowed because no block rule matches.
@@ -1352,11 +1356,11 @@ def _generate_server_outbound_http(config, user, dept, internal_host_ip, device_
         from modules.session_utils import stable_subset
     except ImportError:
         from session_utils import stable_subset
-    server_ip = (random.choice(stable_subset(internal_servers, "zscaler:server_outbound_http"))
-                 if internal_servers else _get_random_internal_ip(config))
+    server_ip = server_ip or (random.choice(stable_subset(internal_servers, "zscaler:server_outbound_http"))
+                              if internal_servers else _get_random_internal_ip(config))
     logs = [_dns_precursor_event(config, user, dept, device_info, server_ip)]
     logs.append(_fw_event(config, user, dept, device_info,
-                     server_ip, (_beacon_target_map.get(f"srvhttp::{server_ip}") or rare_external_ip()), 80, "6",
+                     server_ip, (dst_ip or _beacon_target_map.get(f"srvhttp::{server_ip}") or rare_external_ip()), 80, "6",
                      "Allow", "Allow_Web_Outbound", "HTTP",
                      "Suspicious Outbound", "ServerOutboundHTTP",
                      "Unknown", "5",
@@ -2211,17 +2215,20 @@ def _generate_new_admin_behavior(config, user, dept, internal_host_ip, device_in
 
 # VPN / REMOTE ACCESS GENERATORS — Zscaler ZPA / RA-VPN via cloud firewall
 
-def _generate_vpn_brute_force(config, user, dept, internal_host_ip, device_info):
+def _generate_vpn_brute_force(config, user, dept, internal_host_ip, device_info, attacker_ip=None):
     """External IP repeatedly failing VPN/ZPA authentication — brute force (nssfwlog).
 
     Generates 20-50 blocked TCP/443 connection events from a single external
     attacker to the Zscaler cloud connector / RA-VPN gateway. Volume of failed
     attempts from one source is the XSIAM detection signal.
 
+    A scenario passes its attacker_ip; a random one split the run's alerts from the
+    other firewalls' brute force on the same attacker.
+
     Returns list of CEF log strings (multi-event).
     """
     print("    - Zscaler Module simulating: VPN Brute Force (external credential-stuffing)")
-    attacker_ip = _random_external_ip()
+    attacker_ip = attacker_ip or _random_external_ip()
     zscaler_conf = config.get('zscaler_config', {})
     gateway_ip = zscaler_conf.get('vpn_gateway_ip',
                      random.choice(config.get('internal_servers', ['10.0.10.1'])))
@@ -3485,6 +3492,13 @@ def generate_log(config, scenario=None, threat_level="Realistic", benign_only=Fa
         # technique + the paired DNS/firewall events, and pin the exact box user (no UPN
         # suffix) so the web log's identity matches the endpoint. web_c2_beacon, data_exfil
         # and large_download all honor these; other named threats keep their defaults.
+        if scenario_event == "server_outbound_http" and (_ctx.get("src_ip") or _ctx.get("dst_ip")):
+            return _generate_server_outbound_http(config, user, dept, internal_host_ip, device_info,
+                                                  server_ip=_ctx.get("src_ip"), dst_ip=_ctx.get("dst_ip"))
+        if scenario_event == "vpn_brute_force" and _ctx.get("src_ip"):
+            # src_ip is the external attacker here, not an internal host.
+            return _generate_vpn_brute_force(config, user, dept, internal_host_ip, device_info,
+                                             attacker_ip=_ctx["src_ip"])
         _domain = _ctx.get("domain")
         _exact_user = bool(_ctx.get("user"))
         if _domain or _exact_user:

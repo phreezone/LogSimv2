@@ -2493,7 +2493,7 @@ def _generate_tor_event(config, src_ip, user, shost=None):
     return logs
 
 
-def _generate_server_outbound_http(config):
+def _generate_server_outbound_http(config, server_ip=None, dst_ip=None):
     """Internal server initiating anomalous outbound HTTP — potential C2 or compromise.
 
     Servers should not initiate web browsing. Outbound HTTP from a server IP is a
@@ -2512,9 +2512,13 @@ def _generate_server_outbound_http(config):
         from modules.session_utils import stable_subset
     except ImportError:
         from session_utils import stable_subset
-    server_ip        = random.choice(stable_subset(internal_servers, "cisco_firepower:server_outbound_http") or internal_servers)
-    dest_ip          = _beacon_target_map.get(f"srvhttp::{server_ip}") or rare_external_ip()
-    _beacon_target_map[f"srvhttp::{server_ip}"] = dest_ip
+    # A scenario passes its compromised server and its attacker as the destination.
+    server_ip        = server_ip or random.choice(stable_subset(internal_servers, "cisco_firepower:server_outbound_http") or internal_servers)
+    if dst_ip:
+        dest_ip = dst_ip
+    else:
+        dest_ip = _beacon_target_map.get(f"srvhttp::{server_ip}") or rare_external_ip()
+        _beacon_target_map[f"srvhttp::{server_ip}"] = dest_ip
     dest_host        = f"c2-{dest_ip.replace('.', '-')}.example.com"
     start_ms, end_ms = _conn_timing(random.randint(200, 5_000))
 
@@ -4274,6 +4278,9 @@ def generate_log(config, scenario=None, threat_level="Realistic",
 
     # --- Scenario event from coordinated simulator ---
     if scenario_event and context:
+        if scenario_event == "server_outbound_http" and (context.get('src_ip') or context.get('dst_ip')):
+            return (_generate_server_outbound_http(config, context.get('src_ip'), context.get('dst_ip')),
+                    "server_outbound_http")
         if scenario_event == "LARGE_EGRESS":
             print("    - Firepower Module simulating: Scenario LARGE_EGRESS")
             user, src_ip, shost = _get_user_and_ip(config, session_context)

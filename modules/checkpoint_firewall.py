@@ -1764,19 +1764,22 @@ def _simulate_dns_c2_beacon(config, src_ip, user, shost):
     return logs
 
 
-def _simulate_server_outbound_http(config):
+def _simulate_server_outbound_http(config, server_ip=None, dst_ip=None):
     """DNS precursor + anomalous outbound HTTP from server.
 
     Triggers XSIAM: Anomalous server outbound HTTP / server browsing analytics.
+    A scenario passes its compromised server_ip and its attacker dst_ip.
     """
     internal_servers = config.get('internal_servers', ['10.0.10.50'])
-    server_ip = random.choice(internal_servers)
+    server_ip = server_ip or random.choice(internal_servers)
     print(f"    - Check Point Module simulating: Anomalous Server Outbound HTTP from {server_ip}")
 
     destination = random.choice(config.get('benign_egress_destinations', [{}]))
     # The real FQDN and the address it resolves to. dhost used to be the display
     # label ("GitHub.com", "Zoom") against an unrelated host in the CIDR.
     dhost, dest_ip = resolver.benign_target(config, destination)
+    if dst_ip:
+        dest_ip, dhost = dst_ip, f"srv-{dst_ip.replace('.', '-')}.example.com"
     bytes_out  = random.randint(300, 2000)
     bytes_in   = random.randint(5000, 500000)
     duration   = random.randint(1, 30)
@@ -3196,6 +3199,9 @@ def generate_log(config, scenario=None, threat_level="Realistic", benign_only=Fa
     # ---- scenario_event string dispatch ----
     if scenario_event:
         ctx    = context or {}
+        if scenario_event == "server_outbound_http" and (ctx.get('src_ip') or ctx.get('dst_ip')):
+            return (_simulate_server_outbound_http(config, ctx.get('src_ip'), ctx.get('dst_ip')),
+                    _EVENT_DISPLAY_NAMES.get("server_outbound_http", "server_outbound_http"))
         src_ip = ctx.get('src_ip')
         # Prefer an orchestrator-pinned identity (real box user/host) over the
         # IP-based lookup, so orchestrated events carry the exact box user for the

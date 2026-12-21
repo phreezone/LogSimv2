@@ -508,6 +508,17 @@ def _get_random_ip_and_context(config, source_list_key="benign_ingress_sources")
     fc = _focus_ip_ctx()
     if fc:
         return fc
+    pinned = getattr(_THREAT_STATE, "pinned_ip", None)
+    if pinned:
+        # A scenario's attacker address (see _PINNED_IP_THREATS): draw the context the
+        # generator would have used, keep its proxy markers, put the scenario's IP on it.
+        _THREAT_STATE.pinned_ip = None
+        try:
+            ctx = {**_get_random_ip_and_context(config, source_list_key), "ip": pinned}
+            ctx.pop("_benign_pool", None)   # else _build_client swaps in the user's office egress
+            return ctx
+        finally:
+            _THREAT_STATE.pinned_ip = pinned
     # Tor only while a Tor-defining threat runs; see _TOR_THREATS.
     if source_list_key == "tor_exit_nodes" and not getattr(_THREAT_STATE, "allow_tor", False):
         return _attacker_ip_context(config)
@@ -7456,13 +7467,19 @@ def get_threat_names():
 _THREAT_KEYS = get_threat_names()
 
 
+# Threats whose source address is the attacker's, so a scenario's forced_ip replaces the drawn
+# one: the replayed token and the roamed session come from where the stolen session went (S7).
+_PINNED_IP_THREATS = {"token_reuse", "session_roaming"}
+
+
 def _generate_threat_log(config, session_context=None, forced_event=None, forced_user=None,
                          forced_ip=None):
     """Return a list of threat-level JSON event strings.
     If forced_event is a known threat key, that specific threat is generated instead of a random one.
     If forced_user is provided, the threat targets that user instead of a fresh random one —
     lets a scenario thread one consistent victim across multiple Okta steps.
-    forced_ip: a scenario's attacker address, for the threats that take one (aitm_phishing).
+    forced_ip: a scenario's attacker address, for the threats that take one (aitm_phishing and
+    _PINNED_IP_THREATS).
     """
     user_info = forced_user or _get_random_user_info(config, session_context)
     label = (forced_event if (forced_event and forced_event in _THREAT_KEYS)
@@ -7476,10 +7493,12 @@ def _generate_threat_log(config, session_context=None, forced_event=None, forced
         threats["aitm_phishing"] = lambda: _generate_aitm_phishing(config, user_info, session_context,
                                                                    proxy_ip=forced_ip)
     _THREAT_STATE.allow_tor = allow_tor
+    _THREAT_STATE.pinned_ip = forced_ip if label in _PINNED_IP_THREATS else None
     try:
         result = threats[label]()
     finally:
         _THREAT_STATE.allow_tor = False
+        _THREAT_STATE.pinned_ip = None
     if allow_tor and user_info.get("username"):
         _TOR_HISTORY.add(user_info["username"])
     return (result, label)

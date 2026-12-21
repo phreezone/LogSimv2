@@ -1789,6 +1789,44 @@ def select_threat_level(config):
         print("Invalid input. Defaulting to Realistic.")
         return "Realistic"
 
+def _scenario_tor_exit(config):
+    """One live Tor exit for this run, or None when no Tor list is available.
+
+    Tor is what the identity analytics that fire in this tenant key on: "A Successful VPN
+    connection from TOR" (ASA) and "A successful SSO sign-in from TOR" (Entra sign-ins). A
+    random live exit per run, never a fixed one (see _fresh_attacker_ip on suppression). The
+    pool is the country-filtered one ASA's Tor VPN login uses (session_utils.tor_vpn_ips)."""
+    try:
+        from modules.session_utils import tor_vpn_ip
+        ip = tor_vpn_ip(config)
+        if ip:
+            return ip
+        from modules.tor_enrichment import live_tor_nodes
+        nodes = live_tor_nodes(config) or []
+        n = random.choice(nodes) if nodes else None
+        return (n.get("ip") if isinstance(n, dict) else n) or None
+    except Exception:
+        return None
+
+
+def _entra_tor_signin(modules, config, user, tor_ip, label):
+    """Entra ID sign-in for `user` from `tor_ip` -> "A successful SSO sign-in from TOR".
+
+    Okta data has raised one identity analytic in 90 days here; Entra sign-ins raise the Tor
+    analytic reliably, so identity scenarios add this step next to their Okta steps."""
+    entra = modules.get("Azure AD Sign-ins")
+    if not entra or not tor_ip:
+        print(f"{label} Entra ID: skipped (Azure AD Sign-ins module not loaded or no Tor exit).")
+        return
+    print(f"{label} Entra ID: {user} signs in to Microsoft 365 from Tor exit {tor_ip}...")
+    result = entra.generate_log(config, scenario_event="tor_signin",
+                                context={"user": user, "ip": tor_ip})
+    if result:
+        content, name = result if isinstance(result, tuple) else (result, "tor_signin")
+        if content:
+            process_and_send(content, entra, config, name)
+
+
 def _fresh_attacker_ip():
     """Return a fresh, effectively-unique external attacker IP each call.
 
@@ -1804,6 +1842,23 @@ def _fresh_attacker_ip():
 
 
 # Helper function to flesh out a user template from config
+def _aws_identity_for(config, iam_name):
+    """One fleshed-out IAMUser identity for iam_name: its config entry when there is one.
+
+    A scenario threads this through every AWS step so the run has one principal; without
+    it each step picked its own random identity and the run split across cases."""
+    for entry in config.get('aws_config', {}).get('users_and_roles', []):
+        if entry.get('type') == 'IAMUser' and entry.get('name') == iam_name:
+            return _get_random_user_from_template(config, entry)
+    return _get_random_user_from_template(
+        config, {"type": "IAMUser", "name": iam_name, "arn_suffix": f"user/{iam_name}"})
+
+
+def _aws_profiles(session_context):
+    """Estate users that have an AWS IAM user mapped."""
+    return [p for p in (session_context or {}).values() if p.get("aws_iam_user")]
+
+
 def _get_random_user_from_template(config, user_template):
     """Takes a user template from config and returns a fully-fleshed identity object."""
     account_id = (_env_placeholders.env_get('AWS_ACCOUNT_ID')
@@ -1882,14 +1937,11 @@ def run_aws_pentest_scenario(modules, config):
         time.sleep(2)
 
         print("[STEP 2] Simulating Console Login from multiple Tor exit nodes (impossible travel)...")
-        all_users = aws_conf.get('users_and_roles', [])
-        # tor_user must be an IAMUser so the ConsoleLogin detection (IAMUser + >=3 networks)
-        # matches AND the TOR_LOGIN generator keeps the SAME identity across every login
-        # (it randomizes the user for non-IAMUser identities).
-        tor_user_pool = [u for u in all_users
-                         if u.get('type') == 'IAMUser' and u.get('name') != pentest_user.get('name')]
-        tor_user_template = random.choice(tor_user_pool) if tor_user_pool else pentest_user_template
-        tor_user = _get_random_user_from_template(config, tor_user_template)
+        # The hijacked account logging in over Tor is the pentest user itself, the one that
+        # then escalates: a second, unrelated IAM user split the run across cases. It is an
+        # IAMUser, so the ConsoleLogin detection (IAMUser + >=3 networks) still matches and
+        # TOR_LOGIN keeps the same identity across every login.
+        tor_user = pentest_user
 
         # Emit >=3 console logins for the SAME user from distinct Tor exit nodes in
         # different /16 networks (Tor rotates exit nodes) so the multi-location
@@ -2197,11 +2249,10 @@ def run_insider_threat_scenario(modules, config):
     except Exception:
         session_context = {}
 
-    insider_info = None
-    for profile in session_context.values():
-        if profile.get("aws_iam_user"):
-            insider_info = profile
-            break
+    # A random one each run: taking the first match made every run k.zhang, so runs shared a
+    # user and merged into one case.
+    aws_profiles = [p for p in session_context.values() if p.get("aws_iam_user")]
+    insider_info = random.choice(aws_profiles) if aws_profiles else None
     if insider_info is None:
         try:
             insider_info = get_random_user(session_context)
@@ -2303,15 +2354,16 @@ def run_insider_threat_scenario(modules, config):
         # exfil_domain / exfil_ip are the one destination steps 4b and 5 share.
         exfil_domain = exfil_ip = None
         if infoblox_module and hasattr(infoblox_module, 'generate_dns_pair'):
-            exfil_domains = config.get('zscaler_config', {}).get('exfil_destinations',
-                                       config.get('benign_domains', ['drive.google.com']))
-            _exfil_choice = random.choice(exfil_domains)
-            # exfil_destinations entries are {url, domain} dicts; benign_domains are
-            # plain strings. generate_dns_pair needs the domain string, not the dict
-            # (passing the dict throws "unhashable type: dict" and aborts steps 4b-6).
-            exfil_domain  = _exfil_choice.get('domain') if isinstance(_exfil_choice, dict) else _exfil_choice
+            # The shared exfil picker (25 curated destinations plus the long-tail corpus).
+            # zscaler_config.exfil_destinations has two entries that each resolve to one
+            # fixed address, so runs shared a destination IP and merged their cases.
+            try:
+                from modules.session_utils import exfil_destination
+                _dom, _ip = exfil_destination(config, "upload")[:2]
+            except Exception:
+                _dom, _ip = random.choice(config.get('benign_domains', ['drive.google.com'])), None
             # The upload in step 5 goes to exactly this answer.
-            exfil_domain, exfil_ip = _scenario_target(config, exfil_domain)
+            exfil_domain, exfil_ip = _scenario_target(config, _dom, pinned_ip=_ip)
             print(f"[STEP 4b] Infoblox: Insider workstation resolves exfil destination "
                   f"({exfil_domain} -> {exfil_ip})...")
             dns_logs, dns_name = infoblox_module.generate_dns_pair(
@@ -2942,7 +2994,7 @@ def run_web_app_compromise_scenario(modules, config):
 
         print(f"[STEP 4] All firewall modules: Anomalous outbound connection from server IP (post-exploit beacon)...")
         _send_to_all_fw(fw_modules, "server_outbound_http", config,
-                        {**base_ctx, "src_ip": server_ip}, "[STEP 4]")
+                        {**base_ctx, "src_ip": server_ip, "dst_ip": attacker_ip}, "[STEP 4]")
 
     except Exception as e:
         print(f"\nAn error occurred during scenario execution: {e}")
@@ -2999,12 +3051,16 @@ def run_vpn_compromise_scenario(modules, config):
     # event binds victim_user to this IP; SMB lateral movement is sourced from it
     # so XSIAM stitches the lateral activity back to the VPN identity.
     vpn_inside_ip = f"10.250.{random.randint(1,254)}.{random.randint(1,254)}"
+    # The successful logins come from a Tor exit: the brute force runs from a VPS, then the
+    # attacker connects through Tor with the cracked password (Tor-VPN / Tor-SSO analytics).
+    tor_ip      = _scenario_tor_exit(config) or attacker_ip
     base_ctx    = {"session_context": session_context}
     fw_names    = ", ".join(m.NAME for m in fw_modules) if fw_modules else "none"
 
     print(f"  Target user:      {victim_user} ({victim_ip})")
     print(f"  Attacker IP:      {attacker_ip}")
     print(f"  VPN-assigned IP:  {vpn_inside_ip}")
+    print(f"  Tor exit (login): {tor_ip}")
     print(f"  Firewall modules: {fw_names}")
 
     def _asa_threat(threat_name, ctx):
@@ -3038,6 +3094,18 @@ def run_vpn_compromise_scenario(modules, config):
             process_and_send(log_content, asa_module, config, event_name)
         time.sleep(2)
 
+        print("[STEP 2b] Cisco ASA: successful VPN login with the cracked password, through Tor...")
+        result = _asa_threat("vpn_tor_login",
+                             {**base_ctx, "src_ip": tor_ip, "user": victim_user,
+                              "vpn_inside_ip": vpn_inside_ip})
+        if isinstance(result, tuple):
+            log_content, event_name = result
+        else:
+            log_content, event_name = result, "vpn_tor_login"
+        if log_content:
+            process_and_send(log_content, asa_module, config, event_name)
+        time.sleep(2)
+
         print(f"[STEP 3] All firewall modules: SMB share enumeration from VPN-assigned IP...")
         _send_to_all_fw(fw_modules, "smb_share_enumeration", config,
                         {**base_ctx, "src_ip": vpn_inside_ip}, "[STEP 3]")
@@ -3060,6 +3128,8 @@ def run_vpn_compromise_scenario(modules, config):
                 process_and_send(log_content, okta_module, config, event_name)
         else:
             print("[STEP 5] Okta module not loaded — skipping impossible travel event.")
+        time.sleep(1)
+        _entra_tor_signin(modules, config, victim_user, tor_ip, "[STEP 6]")
 
     except Exception as e:
         print(f"\nAn error occurred during scenario execution: {e}")
@@ -3115,6 +3185,8 @@ def run_aitm_session_hijack_scenario(modules, config):
         victim_user  = "victim.user"
 
     attacker_ip = _fresh_attacker_ip()   # fresh per run — avoids source-IP alert suppression
+    # The stolen session is replayed into Microsoft 365 through Tor (Tor-SSO analytic).
+    tor_ip      = _scenario_tor_exit(config)
     base_ctx    = {"session_context": session_context}
 
     print(f"  Victim:      {victim_email} ({victim_user})")
@@ -3168,6 +3240,9 @@ def run_aitm_session_hijack_scenario(modules, config):
         if log_content:
             process_and_send(log_content, okta_module, config, event_name)
         time.sleep(2)
+
+        _entra_tor_signin(modules, config, victim_user, tor_ip, "[STEP 4b]")
+        time.sleep(1)
 
         if aws_module:
             aws_conf = config.get('aws_config', {})
@@ -3251,7 +3326,10 @@ def run_ransomware_precursor_scenario(modules, config):
     try:
         from modules.session_utils import build_session_context, get_random_user
         session_context = build_session_context(config)
-        victim_info = get_random_user(session_context)
+        # A victim with an AWS IAM user, so the cloud steps run as the same person
+        # (they ran as the first IAMUser in the config, dev-svc-01, every time).
+        _aws_victims = _aws_profiles(session_context)
+        victim_info = random.choice(_aws_victims) if _aws_victims else get_random_user(session_context)
     except Exception:
         session_context = {}
         victim_info = None
@@ -3325,15 +3403,11 @@ def run_ransomware_precursor_scenario(modules, config):
         time.sleep(2)
 
         if aws_module:
-            aws_conf = config.get('aws_config', {})
-            all_users = aws_conf.get('users_and_roles', [])
-            user_template = next(
-                (u for u in all_users if u.get('type') == 'IAMUser'), None
-            ) or {"type": "IAMUser", "name": victim_user, "arn_suffix": f"user/{victim_user}"}
             aws_context = {
                 **base_ctx,
                 "ip_address":    attacker_ip,
-                "user_identity": _get_random_user_from_template(config, user_template),
+                "user_identity": _aws_identity_for(
+                    config, (victim_info or {}).get("aws_iam_user") or victim_user),
             }
 
             print("[STEP 6] AWS: Stop Config Recorder (prevent change tracking before encryption)...")
@@ -3721,8 +3795,10 @@ def run_server_breach_cloud_scenario(all_modules, config):
         session_context = None
 
     apache_conf = config.get("apache_config", {})
-    server_ip   = (apache_conf.get("server_ips") or [apache_conf.get("server_ip")] or [None])[0] \
-                  or f"10.0.{random.randint(1, 20)}.{random.randint(2, 254)}"
+    # A random published web server each run, like S5: always the first one made every run
+    # share the pivot host and merge into one case.
+    server_ip   = random.choice([ip for ip in (apache_conf.get("server_ips") or [apache_conf.get("server_ip")]) if ip]
+                                or [f"10.0.{random.randint(1, 20)}.{random.randint(2, 254)}"])
     attacker_ip = _fresh_attacker_ip()
 
     print(f"  Web server (pivot): {server_ip}   Attacker: {attacker_ip}")
@@ -3817,9 +3893,17 @@ def run_cloud_ransomware_scenario(all_modules, config):
         session_context = None
 
     attacker_ip = _fresh_attacker_ip()
-    aws_ctx = {"session_context": session_context, "ip_address": attacker_ip}
+    # One compromised principal for every stage: without user_identity each stage drew its
+    # own random identity and the run split across cases.
+    _aws_victims = _aws_profiles(session_context)
+    victim_iam = (random.choice(_aws_victims)["aws_iam_user"] if _aws_victims
+                  else random.choice([u.get("name") for u in config.get("aws_config", {}).get("users_and_roles", [])
+                                      if u.get("type") == "IAMUser"] or ["cloud.admin"]))
+    aws_ctx = {"session_context": session_context, "ip_address": attacker_ip,
+               "user_identity": _aws_identity_for(config, victim_iam)}
 
     print(f"  Attacker IP: {attacker_ip}  (CloudTrail sourceIPAddress across stages)")
+    print(f"  Principal:   {victim_iam}  (CloudTrail userIdentity across stages)")
 
     def _emit(result, module, default_name):
         if not result:
@@ -3888,7 +3972,15 @@ def run_perimeter_intrusion_scenario(all_modules, config):
     except Exception:
         session_context = None
 
-    attacker_ip = _fresh_attacker_ip()
+    # The attacker works from a Tor exit end to end, so the VPN login it wins is the Tor-VPN
+    # analytic ("A Successful VPN connection from TOR") on the same IP as every other step.
+    attacker_ip = _scenario_tor_exit(config) or _fresh_attacker_ip()
+    vpn_victim = None
+    try:
+        from modules.session_utils import get_random_user
+        vpn_victim = (get_random_user(session_context) or {}).get("username") if session_context else None
+    except Exception:
+        pass
     print(f"  External attacker IP: {attacker_ip}")
 
     def _emit(result, module, default_name):
@@ -3923,6 +4015,14 @@ def run_perimeter_intrusion_scenario(all_modules, config):
             time.sleep(2)
 
         # STEP 4 — Web-server exploitation attempt (Log4Shell probe).
+        asa = next((m for m in fw_modules if getattr(m, "NAME", "") == "Cisco ASA Firewall"), None)
+        if asa and vpn_victim:
+            print(f"[STEP 3b] Cisco ASA: brute force wins — {vpn_victim} VPN session from {attacker_ip}...")
+            _emit(asa.generate_log(config, scenario_event="vpn_tor_login", threat_level="Insane",
+                                   context={"session_context": session_context, "src_ip": attacker_ip,
+                                            "user": vpn_victim}),
+                  asa, "vpn_tor_login")
+            time.sleep(2)
         if httpd_module:
             print("[STEP 4] Apache: Log4Shell exploitation probe against the web server...")
             _emit(httpd_module.generate_log(config, scenario_event="log4shell_probe",
@@ -3975,7 +4075,9 @@ def run_identity_attack_cloud_scenario(all_modules, config):
     victim_key = random.choice(keys) if keys else None
     victim = get_user_by_name(session_context, victim_key) if victim_key else None
     victim_user = (victim or {}).get("username", victim_key or "j.doe")
-    attacker_ip = _fresh_attacker_ip()
+    # The takeover runs through Tor end to end: the Entra sign-in and the AWS calls come from
+    # one Tor exit (Tor-SSO and "Suspicious API call from a Tor exit node" analytics).
+    attacker_ip = _scenario_tor_exit(config) or _fresh_attacker_ip()
 
     okta_ctx = {"session_context": session_context, "user": victim_user, "ip": attacker_ip}
     # Pin the AWS actor to the victim so every cloud stage (SAML, admin-policy, exfil)
@@ -4008,6 +4110,8 @@ def run_identity_attack_cloud_scenario(all_modules, config):
               okta_module, "tor_login")
         time.sleep(2)
 
+        _entra_tor_signin(all_modules, config, victim_user, attacker_ip, "[STEP 2b]")
+        time.sleep(1)
         print("[STEP 3] AWS: AssumeRoleWithSAML — Okta identity federates into AWS...")
         _emit(aws_module.generate_log(config, scenario_event="ASSUME_ROLE_WITH_SAML", context=aws_ctx),
               aws_module, "ASSUME_ROLE_WITH_SAML")

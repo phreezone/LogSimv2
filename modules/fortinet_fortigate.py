@@ -2955,17 +2955,19 @@ def _simulate_dns_c2_beacon(config, src_ip, user, shost):
     return logs
 
 
-def _simulate_server_outbound_http(config):
-    """DNS precursor + server outbound HTTP — returns list."""
+def _simulate_server_outbound_http(config, server_ip=None, dst_ip=None):
+    """DNS precursor + server outbound HTTP — returns list. A scenario passes its
+    compromised server and its attacker as the destination."""
     print(f"    - Fortinet Module simulating: Server outbound HTTP")
     servers     = config.get("internal_servers", ["10.0.10.50"])
     try:
         from modules.session_utils import stable_subset
     except ImportError:
         from session_utils import stable_subset
-    src_ip      = random.choice(stable_subset(servers, "fortinet_fortigate:server_outbound_http") or servers)
-    dst_ip      = _beacon_target_map.get(f"srvhttp::{src_ip}") or rare_external_ip()
-    _beacon_target_map[f"srvhttp::{src_ip}"] = dst_ip
+    src_ip      = server_ip or random.choice(stable_subset(servers, "fortinet_fortigate:server_outbound_http") or servers)
+    if not dst_ip:
+        dst_ip  = _beacon_target_map.get(f"srvhttp::{src_ip}") or rare_external_ip()
+        _beacon_target_map[f"srvhttp::{src_ip}"] = dst_ip
     geo         = _ext_geo()
     duration_s  = random.randint(5, 120)
     domain      = random.choice(["cdn-update.biz", "api-sync.net", "telemetry-relay.com"])
@@ -4591,6 +4593,9 @@ def generate_log(config, scenario=None, threat_level="Realistic", benign_only=Fa
 
     if scenario_event:
         ctx = context or {}
+        if scenario_event == "server_outbound_http" and (ctx.get("src_ip") or ctx.get("dst_ip")):
+            return (_simulate_server_outbound_http(config, ctx.get("src_ip"), ctx.get("dst_ip")),
+                    _EVENT_DISPLAY_NAMES.get("server_outbound_http", "server_outbound_http"))
         if scenario_event == "C2_EGRESS":
             # Workstation → external C2 egress carrying the pinned box identity
             # (suser/shost/src), so it stitches to the endpoint case.

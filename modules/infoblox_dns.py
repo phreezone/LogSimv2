@@ -1547,7 +1547,9 @@ def _generate_dns_flood(config, client_ip=None, session_context=None):
 
     benign_domains = config.get('benign_domains', ["www.google.com"])
     _dga_base      = lambda: threat_domains.pick(config, pool_key="dga_domains")
-    q_types        = ["A", "AAAA", "MX", "NS", "TXT", "SOA"]
+    # No TXT: a flood's ~40 TXT lookups crossed the DNS-tunnel rule's bar (>= 15 TXT in
+    # 15 min) and raised a second, unrelated detection. ANY is the recon type the hunt names.
+    q_types        = ["A", "AAAA", "MX", "NS", "ANY", "SOA"]
     count          = random.randint(220, 260)   # rule fires on >=200 queries AND >=50 distinct
 
     print(f"    - Infoblox Module simulating: DNS Flood ({count} rapid queries) from {client_ip}")
@@ -1576,7 +1578,10 @@ def _generate_dhcp_starvation(config, client_ip=None, session_context=None):
     """
     internal_net = random.choice(config.get('internal_networks', ['192.168.1.0/24']))
     net_obj      = ip_network(internal_net)
-    relay_ip     = str(net_obj.network_address + 1)
+    # The gateway of a random /24 inside the network, not always the network's first
+    # address: 12 fixed relays repeated across runs and joined their cases.
+    _n24         = 2 ** max(0, 24 - net_obj.prefixlen)
+    relay_ip     = str(net_obj.network_address + 256 * random.randrange(_n24) + 1)
     count        = random.randint(160, 200)   # rule fires on >=150 DHCPDISCOVER
 
     print(f"    - Infoblox Module simulating: DHCP Starvation ({count} spoofed DISCOVERs)")

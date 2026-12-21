@@ -402,9 +402,13 @@ def scenario_high_risk_signin(config=None, user=None):
     return [rec]
 
 
-def scenario_tor_signin(config=None, user=None):
-    u = ac.pick_user(config)
-    bad = {"ip": _tor_ip(config), "city": "Unknown", "state": "", "countryOrRegion": "US",
+def scenario_tor_signin(config=None, user=None, ip=None):
+    """A successful sign-in from a Tor exit -> "A successful SSO sign-in from TOR" (High).
+
+    user / ip pin the victim (a normalized identity, see azure_common._user_info) and the Tor
+    exit, so a scenario's Entra sign-in shares its user and attacker IP with the other steps."""
+    u = user or ac.pick_user(config)
+    bad = {"ip": ip or _tor_ip(config), "city": "Unknown", "state": "", "countryOrRegion": "US",
            "geoCoordinates": {"latitude": 0, "longitude": 0}}
     rec = _signin(u, bad, interactive=True, risk_level="high", risk_state="atRisk")
     rec["riskEventTypes_v2"] = ["anonymizedIPAddress"]
@@ -998,6 +1002,11 @@ def generate_log(config=None, threat_level="Realistic", benign_only=False,
                  scenario=None, scenario_event=None, context=None):
     if scenario_event:
         key = scenario_event if scenario_event in SCENARIOS else scenario_event.lower()
+        ctx = context or {}
+        if key == "tor_signin" and (ctx.get("user") or ctx.get("ip")):
+            # Scenario-pinned: the run's victim (username) and Tor exit.
+            user = ac._user_info(ctx["user"], config, ctx) if ctx.get("user") else None
+            return (_copies(config, scenario_tor_signin(config, user=user, ip=ctx.get("ip"))), key)
         if key in SCENARIOS:
             return (_copies(config, SCENARIOS[key](config)), key)
         return None

@@ -2931,11 +2931,17 @@ def _sim_tor_connection(config, session_context):
     ]
 
 
-def _sim_server_outbound_http(config, session_context):
-    """An internal server (never a browsing host) making plain HTTP to a rare external host."""
+def _sim_server_outbound_http(config, session_context, server_ip=None, dst_ip=None):
+    """An internal server (never a browsing host) making plain HTTP to a rare external host.
+
+    A scenario pins server_ip / dst_ip (its compromised server and its attacker) so every
+    firewall's leg of the run shares one destination and groups into one case."""
     servers = config.get("internal_servers") or ["10.0.10.50"]
-    src = random.choice(stable_subset(servers, "panw_ngfw:server_outbound_http") or servers)
-    ip, dom = _beacon_dst(config, "srv_http", src)
+    src = server_ip or random.choice(stable_subset(servers, "panw_ngfw:server_outbound_http") or servers)
+    if dst_ip:
+        ip, dom = dst_ip, None
+    else:
+        ip, dom = _beacon_dst(config, "srv_http", src)
     dom = dom or rare_domain(f"srvhttp|{src}")
     print(f"    - PAN NGFW simulating: server outbound HTTP {src} -> {dom}")
     return _web(config, src, ip, 80, "web-browsing", dom, url_cat="unknown", suser=None,
@@ -3864,6 +3870,10 @@ def generate_log(config, scenario=None, threat_level="Realistic", benign_only=Fa
     # and the UI showed zero threats — they only appeared via the fire/scenario path, which
     # supplies the name itself.
     if scenario_event:
+        if scenario_event == "server_outbound_http" and ((context or {}).get("src_ip") or (context or {}).get("dst_ip")):
+            return (_sim_server_outbound_http(config, session_context, server_ip=context.get("src_ip"),
+                                              dst_ip=context.get("dst_ip")),
+                    _EVENT_DISPLAY_NAMES.get("server_outbound_http", "server_outbound_http"))
         if scenario_event in ("LARGE_EGRESS",):
             return _sim_large_upload_https(config, session_context), "large_upload_https"
         if scenario_event in _THREAT_DISPATCH or scenario_event.lower() in _THREAT_DISPATCH:
