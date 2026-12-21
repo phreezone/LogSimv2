@@ -123,24 +123,11 @@ _CMD = r'arrayindex(regextract(_raw_log, "shell\[\d+\]: \[[^\]]+\]: (.+)$"), 0)'
 # event, title, category, tactic, technique, span, filter, alter, extra comp, by, threshold,
 # what fired, why it matters
 RULES = [
-    dict(
-        event="uncommon_host_command",
-        title="Ransomware-Precursor Command Run in Host Shell",
-        category="EXECUTION", tactic="TA0002 - Execution",
-        techniques=["T1059.012 - Command and Scripting Interpreter: Hypervisor CLI",
-                    "T1675 - ESXi Administration Command"],
-        filter=_SHELL + r''' and _raw_log ~= "\]: .*(system account (add|remove|set)|system permission (set|unset)|network firewall (set --enabled false|unload)|hostsvc/lockdown_disable|syslog config set --loghost=''|auditrecords (remote|local) disable|acceptance set --level CommunitySupported|--no-sig-check|encryption set --require|coredump file set --unconfigure|maintenanceMode set -e true|python -c|wget http|curl http|dd if=/dev/zero of=/vmfs|/tmp/\.|authorized_keys|crontabs/root|(>|tee |cp |mv ).*/etc/rc\.local\.d/|vib remove|cat /etc/(shadow|passwd)|openssl enc |date -s |autostartmanager/enable_autostart false|base64 -d|\\x[0-9a-f]{2}|pkill.*(vmx|vmdk)|hostsvc/advopt/update.*(SuppressShellWarning|WelcomeMessage|Annotations)|hostsvc/(enable_esx_shell|enable_remote_esx|datastore/destroy)|vmsvc/(destroy|unregister) |solo/registervm |storage nfs (add|remove|param)|storage (filesystem unmount|core device detached)|software (profile set|acceptance get|vib list)|settings security set|system shutdown (poweroff|reboot)|/etc/motd)"''',
-        alter=f'''| alter command_or_path = {_CMD},
-        event_action = "shell command",
-        external_target = arrayindex(regextract(_raw_log, "https?://([^/\\s']+)"), 0)''',
-        threshold="event_count >= 1", span="1h",
-        what="An ESXi host shell ran a command from the ESXi-ransomware playbook: local "
-             "account or permission changes, firewall or lockdown disable, audit/syslog "
-             "disable, unsigned VIB install, secure-boot/encryption downgrade, downloaded "
-             "tooling, SSH-key or cron implants.",
-        why="These commands are almost never part of routine host administration and are "
-            "the staging steps seen before ESXi ransomware encrypts datastores.",
-    ),
+    # uncommon_host_command correlation rule REMOVED 2026-12-21: fully subsumed by the
+    # 11 XSIAM behavioral-rarity analytics for VMware virtualization server syslogs
+    # (account/permission, advanced settings, host config, VM control, logging/time,
+    # NFS datastore, software management, storage, disruption). The generator still
+    # fires _RARE_COMMANDS via the analytic path.
     dict(
         event="ssh_brute_force",
         title="SSH Brute Force Against Host",
@@ -468,9 +455,7 @@ RULES = [
 # (Correlation Rule Author method): 30 days of tenant vmware_esxi_raw, 2026-12-16, each query
 # run without its threshold. (measured, exclusions to surface)
 _MEASURED = {
-    "uncommon_host_command": ("40 matching host-hours, 41 alerts; no benign shell runs these playbook "
-                              "commands, so there is no count threshold (one command is the event).",
-                              "esxi_host for a lab host rebuilt by hand"),
+    # uncommon_host_command: removed — subsumed by XSIAM analytics (2026-12-21)
     "ssh_brute_force": ("benign failures from public sources peak at 5 per source-hour (10,551 windows); "
                         "attacks ran 12-25 (25 windows). >= 10 sits between them.",
                         "src_ip of an external vulnerability scanner"),
