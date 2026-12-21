@@ -16,8 +16,9 @@ What it holds (lookup logsim_ip_identity, key ip):
     "sticky", the default), so the map holds across simulator restarts. Secondary
     devices are left out: phones share addresses in crowded Wi-Fi subnets, so one IP
     would name two people.
-  * servers: domain controllers, server_roles, internal_servers, file_servers and
-    database_servers, by the name the resolver gives them (no user).
+  * servers: domain controllers, server_roles, Linux hosts (linux_auth_config.hosts, by their
+    own host name), internal_servers, file_servers and database_servers (by the name the
+    resolver gives them). No user.
 
 Re-run after the estate changes (new hires, a different config.json). In per_restart
 IP mode the map goes stale on every restart; the rules then just find no match.
@@ -76,6 +77,13 @@ def build_rows(config=None):
         host = resolver.reverse(ip) or f"{name.lower()}.{domain}"
         rows[ip] = {"ip": ip, "hostname": host, "user": "", "username": "",
                     "department": "", "aws_iam_user": "", "kind": "server"}
+    # Linux hosts (web, sftp, app ...) by the host name their own logs carry (Linux auth syslog,
+    # Apache's syslog header), on the AD suffix like the other servers.
+    for h in (config.get("linux_auth_config") or {}).get("hosts") or []:
+        ip, name = h.get("ip"), h.get("hostname")
+        if ip and name and ip not in rows:
+            rows[ip] = {"ip": ip, "hostname": f"{name.lower()}.{domain}", "user": "", "username": "",
+                        "department": "", "aws_iam_user": "", "kind": "server"}
     # Unnamed servers (web, file, database) by the name the grid gives them.
     for key in ("internal_servers", "file_servers", "database_servers"):
         for ip in config.get(key) or []:

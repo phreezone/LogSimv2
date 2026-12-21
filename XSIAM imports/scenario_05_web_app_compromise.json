@@ -2,7 +2,7 @@
   {
     "name": "Web Application Reconnaissance \u2014 High Volume of 4xx Responses",
     "severity": "SEV_040_HIGH",
-    "xql_query": "// DISABLED: byte-identical twin of \"Apache \u2014 High-Volume 4xx Recon Scanning From Single Client\" (0908f49).\ndatamodel dataset = apache_httpd_raw\n| alter status = to_integer(xdm.network.http.response_code),\n        uri = xdm.network.http.url,\n        ua = xdm.source.user_agent,\n        method = xdm.network.http.method\n| filter xdm.source.ipv4 != null and status >= 400\n| filter uri contains \"/admin\"\n       or uri contains \"/login\"\n       or uri contains \"/wp-\"\n       or uri contains \"/phpmyadmin\"\n       or uri contains \"/.env\"\n       or uri contains \"/.git\"\n       or uri contains \"/config\"\n       or uri contains \"/backup\"\n       or uri contains \"/console\"\n       or uri contains \"/.aws\"\n       or uri contains \"/actuator\"\n| bin _time span = 30m\n| comp count() as recon_4xx,\n       count_distinct(uri) as distinct_paths,\n       values(uri) as scanned_paths,\n       values(ua) as user_agents,\n       values(xdm.target.ipv4) as tgt_ips\n       by xdm.source.ipv4, _time\n| filter recon_4xx >= 30 and distinct_paths >= 10\n| fields xdm.source.ipv4, tgt_ips, scanned_paths, user_agents\n",
+    "xql_query": "// DISABLED: byte-identical twin of \"Apache \u2014 High-Volume 4xx Recon Scanning From Single Client\" (0908f49).\ndatamodel dataset = apache_httpd_raw\n| alter status = to_integer(xdm.network.http.response_code),\n        uri = xdm.network.http.url,\n        ua = xdm.source.user_agent,\n        method = xdm.network.http.method\n| filter xdm.source.ipv4 != null and status >= 400\n| filter uri contains \"/admin\"\n       or uri contains \"/login\"\n       or uri contains \"/wp-\"\n       or uri contains \"/phpmyadmin\"\n       or uri contains \"/.env\"\n       or uri contains \"/.git\"\n       or uri contains \"/config\"\n       or uri contains \"/backup\"\n       or uri contains \"/console\"\n       or uri contains \"/.aws\"\n       or uri contains \"/actuator\"\n| bin _time span = 30m\n| comp count() as recon_4xx,\n       count_distinct(uri) as distinct_paths,\n       values(uri) as scanned_paths,\n       values(ua) as user_agents,\n       values(xdm.target.ipv4) as tgt_ips\n       by xdm.source.ipv4, _time\n| filter recon_4xx >= 30 and distinct_paths >= 10\n// Host: lookup logsim_ip_identity (integrations/ip_identity_lookup.py) on the web server's IP, so\n// this alert groups with the same server's firewall and DNS alerts. A scenario's attack runs on one\n// server, so the first target IP is that server.\n| alter srv_ip = arrayindex(tgt_ips, 0)\n| join type = left (\n    dataset = logsim_ip_identity\n    | alter idn_ip = ip, idn_host = hostname\n    | fields idn_ip, idn_host\n  ) as idn idn.idn_ip = srv_ip\n| fields xdm.source.ipv4, tgt_ips, scanned_paths, user_agents, idn_host",
     "is_enabled": false,
     "description": "External IP scanning Apache for vulnerabilities \u2014 many 4xx errors.",
     "alert_name": "Web Application Reconnaissance \u2014 High Volume of 4xx Responses",
@@ -15,7 +15,8 @@
       "user_agent": "user_agents",
       "fw_url_domain": "scanned_paths",
       "action_local_ip": "tgt_ips",
-      "action_remote_ip": "xdm.source.ipv4"
+      "action_remote_ip": "xdm.source.ipv4",
+      "agent_hostname": "idn_host"
     },
     "execution_mode": "SCHEDULED",
     "search_window": "1 hours",
@@ -37,7 +38,7 @@
     },
     "investigation_query_link": "",
     "drilldown_query_timeframe": "ALERT",
-    "mapping_strategy": "AUTO",
+    "mapping_strategy": "CUSTOM",
     "action": "ALERTS",
     "lookup_mapping": []
   }

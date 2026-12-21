@@ -2961,7 +2961,7 @@ def run_web_app_compromise_scenario(modules, config):
     try:
         print("\n[STEP 1] Apache HTTPD: Attacker reconnaissance scan against web server...")
         result = httpd_module.generate_log(config, scenario_event="recon_scan",
-                                           context={**base_ctx, "src_ip": attacker_ip})
+                                           context={**base_ctx, "src_ip": attacker_ip, "server_ip": server_ip})
         if isinstance(result, tuple):
             log_content, event_name = result
         else:
@@ -2972,7 +2972,7 @@ def run_web_app_compromise_scenario(modules, config):
 
         print("[STEP 2] Apache HTTPD: Web shell execution detected (POST to upload path)...")
         result = httpd_module.generate_log(config, scenario_event="webshell_execution",
-                                           context={**base_ctx, "src_ip": attacker_ip})
+                                           context={**base_ctx, "src_ip": attacker_ip, "server_ip": server_ip})
         if isinstance(result, tuple):
             log_content, event_name = result
         else:
@@ -2983,7 +2983,7 @@ def run_web_app_compromise_scenario(modules, config):
 
         print("[STEP 3] Apache HTTPD: Malicious payload delivery via web shell...")
         result = httpd_module.generate_log(config, scenario_event="malicious_payload",
-                                           context={**base_ctx, "src_ip": attacker_ip})
+                                           context={**base_ctx, "src_ip": attacker_ip, "server_ip": server_ip})
         if isinstance(result, tuple):
             log_content, event_name = result
         else:
@@ -3813,19 +3813,22 @@ def run_server_breach_cloud_scenario(all_modules, config):
     try:
         print("\n[STEP 1] Apache: attacker reconnaissance scan against the web server...")
         _emit(httpd_module.generate_log(config, scenario_event="recon_scan",
-                                        context={"session_context": session_context, "src_ip": attacker_ip}),
+                                        context={"session_context": session_context, "src_ip": attacker_ip,
+                                                 "server_ip": server_ip}),
               httpd_module, "recon_scan")
         time.sleep(2)
 
         print("[STEP 2] Apache: web-shell upload (POST to upload handler)...")
         _emit(httpd_module.generate_log(config, scenario_event="webshell_execution",
-                                        context={"session_context": session_context, "src_ip": attacker_ip}),
+                                        context={"session_context": session_context, "src_ip": attacker_ip,
+                                                 "server_ip": server_ip}),
               httpd_module, "webshell_execution")
         time.sleep(2)
 
         print("[STEP 3] Apache: command execution via web shell (malicious payloads)...")
         _emit(httpd_module.generate_log(config, scenario_event="malicious_payload",
-                                        context={"session_context": session_context, "src_ip": attacker_ip}),
+                                        context={"session_context": session_context, "src_ip": attacker_ip,
+                                                 "server_ip": server_ip}),
               httpd_module, "malicious_payload")
         time.sleep(2)
 
@@ -3981,7 +3984,10 @@ def run_perimeter_intrusion_scenario(all_modules, config):
         vpn_victim = (get_random_user(session_context) or {}).get("username") if session_context else None
     except Exception:
         pass
+    _ap = config.get("apache_config") or {}
+    web_ip = random.choice([ip for ip in (_ap.get("server_ips") or [_ap.get("server_ip")]) if ip] or ["10.0.10.50"])
     print(f"  External attacker IP: {attacker_ip}")
+    print(f"  Web server:           {web_ip}")
 
     def _emit(result, module, default_name):
         if not result:
@@ -4026,7 +4032,8 @@ def run_perimeter_intrusion_scenario(all_modules, config):
         if httpd_module:
             print("[STEP 4] Apache: Log4Shell exploitation probe against the web server...")
             _emit(httpd_module.generate_log(config, scenario_event="log4shell_probe",
-                                            context={"session_context": session_context, "src_ip": attacker_ip}),
+                                            context={"session_context": session_context, "src_ip": attacker_ip,
+                                                     "server_ip": web_ip}),
                   httpd_module, "log4shell_probe")
             time.sleep(2)
 
@@ -4034,7 +4041,8 @@ def run_perimeter_intrusion_scenario(all_modules, config):
         if httpd_module:
             print("[STEP 5] Apache: command/SQL injection payloads from the attacker...")
             _emit(httpd_module.generate_log(config, scenario_event="malicious_payload",
-                                            context={"session_context": session_context, "src_ip": attacker_ip}),
+                                            context={"session_context": session_context, "src_ip": attacker_ip,
+                                                     "server_ip": web_ip}),
                   httpd_module, "malicious_payload")
 
     except Exception as e:

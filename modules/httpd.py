@@ -4,6 +4,7 @@
 import base64
 import random
 import string
+import threading
 import time
 from datetime import datetime, timezone
 from ipaddress import ip_network
@@ -54,6 +55,31 @@ def get_threat_names():
 _EXTERNAL_IP_FIRST_OCTETS = [45, 52, 54, 62, 80, 91, 104, 142, 176, 185, 193, 194, 212, 213]
 
 
+# The web server this call's lines come from: set once per generate_log() call, so an attack
+# burst stays on one server. A scenario pins it with context["server_ip"].
+_SERVER = threading.local()
+
+
+def _server_ips(config):
+    conf = config.get(CONFIG_KEY, {})
+    return [ip for ip in (conf.get("server_ips") or [conf.get("server_ip") or "10.0.10.50"]) if ip]
+
+
+def _server_ip(config):
+    """IP of the web server handling this call (apache_config.server_ips, see _SERVER)."""
+    return getattr(_SERVER, "ip", None) or config.get(CONFIG_KEY, {}).get("server_ip", "10.0.10.50")
+
+
+def _server_host(config):
+    """Syslog host name of this call's web server: its linux_auth_config host name, so Apache,
+    Linux auth and the firewalls name the same machine; else the virtual host name."""
+    ip = _server_ip(config)
+    for h in (config.get("linux_auth_config") or {}).get("hosts") or []:
+        if h.get("ip") == ip and h.get("hostname"):
+            return h["hostname"]
+    return config.get(CONFIG_KEY, {}).get("server_name", "www.examplecorp.com")
+
+
 def _random_external_ip():
     """Generates a realistic external/hosting provider IP for attack traffic."""
     first = random.choice(_EXTERNAL_IP_FIRST_OCTETS)
@@ -100,7 +126,7 @@ def _build_access_log_line(config, source_ip, method, url, status_code,
     apache_conf = config.get(CONFIG_KEY, {})
     server_name = apache_conf.get("server_name", "www.examplecorp.com")
     local_port   = apache_conf.get("local_port", 443)
-    local_ip     = apache_conf.get("server_ip", "10.0.10.50")
+    local_ip     = _server_ip(config)
 
     now = datetime.now(timezone.utc)
     tz_offset = now.strftime('%z')
@@ -108,7 +134,7 @@ def _build_access_log_line(config, source_ip, method, url, status_code,
     # Syslog header — triggers observer_name extraction in the v1.3 parser.
     # Single PID shared between syslog header and log body for consistency.
     pid = random.randint(1000, 9999)
-    syslog_header = f"{_syslog_pri(config)}{now.strftime('%b %d %H:%M:%S')} {server_name} httpd[{pid}]:"
+    syslog_header = f"{_syslog_pri(config)}{now.strftime('%b %d %H:%M:%S')} {_server_host(config)} httpd[{pid}]:"
 
     # Apache access log timestamp — CRITICAL: parser filter regex requires
     # [DD/MMM/YYYY:HH:MM:SS ±ZZZZ]
@@ -145,8 +171,7 @@ def _build_error_log_line(config, source_ip, level, error_code, message):
     specifically captures content inside [msg "..."] for xdm.event.description.
     severity1 is captured from the [level] bracket after httpd[pid]:.
     """
-    apache_conf = config.get(CONFIG_KEY, {})
-    hostname = apache_conf.get("server_name", "www.examplecorp.com")
+    hostname = _server_host(config)
 
     pid = random.randint(1000, 9999)
     tid = random.randint(140000000000, 140999999999)  # realistic Linux pthread_t range
@@ -191,7 +216,7 @@ _CRITICAL_ERROR_POOL = [
 
 def _generate_routine_error_log(config):
     """Generates a routine (non-threat) error log entry with verified Apache AH codes."""
-    server_ip = config.get(CONFIG_KEY, {}).get("server_ip", "10.0.10.50")
+    server_ip = _server_ip(config)
     level, error_code, message = random.choice(_ROUTINE_ERROR_POOL)
     print(f"[Apache] Generating routine error log: {level} {error_code}")
     return _build_error_log_line(config, server_ip, level, error_code, message)
@@ -507,7 +532,7 @@ def _generate_health_check(config):
     using: source_ip in internal_cidrs OR user_agent in (ELB-HealthChecker, ...)
     """
     apache_conf = config.get(CONFIG_KEY, {})
-    server_ip = apache_conf.get("server_ip", "10.0.10.50")
+    server_ip = _server_ip(config)
     # Load balancer is conventionally at .1 in the same /24 as the web server
     lb_ip = server_ip.rsplit('.', 1)[0] + ".1"
     url   = random.choice(_HEALTH_CHECK_URLS)
@@ -669,7 +694,7 @@ def _generate_attack_burst(config, session_context=None, forced_type=None, src_i
         elif attack_type == "critical_error":
             level, error_code, msg_template = random.choice(_CRITICAL_ERROR_POOL)
             message = msg_template.format(pid=random.randint(1000, 9999))
-            server_ip = config.get(CONFIG_KEY, {}).get("server_ip", "10.0.10.50")
+            server_ip = _server_ip(config)
             logs.append(_build_error_log_line(config, server_ip, level, error_code, message))
 
         # --- New attack types ---
@@ -792,7 +817,18 @@ def _generate_scenario_log(config, scenario):
 
 def generate_log(config, scenario=None, threat_level="Realistic",
                  benign_only=False, context=None, scenario_event=None):
-    """Main function to generate either a standalone or scenario-based log."""
+    """Main function to generate either a standalone or scenario-based log.
+
+    Each call runs on one web server: the scenario's context["server_ip"], else a random one
+    of apache_config.server_ips."""
+    _SERVER.ip = (context or {}).get("server_ip") or random.choice(_server_ips(config))
+    try:
+        return _generate_log(config, scenario, threat_level, benign_only, context, scenario_event)
+    finally:
+        _SERVER.ip = None
+
+
+def _generate_log(config, scenario, threat_level, benign_only, context, scenario_event):
     global last_threat_event_time
     session_context = (context or {}).get('session_context')
 

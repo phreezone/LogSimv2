@@ -726,7 +726,7 @@
   {
     "name": "Web Application Reconnaissance \u2014 High Volume of 4xx Responses",
     "severity": "SEV_040_HIGH",
-    "xql_query": "// DISABLED: byte-identical twin of \"Apache \u2014 High-Volume 4xx Recon Scanning From Single Client\" (0908f49).\ndatamodel dataset = apache_httpd_raw\n| alter status = to_integer(xdm.network.http.response_code),\n        uri = xdm.network.http.url,\n        ua = xdm.source.user_agent,\n        method = xdm.network.http.method\n| filter xdm.source.ipv4 != null and status >= 400\n| filter uri contains \"/admin\"\n       or uri contains \"/login\"\n       or uri contains \"/wp-\"\n       or uri contains \"/phpmyadmin\"\n       or uri contains \"/.env\"\n       or uri contains \"/.git\"\n       or uri contains \"/config\"\n       or uri contains \"/backup\"\n       or uri contains \"/console\"\n       or uri contains \"/.aws\"\n       or uri contains \"/actuator\"\n| bin _time span = 30m\n| comp count() as recon_4xx,\n       count_distinct(uri) as distinct_paths,\n       values(uri) as scanned_paths,\n       values(ua) as user_agents,\n       values(xdm.target.ipv4) as tgt_ips\n       by xdm.source.ipv4, _time\n| filter recon_4xx >= 30 and distinct_paths >= 10\n| fields xdm.source.ipv4, tgt_ips, scanned_paths, user_agents\n",
+    "xql_query": "// DISABLED: byte-identical twin of \"Apache \u2014 High-Volume 4xx Recon Scanning From Single Client\" (0908f49).\ndatamodel dataset = apache_httpd_raw\n| alter status = to_integer(xdm.network.http.response_code),\n        uri = xdm.network.http.url,\n        ua = xdm.source.user_agent,\n        method = xdm.network.http.method\n| filter xdm.source.ipv4 != null and status >= 400\n| filter uri contains \"/admin\"\n       or uri contains \"/login\"\n       or uri contains \"/wp-\"\n       or uri contains \"/phpmyadmin\"\n       or uri contains \"/.env\"\n       or uri contains \"/.git\"\n       or uri contains \"/config\"\n       or uri contains \"/backup\"\n       or uri contains \"/console\"\n       or uri contains \"/.aws\"\n       or uri contains \"/actuator\"\n| bin _time span = 30m\n| comp count() as recon_4xx,\n       count_distinct(uri) as distinct_paths,\n       values(uri) as scanned_paths,\n       values(ua) as user_agents,\n       values(xdm.target.ipv4) as tgt_ips\n       by xdm.source.ipv4, _time\n| filter recon_4xx >= 30 and distinct_paths >= 10\n// Host: lookup logsim_ip_identity (integrations/ip_identity_lookup.py) on the web server's IP, so\n// this alert groups with the same server's firewall and DNS alerts. A scenario's attack runs on one\n// server, so the first target IP is that server.\n| alter srv_ip = arrayindex(tgt_ips, 0)\n| join type = left (\n    dataset = logsim_ip_identity\n    | alter idn_ip = ip, idn_host = hostname\n    | fields idn_ip, idn_host\n  ) as idn idn.idn_ip = srv_ip\n| fields xdm.source.ipv4, tgt_ips, scanned_paths, user_agents, idn_host",
     "is_enabled": false,
     "description": "External IP scanning Apache for vulnerabilities \u2014 many 4xx errors.",
     "alert_name": "Web Application Reconnaissance \u2014 High Volume of 4xx Responses",
@@ -739,7 +739,8 @@
       "user_agent": "user_agents",
       "fw_url_domain": "scanned_paths",
       "action_local_ip": "tgt_ips",
-      "action_remote_ip": "xdm.source.ipv4"
+      "action_remote_ip": "xdm.source.ipv4",
+      "agent_hostname": "idn_host"
     },
     "execution_mode": "SCHEDULED",
     "search_window": "1 hours",
@@ -761,7 +762,7 @@
     },
     "investigation_query_link": "",
     "drilldown_query_timeframe": "ALERT",
-    "mapping_strategy": "AUTO",
+    "mapping_strategy": "CUSTOM",
     "action": "ALERTS",
     "lookup_mapping": []
   },
@@ -2356,7 +2357,7 @@
   {
     "name": "Apache \u2014 High-Volume 4xx Recon Scanning From Single Client",
     "severity": "SEV_030_MEDIUM",
-    "xql_query": "// One alert per client getting 4xx on >= 8 distinct well-known sensitive paths (admin panels, VCS and env files,\n// backups, actuator/console, server-status) in a 30-minute bin; suppressed per client.\n// Measured 2026-12-15 over 30 days of tenant data: recon-scan bursts hit 8-14 distinct paths (15-25 requests); the\n// traversal and basic-auth brute-force threats hit 4-6, and no other client reached 4. The old bar (>= 30 requests)\n// was above every burst the generator sends, so the rule never fired. Exclude on: xdm.source.ipv4 (surfaced) for\n// an authorised scanner.\ndatamodel dataset = apache_httpd_raw\n| alter status = to_integer(xdm.network.http.response_code),\n        uri = xdm.network.http.url,\n        ua = xdm.source.user_agent,\n        method = xdm.network.http.method\n| filter xdm.source.ipv4 != null and status >= 400 and status < 500\n| filter uri ~= \"/admin|/login|/wp-|/phpmyadmin|/\\.env|/\\.git|/\\.svn|/\\.aws|/config|/backup|/console|/actuator|/phpinfo|/server-status|\\.bak$|\\.sql\"\n| bin _time span = 30m\n| comp count() as recon_4xx,\n       count_distinct(uri) as distinct_paths,\n       values(uri) as scanned_paths,\n       values(ua) as user_agents,\n       values(method) as methods,\n       values(status) as response_codes,\n       values(xdm.target.ipv4) as tgt_ips\n       by xdm.source.ipv4, _time\n| filter distinct_paths >= 8\n| alter src_ip = xdm.source.ipv4\n| fields src_ip, xdm.source.ipv4, tgt_ips, scanned_paths, distinct_paths, recon_4xx, user_agents, response_codes",
+    "xql_query": "// One alert per client getting 4xx on >= 8 distinct well-known sensitive paths (admin panels, VCS and env files,\n// backups, actuator/console, server-status) in a 30-minute bin; suppressed per client.\n// Measured 2026-12-15 over 30 days of tenant data: recon-scan bursts hit 8-14 distinct paths (15-25 requests); the\n// traversal and basic-auth brute-force threats hit 4-6, and no other client reached 4. The old bar (>= 30 requests)\n// was above every burst the generator sends, so the rule never fired. Exclude on: xdm.source.ipv4 (surfaced) for\n// an authorised scanner.\ndatamodel dataset = apache_httpd_raw\n| alter status = to_integer(xdm.network.http.response_code),\n        uri = xdm.network.http.url,\n        ua = xdm.source.user_agent,\n        method = xdm.network.http.method\n| filter xdm.source.ipv4 != null and status >= 400 and status < 500\n| filter uri ~= \"/admin|/login|/wp-|/phpmyadmin|/\\.env|/\\.git|/\\.svn|/\\.aws|/config|/backup|/console|/actuator|/phpinfo|/server-status|\\.bak$|\\.sql\"\n| bin _time span = 30m\n| comp count() as recon_4xx,\n       count_distinct(uri) as distinct_paths,\n       values(uri) as scanned_paths,\n       values(ua) as user_agents,\n       values(method) as methods,\n       values(status) as response_codes,\n       values(xdm.target.ipv4) as tgt_ips\n       by xdm.source.ipv4, _time\n| filter distinct_paths >= 8\n| alter src_ip = xdm.source.ipv4\n// Host: lookup logsim_ip_identity (integrations/ip_identity_lookup.py) on the web server's IP, so\n// this alert groups with the same server's firewall and DNS alerts. A scenario's attack runs on one\n// server, so the first target IP is that server.\n| alter srv_ip = arrayindex(tgt_ips, 0)\n| join type = left (\n    dataset = logsim_ip_identity\n    | alter idn_ip = ip, idn_host = hostname\n    | fields idn_ip, idn_host\n  ) as idn idn.idn_ip = srv_ip\n| fields src_ip, xdm.source.ipv4, tgt_ips, scanned_paths, distinct_paths, recon_4xx, user_agents, response_codes, idn_host",
     "is_enabled": true,
     "description": "Apache httpd showing \u226520 HTTP 4xx responses from a single client IP within one hour \u2014 vulnerability scanning or directory traversal recon.",
     "alert_name": "Apache \u2014 High-Volume 4xx Recon Scanning From Single Client: $src_ip",
@@ -2369,7 +2370,8 @@
       "user_agent": "user_agents",
       "action_local_ip": "tgt_ips",
       "action_remote_ip": "xdm.source.ipv4",
-      "action_evtlog_message": "response_codes"
+      "action_evtlog_message": "response_codes",
+      "agent_hostname": "idn_host"
     },
     "execution_mode": "SCHEDULED",
     "search_window": "1 hours",
@@ -2391,14 +2393,14 @@
     },
     "investigation_query_link": "",
     "drilldown_query_timeframe": "ALERT",
-    "mapping_strategy": "AUTO",
+    "mapping_strategy": "CUSTOM",
     "action": "ALERTS",
     "lookup_mapping": []
   },
   {
     "name": "Apache \u2014 Suspicious POST to Server-Side Script Path",
     "severity": "SEV_030_MEDIUM",
-    "xql_query": "// One alert per client that successfully POSTs to a server-side script inside a static-content directory\n// (uploads, images, assets, static, media, files) or to a known web-shell name, in the hour; suppressed per client.\n// No count threshold: Measured 2026-12-15 over 30 days of tenant data: the only benign script POST is /contact.php\n// (73,285 from 3,302 clients); every static-directory script POST came from the web-shell threat. The old rule\n// only knew /uploads/ and missed the shell's /images/ and /assets/ paths. Exclude on: xdm.source.ipv4 (surfaced).\ndatamodel dataset = apache_httpd_raw\n| alter method = xdm.network.http.method,\n        status = to_integer(xdm.network.http.response_code),\n        url = xdm.network.http.url,\n        ua = xdm.source.user_agent\n| filter method = \"POST\" and status in (200, 201, 302)\n| filter url ~= \"/(uploads|images|assets|static|media|files)/.*\\.(php|phtml|jsp|jspx|aspx|asp|cgi)\"\n      or url ~= \"(shell|cmd|c99|r57|webshell)\\.php\"\n      or url contains \".php?cmd=\"\n      or url contains \"eval(\"\n| bin _time span = 1h\n| comp count() as posts,\n       count_distinct(url) as distinct_paths,\n       values(url) as posted_paths,\n       values(ua) as user_agents,\n       values(status) as response_codes,\n       values(xdm.target.ipv4) as tgt_ips\n       by xdm.source.ipv4, _time\n| alter src_ip = xdm.source.ipv4\n| fields src_ip, xdm.source.ipv4, tgt_ips, posted_paths, posts, user_agents, response_codes",
+    "xql_query": "// One alert per client that successfully POSTs to a server-side script inside a static-content directory\n// (uploads, images, assets, static, media, files) or to a known web-shell name, in the hour; suppressed per client.\n// No count threshold: Measured 2026-12-15 over 30 days of tenant data: the only benign script POST is /contact.php\n// (73,285 from 3,302 clients); every static-directory script POST came from the web-shell threat. The old rule\n// only knew /uploads/ and missed the shell's /images/ and /assets/ paths. Exclude on: xdm.source.ipv4 (surfaced).\ndatamodel dataset = apache_httpd_raw\n| alter method = xdm.network.http.method,\n        status = to_integer(xdm.network.http.response_code),\n        url = xdm.network.http.url,\n        ua = xdm.source.user_agent\n| filter method = \"POST\" and status in (200, 201, 302)\n| filter url ~= \"/(uploads|images|assets|static|media|files)/.*\\.(php|phtml|jsp|jspx|aspx|asp|cgi)\"\n      or url ~= \"(shell|cmd|c99|r57|webshell)\\.php\"\n      or url contains \".php?cmd=\"\n      or url contains \"eval(\"\n| bin _time span = 1h\n| comp count() as posts,\n       count_distinct(url) as distinct_paths,\n       values(url) as posted_paths,\n       values(ua) as user_agents,\n       values(status) as response_codes,\n       values(xdm.target.ipv4) as tgt_ips\n       by xdm.source.ipv4, _time\n| alter src_ip = xdm.source.ipv4\n// Host: lookup logsim_ip_identity (integrations/ip_identity_lookup.py) on the web server's IP, so\n// this alert groups with the same server's firewall and DNS alerts. A scenario's attack runs on one\n// server, so the first target IP is that server.\n| alter srv_ip = arrayindex(tgt_ips, 0)\n| join type = left (\n    dataset = logsim_ip_identity\n    | alter idn_ip = ip, idn_host = hostname\n    | fields idn_ip, idn_host\n  ) as idn idn.idn_ip = srv_ip\n| fields src_ip, xdm.source.ipv4, tgt_ips, posted_paths, posts, user_agents, response_codes, idn_host",
     "is_enabled": true,
     "description": "Apache HTTP POST with 200/201/302 response to a path containing 'upload', 'shell', 'cmd', '.php?cmd', '/admin', or 'eval' \u2014 possible web shell installation.",
     "alert_name": "Apache \u2014 Suspicious POST to Server-Side Script Path: $src_ip",
@@ -2411,7 +2413,8 @@
       "user_agent": "user_agents",
       "action_local_ip": "tgt_ips",
       "action_remote_ip": "xdm.source.ipv4",
-      "action_evtlog_message": "response_codes"
+      "action_evtlog_message": "response_codes",
+      "agent_hostname": "idn_host"
     },
     "execution_mode": "SCHEDULED",
     "search_window": "1 hours",
@@ -2436,14 +2439,14 @@
     },
     "investigation_query_link": "",
     "drilldown_query_timeframe": "ALERT",
-    "mapping_strategy": "AUTO",
+    "mapping_strategy": "CUSTOM",
     "action": "ALERTS",
     "lookup_mapping": []
   },
   {
     "name": "Apache \u2014 Command Injection Pattern in HTTP Request",
     "severity": "SEV_030_MEDIUM",
-    "xql_query": "// One alert per client whose request carrying an OS-command or sensitive-file payload got a 200/201/500 (reached the\n// application) in the hour; suppressed per client. Blocked (403) traversal attempts are left to the recon rule.\n// No count threshold: Measured 2026-12-15 over 30 days of tenant data: every matching request came from the\n// malicious-payload threat (cmd= with wget/curl/bash, /etc/passwd, /etc/shadow); no benign URL matches. The old\n// bar of 2 hits missed a burst that drew one command payload among its SQL and XSS ones. Exclude on:\n// xdm.source.ipv4 (surfaced).\ndatamodel dataset = apache_httpd_raw\n| alter url = xdm.network.http.url,\n        status = to_integer(xdm.network.http.response_code),\n        method = xdm.network.http.method,\n        ua = xdm.source.user_agent\n| filter url contains \"cmd=\" and (url contains \"wget\" or url contains \"curl\" or url contains \"bash\" or url contains \"/etc/passwd\")\n       or url contains \"exec=\" and (url contains \"wget\" or url contains \"curl\" or url contains \"bash\")\n       or url contains \"shell_exec\"\n       or url contains \"passthru(\"\n       or url contains \"system(\"\n       or url contains \"..%2f..%2f\"\n       or url contains \"/etc/passwd\"\n       or url contains \"/etc/shadow\"\n| filter status in (200, 201, 500)\n| bin _time span = 1h\n| comp count() as hits,\n       count_distinct(url) as distinct_payloads,\n       values(url) as payload_urls,\n       values(method) as methods,\n       values(ua) as user_agents,\n       values(xdm.target.ipv4) as tgt_ips\n       by xdm.source.ipv4, _time\n| alter src_ip = xdm.source.ipv4\n| fields src_ip, xdm.source.ipv4, tgt_ips, payload_urls, hits, methods, user_agents",
+    "xql_query": "// One alert per client whose request carrying an OS-command or sensitive-file payload got a 200/201/500 (reached the\n// application) in the hour; suppressed per client. Blocked (403) traversal attempts are left to the recon rule.\n// No count threshold: Measured 2026-12-15 over 30 days of tenant data: every matching request came from the\n// malicious-payload threat (cmd= with wget/curl/bash, /etc/passwd, /etc/shadow); no benign URL matches. The old\n// bar of 2 hits missed a burst that drew one command payload among its SQL and XSS ones. Exclude on:\n// xdm.source.ipv4 (surfaced).\ndatamodel dataset = apache_httpd_raw\n| alter url = xdm.network.http.url,\n        status = to_integer(xdm.network.http.response_code),\n        method = xdm.network.http.method,\n        ua = xdm.source.user_agent\n| filter url contains \"cmd=\" and (url contains \"wget\" or url contains \"curl\" or url contains \"bash\" or url contains \"/etc/passwd\")\n       or url contains \"exec=\" and (url contains \"wget\" or url contains \"curl\" or url contains \"bash\")\n       or url contains \"shell_exec\"\n       or url contains \"passthru(\"\n       or url contains \"system(\"\n       or url contains \"..%2f..%2f\"\n       or url contains \"/etc/passwd\"\n       or url contains \"/etc/shadow\"\n| filter status in (200, 201, 500)\n| bin _time span = 1h\n| comp count() as hits,\n       count_distinct(url) as distinct_payloads,\n       values(url) as payload_urls,\n       values(method) as methods,\n       values(ua) as user_agents,\n       values(xdm.target.ipv4) as tgt_ips\n       by xdm.source.ipv4, _time\n| alter src_ip = xdm.source.ipv4\n// Host: lookup logsim_ip_identity (integrations/ip_identity_lookup.py) on the web server's IP, so\n// this alert groups with the same server's firewall and DNS alerts. A scenario's attack runs on one\n// server, so the first target IP is that server.\n| alter srv_ip = arrayindex(tgt_ips, 0)\n| join type = left (\n    dataset = logsim_ip_identity\n    | alter idn_ip = ip, idn_host = hostname\n    | fields idn_ip, idn_host\n  ) as idn idn.idn_ip = srv_ip\n| fields src_ip, xdm.source.ipv4, tgt_ips, payload_urls, hits, methods, user_agents, idn_host",
     "is_enabled": true,
     "description": "Apache request URL containing 'cmd=', 'exec=', 'shell_exec', 'passthru', 'system(', '/etc/passwd', 'wget', or 'curl' \u2014 command injection or LFI exploitation attempt.",
     "alert_name": "Apache \u2014 Command Injection Pattern in HTTP Request: $src_ip",
@@ -2456,7 +2459,8 @@
       "user_agent": "user_agents",
       "action_local_ip": "tgt_ips",
       "action_remote_ip": "xdm.source.ipv4",
-      "action_evtlog_message": "methods"
+      "action_evtlog_message": "methods",
+      "agent_hostname": "idn_host"
     },
     "execution_mode": "SCHEDULED",
     "search_window": "1 hours",
@@ -2478,14 +2482,14 @@
     },
     "investigation_query_link": "",
     "drilldown_query_timeframe": "ALERT",
-    "mapping_strategy": "AUTO",
+    "mapping_strategy": "CUSTOM",
     "action": "ALERTS",
     "lookup_mapping": []
   },
   {
     "name": "Cisco ASA \u2014 Internal Web Server Initiating Outbound Connection",
     "severity": "SEV_030_MEDIUM",
-    "xql_query": "// One alert per estate web server and external destination with >= 10 KB outbound; suppressed per server.\n// The host list is the estate's internet-facing web servers (config.json internal web servers), an inclusion, not\n// an exclusion. Measured 2026-12-15 over 7 days of tenant data: 3 threat fires (33 KB - 4.4 MB); no benign outbound from them.\ndataset = cisco_asa_raw\n| filter _raw_log contains \"302014\"\n| alter src_host = _json -> generalCiscoLog.src_ip,\n        dst_host = _json -> generalCiscoLog.dst_ip,\n        src_port = to_integer(_json -> generalCiscoLog.src_port),\n        dst_port = to_integer(_json -> generalCiscoLog.dst_port),\n        src_if   = _json -> generalCiscoLog.src_interface,\n        dst_if   = _json -> generalCiscoLog.dst_interface,\n        proto    = _json -> generalCiscoLog.protocol,\n        bytes_n  = to_integer(_json -> generalCiscoLog.transferred_bytes)\n| filter src_if = \"inside\" and dst_if = \"outside\"\n       and src_host in (\"10.0.10.50\", \"10.0.10.51\", \"10.0.10.52\", \"192.168.110.243\")\n| alter int_host = src_host, ext_dest = dst_host\n| comp sum(bytes_n) as out_bytes,\n       values(dst_port) as ext_ports,\n       values(src_port) as int_ports,\n       values(proto) as protocols\n       by int_host, ext_dest\n| filter out_bytes >= 10000\n// Host and user: lookup logsim_ip_identity (integrations/ip_identity_lookup.py), the estate's sticky\n// internal address -> primary device + owner map, so this alert groups into the same case as the\n// person's Windows / Okta / cloud alerts. No match (VPN pool, unknown host) leaves both empty.\n| join type = left (\n    dataset = logsim_ip_identity\n    | alter idn_ip = ip, idn_host = hostname, idn_user = user\n    | fields idn_ip, idn_host, idn_user\n  ) as idn idn.idn_ip = int_host\n| fields int_host, ext_dest, ext_ports, int_ports, protocols, out_bytes, idn_host, idn_user",
+    "xql_query": "// One alert per estate web server and external destination with >= 10 KB outbound; suppressed per server.\n// The host list is the estate's internet-facing web servers (config.json apache_config.server_ips, 25 since\n// 2026-12-21), an inclusion, not an exclusion. Keep it in step with that list. Measured 2026-12-15 over 7 days of tenant data: 3 threat fires (33 KB - 4.4 MB); no benign outbound from them.\ndataset = cisco_asa_raw\n| filter _raw_log contains \"302014\"\n| alter src_host = _json -> generalCiscoLog.src_ip,\n        dst_host = _json -> generalCiscoLog.dst_ip,\n        src_port = to_integer(_json -> generalCiscoLog.src_port),\n        dst_port = to_integer(_json -> generalCiscoLog.dst_port),\n        src_if   = _json -> generalCiscoLog.src_interface,\n        dst_if   = _json -> generalCiscoLog.dst_interface,\n        proto    = _json -> generalCiscoLog.protocol,\n        bytes_n  = to_integer(_json -> generalCiscoLog.transferred_bytes)\n| filter src_if = \"inside\" and dst_if = \"outside\"\n       and src_host in (\"10.0.10.50\", \"10.0.10.51\", \"10.0.10.52\", \"10.0.10.56\", \"10.0.10.57\", \"10.0.10.58\", \"10.0.10.59\", \"10.0.10.60\", \"10.0.10.61\", \"10.0.10.62\", \"10.0.10.63\", \"10.0.10.64\", \"10.0.10.65\", \"10.0.10.66\", \"10.0.10.67\", \"10.0.10.68\", \"10.0.10.69\", \"10.0.10.88\", \"10.0.10.89\", \"10.0.10.90\", \"10.0.10.91\", \"10.0.10.92\", \"10.0.10.93\", \"10.0.10.94\", \"10.0.10.95\",\n                        \"192.168.110.243\")\n| alter int_host = src_host, ext_dest = dst_host\n| comp sum(bytes_n) as out_bytes,\n       values(dst_port) as ext_ports,\n       values(src_port) as int_ports,\n       values(proto) as protocols\n       by int_host, ext_dest\n| filter out_bytes >= 10000\n// Host and user: lookup logsim_ip_identity (integrations/ip_identity_lookup.py), the estate's sticky\n// internal address -> primary device + owner map, so this alert groups into the same case as the\n// person's Windows / Okta / cloud alerts. No match (VPN pool, unknown host) leaves both empty.\n| join type = left (\n    dataset = logsim_ip_identity\n    | alter idn_ip = ip, idn_host = hostname, idn_user = user\n    | fields idn_ip, idn_host, idn_user\n  ) as idn idn.idn_ip = int_host\n| fields int_host, ext_dest, ext_ports, int_ports, protocols, out_bytes, idn_host, idn_user",
     "is_enabled": true,
     "description": "Cisco ASA Built/Teardown event where the internal host (xdm.target.ipv4) is a known web/app server IP making outbound \u2014 reversal of normal traffic direction indicates compromise.",
     "alert_name": "Cisco ASA \u2014 Internal Web Server Initiating Outbound Connection: $int_host",
