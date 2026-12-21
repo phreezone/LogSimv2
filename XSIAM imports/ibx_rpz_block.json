@@ -2,7 +2,7 @@
   {
     "name": "Infoblox \u2014 RPZ Threat-Intel DNS Blocks",
     "severity": "SEV_040_HIGH",
-    "xql_query": "// One alert per client with >= 30 RPZ blocks over >= 5 domains in a 10-minute bin; suppressed per client.\n// Lower volumes are the RPZ NXDOMAIN Block rule (Medium); a client lands in one of the two.\n// Measured 2026-12-14 over 7 days of tenant data: threat fires 33-44 (generator 29-52); no benign RPZ blocks.\ndatamodel dataset = infoblox_infoblox_raw\n| filter xdm.event.type = \"Threat\"\n| filter infoblox_infoblox_raw._raw_log contains \"RPZ-QNAME\" or infoblox_infoblox_raw._raw_log contains \"rpz QNAME\"\n| alter src_ip = arrayindex(regextract(infoblox_infoblox_raw._raw_log, \"src=(\\d+\\.\\d+\\.\\d+\\.\\d+)\"), 0),\n        blocked_domain = arrayindex(regextract(infoblox_infoblox_raw._raw_log, \"rewrite (\\S+) \\[\"), 0)\n| filter src_ip != null\n| bin _time span = 10m\n| comp count() as blocks,\n       count_distinct(blocked_domain) as distinct_domains,\n       values(blocked_domain) as blocked_domains\n       by src_ip, _time\n| filter blocks >= 30 and distinct_domains >= 5\n| fields src_ip, blocked_domains\n",
+    "xql_query": "// One alert per client with >= 30 RPZ blocks over >= 5 domains in a 10-minute bin; suppressed per client.\n// Lower volumes are the RPZ NXDOMAIN Block rule (Medium); a client lands in one of the two.\n// Measured 2026-12-14 over 7 days of tenant data: threat fires 33-44 (generator 29-52); no benign RPZ blocks.\ndatamodel dataset = infoblox_infoblox_raw\n| filter xdm.event.type = \"Threat\"\n| filter infoblox_infoblox_raw._raw_log contains \"RPZ-QNAME\" or infoblox_infoblox_raw._raw_log contains \"rpz QNAME\"\n| alter src_ip = arrayindex(regextract(infoblox_infoblox_raw._raw_log, \"src=(\\d+\\.\\d+\\.\\d+\\.\\d+)\"), 0),\n        blocked_domain = arrayindex(regextract(infoblox_infoblox_raw._raw_log, \"rewrite (\\S+) \\[\"), 0)\n| filter src_ip != null\n| bin _time span = 10m\n| comp count() as blocks,\n       count_distinct(blocked_domain) as distinct_domains,\n       values(blocked_domain) as blocked_domains\n       by src_ip, _time\n| filter blocks >= 30 and distinct_domains >= 5\n// Host and user: lookup logsim_ip_identity (integrations/ip_identity_lookup.py), the estate's sticky\n// internal address -> primary device + owner map, so this alert groups into the same case as the\n// person's Windows / Okta / cloud alerts. No match (VPN pool, unknown host) leaves both empty.\n| join type = left (\n    dataset = logsim_ip_identity\n    | alter idn_ip = ip, idn_host = hostname, idn_user = user\n    | fields idn_ip, idn_host, idn_user\n  ) as idn idn.idn_ip = src_ip\n| fields src_ip, blocked_domains, idn_host, idn_user",
     "is_enabled": true,
     "description": "Sustained RPZ blocks for one client \u2014 implant cycling through C2 candidates.",
     "alert_name": "Infoblox \u2014 RPZ Threat-Intel DNS Blocks: $src_ip",
@@ -13,7 +13,9 @@
     "alert_fields": {
       "xdm_url": "blocked_domains",
       "fw_url_domain": "blocked_domains",
-      "action_remote_ip": "src_ip"
+      "action_local_ip": "src_ip",
+      "agent_hostname": "idn_host",
+      "actor_effective_username": "idn_user"
     },
     "execution_mode": "SCHEDULED",
     "search_window": "10 minutes",
@@ -35,7 +37,7 @@
     },
     "investigation_query_link": "",
     "drilldown_query_timeframe": "ALERT",
-    "mapping_strategy": "AUTO",
+    "mapping_strategy": "CUSTOM",
     "action": "ALERTS",
     "lookup_mapping": []
   }

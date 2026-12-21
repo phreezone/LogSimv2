@@ -2,7 +2,7 @@
   {
     "name": "Infoblox \u2014 NXDOMAIN Storm (DGA Indicator)",
     "severity": "SEV_040_HIGH",
-    "xql_query": "// One alert per client with >= 80 NXDOMAINs over >= 30 names in a 10-minute bin; suppressed per client.\n// The 20-79 tier is the DGA NXDOMAIN Storm rule (Medium); a client lands in one of the two.\n// Measured 2026-12-14 over 7 days of tenant data: threat fires 96-125; PTR sweep 42; benign max 10.\ndatamodel dataset = infoblox_infoblox_raw\n| filter xdm.event.type = \"DNS Response\" and xdm.event.outcome_reason = \"NXDOMAIN\"\n| filter xdm.source.ipv4 != null\n| alter domain = arrayindex(regextract(xdm.event.description, \"query: (\\S+) IN\"), 0)\n| bin _time span = 10m\n| comp count() as nxd,\n       count_distinct(xdm.event.description) as distinct_nxd_queries,\n       values(domain) as failed_domains\n       by xdm.source.ipv4, _time\n| filter nxd >= 80 and distinct_nxd_queries >= 30\n| alter client_ip = xdm.source.ipv4\n| fields client_ip, xdm.source.ipv4, failed_domains",
+    "xql_query": "// One alert per client with >= 80 NXDOMAINs over >= 30 names in a 10-minute bin; suppressed per client.\n// The 20-79 tier is the DGA NXDOMAIN Storm rule (Medium); a client lands in one of the two.\n// Measured 2026-12-14 over 7 days of tenant data: threat fires 96-125; PTR sweep 42; benign max 10.\n// Reverse lookups (in-addr.arpa / ip6.arpa) are excluded from 2026-12-21: a PTR sweep's NXDOMAINs are\n// the normal answer for unassigned addresses, not DGA, and it has its own rule (PTR Reverse-DNS Sweep).\ndatamodel dataset = infoblox_infoblox_raw\n| filter xdm.event.type = \"DNS Response\" and xdm.event.outcome_reason = \"NXDOMAIN\"\n| filter xdm.event.description not contains \"in-addr.arpa\" and xdm.event.description not contains \"ip6.arpa\"\n| filter xdm.source.ipv4 != null\n| alter domain = arrayindex(regextract(xdm.event.description, \"query: (\\S+) IN\"), 0)\n| bin _time span = 10m\n| comp count() as nxd,\n       count_distinct(xdm.event.description) as distinct_nxd_queries,\n       values(domain) as failed_domains\n       by xdm.source.ipv4, _time\n| filter nxd >= 80 and distinct_nxd_queries >= 30\n| alter client_ip = xdm.source.ipv4\n// Host and user: lookup logsim_ip_identity (integrations/ip_identity_lookup.py), the estate's sticky\n// internal address -> primary device + owner map, so this alert groups into the same case as the\n// person's Windows / Okta / cloud alerts. No match (VPN pool, unknown host) leaves both empty.\n| join type = left (\n    dataset = logsim_ip_identity\n    | alter idn_ip = ip, idn_host = hostname, idn_user = user\n    | fields idn_ip, idn_host, idn_user\n  ) as idn idn.idn_ip = client_ip\n| fields client_ip, xdm.source.ipv4, failed_domains, idn_host, idn_user",
     "is_enabled": true,
     "description": "High volume of NXDOMAIN responses for one client \u2014 DGA / typosquat probing.",
     "alert_name": "Infoblox \u2014 NXDOMAIN Storm (DGA Indicator): $client_ip",
@@ -13,7 +13,9 @@
     "alert_fields": {
       "xdm_url": "failed_domains",
       "fw_url_domain": "failed_domains",
-      "action_local_ip": "xdm.source.ipv4"
+      "action_local_ip": "xdm.source.ipv4",
+      "agent_hostname": "idn_host",
+      "actor_effective_username": "idn_user"
     },
     "execution_mode": "SCHEDULED",
     "search_window": "10 minutes",
@@ -35,7 +37,7 @@
     },
     "investigation_query_link": "",
     "drilldown_query_timeframe": "ALERT",
-    "mapping_strategy": "AUTO",
+    "mapping_strategy": "CUSTOM",
     "action": "ALERTS",
     "lookup_mapping": []
   }

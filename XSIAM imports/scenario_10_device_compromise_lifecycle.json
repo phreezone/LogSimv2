@@ -2,7 +2,7 @@
   {
     "name": "Device Compromise Lifecycle \u2014 RPZ Block + Threat-Protect DROP Same IP",
     "severity": "SEV_050_CRITICAL",
-    "xql_query": "// One alert per client that hits a DNS RPZ block and a Threat Protect drop in the same hour; suppressed per client.\n// Measured 2026-12-15 over 30 days of tenant data: no client had both (each came from a separate RPZ or Threat Protect threat\n// fire); the device-compromise scenario sends both from the victim. Every RPZ trigger type counts (CAT=RPZ), not\n// only QNAME. The old rule joined to drops anywhere in the window. Exclude on: src_ip (surfaced).\ndatamodel dataset = infoblox_infoblox_raw\n| filter xdm.event.type = \"Threat\"\n| alter is_rpz = if(infoblox_infoblox_raw._raw_log contains \"CAT=RPZ\", 1, 0),\n        is_tp  = if(infoblox_infoblox_raw._raw_log contains \"threat-protect-log\", 1, 0)\n| filter is_rpz = 1 or is_tp = 1\n| alter src_ip = arrayindex(regextract(infoblox_infoblox_raw._raw_log, \"src=(\\d+\\.\\d+\\.\\d+\\.\\d+)\"), 0),\n        domain = coalesce(arrayindex(regextract(infoblox_infoblox_raw._raw_log, \"rewrite (\\S+) \\[\"), 0),\n                          arrayindex(regextract(infoblox_infoblox_raw._raw_log, \"fqdn=(\\S+)\"), 0))\n| filter src_ip != null\n| bin _time span = 1h\n| comp sum(is_rpz) as rpz_blocks,\n       sum(is_tp) as tp_drops,\n       values(domain) as domains\n       by src_ip, _time\n| filter rpz_blocks >= 1 and tp_drops >= 1\n| fields src_ip, rpz_blocks, tp_drops, domains",
+    "xql_query": "// One alert per client that hits a DNS RPZ block and a Threat Protect drop in the same hour; suppressed per client.\n// Measured 2026-12-15 over 30 days of tenant data: no client had both (each came from a separate RPZ or Threat Protect threat\n// fire); the device-compromise scenario sends both from the victim. Every RPZ trigger type counts (CAT=RPZ), not\n// only QNAME. The old rule joined to drops anywhere in the window. Exclude on: src_ip (surfaced).\ndatamodel dataset = infoblox_infoblox_raw\n| filter xdm.event.type = \"Threat\"\n| alter is_rpz = if(infoblox_infoblox_raw._raw_log contains \"CAT=RPZ\", 1, 0),\n        is_tp  = if(infoblox_infoblox_raw._raw_log contains \"threat-protect-log\", 1, 0)\n| filter is_rpz = 1 or is_tp = 1\n| alter src_ip = arrayindex(regextract(infoblox_infoblox_raw._raw_log, \"src=(\\d+\\.\\d+\\.\\d+\\.\\d+)\"), 0),\n        domain = coalesce(arrayindex(regextract(infoblox_infoblox_raw._raw_log, \"rewrite (\\S+) \\[\"), 0),\n                          arrayindex(regextract(infoblox_infoblox_raw._raw_log, \"fqdn=(\\S+)\"), 0))\n| filter src_ip != null\n| bin _time span = 1h\n| comp sum(is_rpz) as rpz_blocks,\n       sum(is_tp) as tp_drops,\n       values(domain) as domains\n       by src_ip, _time\n| filter rpz_blocks >= 1 and tp_drops >= 1\n// Host and user: lookup logsim_ip_identity (integrations/ip_identity_lookup.py), the estate's sticky\n// internal address -> primary device + owner map, so this alert groups into the same case as the\n// person's Windows / Okta / cloud alerts. No match (VPN pool, unknown host) leaves both empty.\n| join type = left (\n    dataset = logsim_ip_identity\n    | alter idn_ip = ip, idn_host = hostname, idn_user = user\n    | fields idn_ip, idn_host, idn_user\n  ) as idn idn.idn_ip = src_ip\n| fields src_ip, rpz_blocks, tp_drops, domains, idn_host, idn_user",
     "is_enabled": true,
     "description": "Same internal IP triggered both RPZ DNS block AND BloxOne Threat-Protect drop.",
     "alert_name": "Device Compromise Lifecycle \u2014 RPZ Block + Threat-Protect DROP Same IP: $src_ip",
@@ -11,7 +11,9 @@
     "alert_description": "What fired: Same internal IP triggered both RPZ DNS block AND BloxOne Threat-Protect drop.\n\nWhy it matters: a host is communicating with known-bad or anomalous infrastructure (C2 / malicious domain). Assessed severity: Critical.\n\nMITRE ATT&CK: T1071.004 - Application Layer Protocol: DNS (TA0011 - Command and Control).\n\nInvestigate:\n  - Identify the internal client and the domain/IP contacted, and check reputation + resolution history.\n  - Look for the initial delivery vector (email/web/download) and any beaconing cadence or follow-on payloads from the same host.\n  - Pivot on the alert's key entity (src_ip) to related activity in the same window.\n  - Confirm the activity is not expected/authorized for the involved entity before escalating.",
     "alert_domain": "DOMAIN_SECURITY",
     "alert_fields": {
-      "action_remote_ip": "src_ip"
+      "action_local_ip": "src_ip",
+      "agent_hostname": "idn_host",
+      "actor_effective_username": "idn_user"
     },
     "execution_mode": "SCHEDULED",
     "search_window": "1 hours",
@@ -33,7 +35,7 @@
     },
     "investigation_query_link": "",
     "drilldown_query_timeframe": "ALERT",
-    "mapping_strategy": "AUTO",
+    "mapping_strategy": "CUSTOM",
     "action": "ALERTS",
     "lookup_mapping": []
   }

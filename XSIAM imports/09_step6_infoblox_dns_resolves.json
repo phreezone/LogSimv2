@@ -2,7 +2,7 @@
   {
     "name": "Infoblox \u2014 C2 Domain Resolves NOERROR (New Infrastructure)",
     "severity": "SEV_040_HIGH",
-    "xql_query": "// One alert per client and domain that XTI marks malicious as C2, resolved in the hour; suppressed per client.\n// Folds in Third C2 Domain Resolves Successfully (an identical twin, now disabled).\n// Indicator source: lookup logsim_threat_intel, copied from the tenant's XTI (threat_intel_indicators)\n// by integrations/threat_intel_lookup.py -- correlation rules cannot read XTI directly. LogSim's\n// threats query real XTI domains (threat_intel_cache.json), so no domain word is matched.\n// Measured 2026-12-14 over 7 days: the benign corpus resolved 0 XTI-malicious domains; 3 generator DGA\n// labels collide with real DGA indicators (threat traffic). Re-run the sync if this rule goes quiet.\ndatamodel dataset = infoblox_infoblox_raw\n| filter xdm.event.type = \"DNS Response\" and xdm.event.outcome = \"SUCCESS\" and xdm.source.ipv4 != null\n| alter domain = lowercase(arrayindex(regextract(xdm.event.description, \"query: (\\S+) IN\"), 0)),\n        answer_ip = arrayindex(regextract(xdm.event.description, \" IN A (\\d+\\.\\d+\\.\\d+\\.\\d+)\"), 0)\n| filter domain != null\n| join type = inner (\n    dataset = logsim_threat_intel\n    | filter type = \"domain\" and verdict = \"malicious\" and category in (\"c2\", \"c2_malware_profiling\", \"c2_rebinding\")\n    | alter ti_domain = lowercase(value), ti_category = category\n    | fields ti_domain, ti_category\n  ) as ti ti.ti_domain = domain\n| comp count() as resolves, values(answer_ip) as answers, values(ti_category) as ti_categories by xdm.source.ipv4, domain\n| alter client_ip = xdm.source.ipv4\n| fields client_ip, xdm.source.ipv4, domain, resolves, answers, ti_categories",
+    "xql_query": "// One alert per client and domain that XTI marks malicious as C2, resolved in the hour; suppressed per client.\n// Folds in Third C2 Domain Resolves Successfully (an identical twin, now disabled).\n// Indicator source: lookup logsim_threat_intel, copied from the tenant's XTI (threat_intel_indicators)\n// by integrations/threat_intel_lookup.py -- correlation rules cannot read XTI directly. LogSim's\n// threats query real XTI domains (threat_intel_cache.json), so no domain word is matched.\n// Measured 2026-12-14 over 7 days: the benign corpus resolved 0 XTI-malicious domains; 3 generator DGA\n// labels collide with real DGA indicators (threat traffic). Re-run the sync if this rule goes quiet.\ndatamodel dataset = infoblox_infoblox_raw\n| filter xdm.event.type = \"DNS Response\" and xdm.event.outcome = \"SUCCESS\" and xdm.source.ipv4 != null\n| alter domain = lowercase(arrayindex(regextract(xdm.event.description, \"query: (\\S+) IN\"), 0)),\n        answer_ip = arrayindex(regextract(xdm.event.description, \" IN A (\\d+\\.\\d+\\.\\d+\\.\\d+)\"), 0)\n| filter domain != null\n| join type = inner (\n    dataset = logsim_threat_intel\n    | filter type = \"domain\" and verdict = \"malicious\" and category in (\"c2\", \"c2_malware_profiling\", \"c2_rebinding\")\n    | alter ti_domain = lowercase(value), ti_category = category\n    | fields ti_domain, ti_category\n  ) as ti ti.ti_domain = domain\n| comp count() as resolves, values(answer_ip) as answers, values(ti_category) as ti_categories by xdm.source.ipv4, domain\n| alter client_ip = xdm.source.ipv4\n// Host and user: lookup logsim_ip_identity (integrations/ip_identity_lookup.py), the estate's sticky\n// internal address -> primary device + owner map, so this alert groups into the same case as the\n// person's Windows / Okta / cloud alerts. No match (VPN pool, unknown host) leaves both empty.\n| join type = left (\n    dataset = logsim_ip_identity\n    | alter idn_ip = ip, idn_host = hostname, idn_user = user\n    | fields idn_ip, idn_host, idn_user\n  ) as idn idn.idn_ip = client_ip\n| fields client_ip, xdm.source.ipv4, domain, resolves, answers, ti_categories, idn_host, idn_user",
     "is_enabled": true,
     "description": "A client resolved a domain the tenant's XTI marks malicious as C2 infrastructure. Indicator match via the logsim_threat_intel lookup.",
     "alert_name": "Infoblox \u2014 C2 Domain Resolves NOERROR (New Infrastructure): $client_ip \u2192 $domain",
@@ -13,7 +13,9 @@
     "alert_fields": {
       "xdm_url": "domain",
       "fw_url_domain": "domain",
-      "action_local_ip": "xdm.source.ipv4"
+      "action_local_ip": "xdm.source.ipv4",
+      "agent_hostname": "idn_host",
+      "actor_effective_username": "idn_user"
     },
     "execution_mode": "SCHEDULED",
     "search_window": "1 hours",
@@ -35,7 +37,7 @@
     },
     "investigation_query_link": "",
     "drilldown_query_timeframe": "ALERT",
-    "mapping_strategy": "AUTO",
+    "mapping_strategy": "CUSTOM",
     "action": "ALERTS",
     "lookup_mapping": []
   }

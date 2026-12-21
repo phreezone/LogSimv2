@@ -2,7 +2,7 @@
   {
     "name": "Cisco ASA \u2014 Large SMB Session (Pre-Encryption Data Staging)",
     "severity": "SEV_040_HIGH",
-    "xql_query": "// One alert per internal host moving >= 100 MB over SMB in the hour; suppressed per host.\n// Measured 2026-12-15 over 7 days of tenant data: benign SMB sessions max 110 KB; the staging threat moves 100 MB - 1 GB\n// in one session. Exclude on: src_host (surfaced) for a backup server.\ndataset = cisco_asa_raw\n| filter _raw_log contains \"302014\"\n| alter src_host = _json -> generalCiscoLog.src_ip,\n        dst_host = _json -> generalCiscoLog.dst_ip,\n        src_port = to_integer(_json -> generalCiscoLog.src_port),\n        dst_port = to_integer(_json -> generalCiscoLog.dst_port),\n        src_if   = _json -> generalCiscoLog.src_interface,\n        dst_if   = _json -> generalCiscoLog.dst_interface,\n        proto    = _json -> generalCiscoLog.protocol,\n        bytes_n  = to_integer(_json -> generalCiscoLog.transferred_bytes)\n| filter dst_port = 445 and bytes_n >= 100000000\n| comp sum(bytes_n) as total_bytes,\n       values(dst_host) as smb_servers,\n       values(src_port) as int_ports,\n       values(proto) as protocols\n       by src_host, dst_port\n| filter total_bytes >= 100000000\n| fields src_host, smb_servers, int_ports, dst_port, protocols, total_bytes\n",
+    "xql_query": "// One alert per internal host moving >= 100 MB over SMB in the hour; suppressed per host.\n// Measured 2026-12-15 over 7 days of tenant data: benign SMB sessions max 110 KB; the staging threat moves 100 MB - 1 GB\n// in one session. Exclude on: src_host (surfaced) for a backup server.\ndataset = cisco_asa_raw\n| filter _raw_log contains \"302014\"\n| alter src_host = _json -> generalCiscoLog.src_ip,\n        dst_host = _json -> generalCiscoLog.dst_ip,\n        src_port = to_integer(_json -> generalCiscoLog.src_port),\n        dst_port = to_integer(_json -> generalCiscoLog.dst_port),\n        src_if   = _json -> generalCiscoLog.src_interface,\n        dst_if   = _json -> generalCiscoLog.dst_interface,\n        proto    = _json -> generalCiscoLog.protocol,\n        bytes_n  = to_integer(_json -> generalCiscoLog.transferred_bytes)\n| filter dst_port = 445 and bytes_n >= 100000000\n| comp sum(bytes_n) as total_bytes,\n       values(dst_host) as smb_servers,\n       values(src_port) as int_ports,\n       values(proto) as protocols\n       by src_host, dst_port\n| filter total_bytes >= 100000000\n// Host and user: lookup logsim_ip_identity (integrations/ip_identity_lookup.py), the estate's sticky\n// internal address -> primary device + owner map, so this alert groups into the same case as the\n// person's Windows / Okta / cloud alerts. No match (VPN pool, unknown host) leaves both empty.\n| join type = left (\n    dataset = logsim_ip_identity\n    | alter idn_ip = ip, idn_host = hostname, idn_user = user\n    | fields idn_ip, idn_host, idn_user\n  ) as idn idn.idn_ip = src_host\n| fields src_host, smb_servers, int_ports, dst_port, protocols, total_bytes, idn_host, idn_user",
     "is_enabled": true,
     "description": "ASA Teardown 302014 on src_port=445 with transferred_bytes \u2265 100MB \u2014 bulk SMB transfer indicating pre-encryption data staging.",
     "alert_name": "Cisco ASA \u2014 Large SMB Session (Pre-Encryption Data Staging): $src_host",
@@ -15,7 +15,9 @@
       "action_remote_ip": "smb_servers",
       "action_local_port": "int_ports",
       "action_remote_port": "dst_port",
-      "action_app_protocol": "protocols"
+      "action_app_protocol": "protocols",
+      "agent_hostname": "idn_host",
+      "actor_effective_username": "idn_user"
     },
     "execution_mode": "SCHEDULED",
     "search_window": "1 hours",
