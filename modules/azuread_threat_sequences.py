@@ -266,8 +266,15 @@ def seq_impossible_travel_risky(config):
 def seq_backdoor_user(config):
     """Persistence via new account: admin creates a user and grants it a privileged role; it signs in."""
     admin = _campaign_admin(config); ip = ac.egress(admin)["ip"]
-    backdoor = f"svc-helpdesk@{ac.UPN_DOMAIN}"
-    bd = {"username": "svc-helpdesk", "upn": backdoor, "display_name": "Service Helpdesk",
+    # A new name each run, so this run's case never groups with an earlier backdoor_user case
+    # through the account (the fixed svc-helpdesk merged run 4 into old case 80569).
+    stem, title = random.choice([("svc-helpdesk", "Service Helpdesk"), ("svc-backup", "Service Backup"),
+                                 ("svc-sync", "Service Sync"), ("svc-monitor", "Service Monitor"),
+                                 ("svc-reports", "Service Reports"), ("svc-deploy", "Service Deploy"),
+                                 ("it-support", "IT Support"), ("adm-ops", "Admin Ops")])
+    name = f"{stem}{random.randint(10, 9999)}"
+    backdoor = f"{name}@{ac.UPN_DOMAIN}"
+    bd = {"username": name, "upn": backdoor, "display_name": f"{title} {name[len(stem):]}",
           "department": "IT", "os_type": "Windows", "os_version": "10"}
     return [_aad(aad._signin(admin, ac.egress(admin), interactive=True, ca_result="success", offset_s=-500)),
             _aaud(aaud.audit("Add user", "UserManagement", "Core Directory", "Add", aaud.by_user(admin, ip),
