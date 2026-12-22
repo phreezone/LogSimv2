@@ -13,6 +13,7 @@ on-demand via fire()/fire_all() (the way named threats run).
 Mapped to the highest-severity identity detectors / ATT&CK techniques on the Analytics
 pages (TOR sign-in High; federation/consent/credential/role persistence; account takeover).
 """
+import collections
 import inspect
 import random
 import time
@@ -21,17 +22,13 @@ from modules import azure_common as ac
 from modules import o365_azuread as o365
 from modules import azuread_signin as aad
 from modules import azuread_audit as aaud
-from modules import o365_sharepoint as spo
 from modules import o365_exchange as exch
-from modules import o365_dlp as dlp
 from modules import windows_events as winev
 
 O365_SRC, O365_INT = o365.SOURCE_IDENTIFIER, o365.INTEGRATION_IDENTIFIER
 AAD_SRC, AAD_INT = aad.SOURCE_IDENTIFIER, aad.INTEGRATION_IDENTIFIER
 AUD_SRC, AUD_INT = aaud.SOURCE_IDENTIFIER, aaud.INTEGRATION_IDENTIFIER
-SP_SRC, SP_INT = spo.SOURCE_IDENTIFIER, spo.INTEGRATION_IDENTIFIER
 EX_SRC, EX_INT = exch.SOURCE_IDENTIFIER, exch.INTEGRATION_IDENTIFIER
-DLP_SRC, DLP_INT = dlp.SOURCE_IDENTIFIER, dlp.INTEGRATION_IDENTIFIER
 # Sentinel source for on-prem Windows events: these ride the WEC transport (not Cribl), so fire()
 # and the harness route a WIN_SRC tuple's record (a windows event dict) through the WEC path.
 WIN_SRC, WIN_INT = "__wec__", "logsim:windows"
@@ -62,6 +59,16 @@ _CC_GEO = {"US": (39.0, -97.0), "DE": (51.2, 10.4), "FR": (46.6, 2.2), "RU": (55
            "CA": (43.7, -79.4)}
 
 
+def _far_loc():
+    """Impossible travel's far leg: a fresh host in the DigitalOcean Singapore /24 (RIPEstat origin
+    + GeoLite city verified 2026-10-22) that has raised 'Impossible traveler - SSO' here. Other
+    hosting blocks did not (2026-12-22, a Google Cloud SG IP): Cortex treats some as VPN/proxy and
+    raises the Informational 'from a VPN or proxy' variant, which never reaches the alerts table."""
+    return {"ip": f"128.199.116.{random.randint(2, 254)}", "city": "Singapore", "state": "",
+            "countryOrRegion": "SG", "geoCoordinates": {"latitude": 1.29, "longitude": 103.85},
+            "asn": 14061, "isp": "DigitalOcean, LLC"}
+
+
 def _host(country=None):
     """Sign-in location on never-seen hosting/VPS infrastructure, one fresh IP per call: where
     attackers mostly operate, and what the 'first SSO access from ASN' / 'suspicious tunnel
@@ -89,16 +96,31 @@ def _aaud(rec):
     return (AUD_SRC, AUD_INT, rec)
 
 
-def _spo(rec):
-    return (SP_SRC, SP_INT, rec)
-
-
 def _exch(rec):
     return (EX_SRC, EX_INT, rec)
 
 
-def _dlp_(rec):
-    return (DLP_SRC, DLP_INT, rec)
+def _mfa_registered(u, ip, method):
+    """The attacker registering an MFA method on a taken-over account, in the Graph directory audit
+    (Authentication Methods / "User registered security info", from the attacker's IP): the feed
+    'Authentication method was added to Azure account' reads. The O365 audit copy alone raised
+    nothing in the 2026-12-22 walk."""
+    return _aaud(aaud.audit(
+        "User registered security info", "UserManagement", "Authentication Methods", "Add",
+        aaud.by_user(u, ip), [aaud.t_user(u, [aaud.mp("StrongAuthenticationMethod", None, method)])],
+        [{"key": "InitiatedFrom", "value": "Microsoft App Access Panel (0000000c-0000-0000-c000-000000000000)"}],
+        reason="User registered security info"))
+
+
+def _from_ip(rec, ip):
+    """Pin an Exchange record to the attacker's address. The builders take the owner's normal
+    egress, so a campaign's mailbox steps shared no IP with its takeover sign-in and split into
+    separate cases."""
+    if "ClientIP" in rec:
+        rec["ClientIP"] = exch._ip_port(ip) if rec.get("RecordType") == 1 else ip
+    if "ClientIPAddress" in rec:
+        rec["ClientIPAddress"] = ip
+    return rec
 
 
 def _graph(records, actor, ip, target=None):
@@ -119,6 +141,43 @@ def _graph(records, actor, ip, target=None):
     return out
 
 
+# Privileged identities a campaign's compromised admin is drawn from: roles that really carry
+# directory or cloud admin rights (~186 active users, vs the 23 in azuread_audit.ADMIN_ROLES).
+# ADMIN_ROLES stays the BENIGN admin baseline ("who normally does this"): widening it would thin every
+# admin's history and change what the analytics learn as normal. A campaign takes over some privileged
+# account, which need not be one of the usual admins.
+_PRIV_ROLES = frozenset({
+    "IT Administrator", "Systems Administrator", "Systems Engineer", "Cloud Administrator",
+    "Identity and Access Engineer", "IT Manager", "IT Director", "Chief Information Officer",
+    "Network Engineer", "Endpoint Engineer", "Security Engineer", "Senior Security Engineer",
+    "Security Architect", "Security Manager", "CISO", "Director of Security Operations",
+    "DevOps Engineer", "Senior DevOps Engineer", "Site Reliability Engineer"})
+_RECENT_ADMINS = collections.deque(maxlen=40)   # no admin is reused within 40 campaign picks
+_PRIV_POOL = {}
+
+
+def _campaign_admin(config):
+    """A compromised privileged identity for one campaign: from the wide _PRIV_ROLES pool, active
+    cohort only, never one of the last 40 handed out (so back-to-back campaigns never share an
+    admin and cannot merge into one case through it). In Bad User mode, the target."""
+    fi = ac.focus_identity()
+    if fi:
+        return fi
+    profiles = (config or {}).get("user_profiles") or {}
+    key = id(profiles)
+    if key not in _PRIV_POOL:
+        _PRIV_POOL.clear()
+        _PRIV_POOL[key] = sorted(u for u, p in profiles.items()
+                                 if p.get("role") in _PRIV_ROLES and ac.lifecycle_cohort(u) == "active")
+    pool = _PRIV_POOL[key]
+    if not pool:
+        return ac.pick_by_role(config, aaud.ADMIN_ROLES, ("IT", "Security"))
+    fresh = [u for u in pool if u not in _RECENT_ADMINS] or pool
+    u = random.choice(fresh)
+    _RECENT_ADMINS.append(u)
+    return ac._norm(u, profiles[u])
+
+
 def _win(rec):
     """Wrap an on-prem Windows event DICT for the WEC transport (rendered to XML at fire time)."""
     return (WIN_SRC, WIN_INT, rec)
@@ -134,12 +193,13 @@ def seq_aitm_token_theft(config):
     return [_aad(s),
             _o365(o365._audit("User registered security info.", u, ip,
                               modified=[{"Name": "SecurityInfo.Method", "NewValue": "Mobile app notification", "OldValue": ""}])),
+            _mfa_registered(u, ip, "PhoneAppNotification"),
             _o365(o365._audit("Update StsRefreshTokenValidFrom Timestamp.", u, ip))]
 
 
 def seq_spray_compromise_persist(config):
     """Password spray (Medium) -> success -> attacker adds MFA method (persistence)."""
-    src = _host(); ip = src["ip"]; out = []
+    ip = _tor(config); src = _loc(ip); out = []
     for i in range(10):
         v = ac.pick_user(config)
         out.append(_aad(aad._signin(v, src, interactive=True, success=False, error_code=50126,
@@ -149,12 +209,13 @@ def seq_spray_compromise_persist(config):
     out.append(_aad(aad._signin(victim, src, interactive=True, offset_s=-30)))
     out.append(_o365(o365._audit("User registered security info.", victim, ip,
                                  modified=[{"Name": "SecurityInfo.Method", "NewValue": "Mobile app notification", "OldValue": ""}])))
+    out.append(_mfa_registered(victim, ip, "PhoneAppNotification"))
     return out
 
 
 def seq_golden_saml_federation(config):
     """Federation backdoor (T1484 Domain/Tenant Policy Modification): admin -> set federation -> add domain."""
-    admin = ac.pick_by_role(config, aaud.ADMIN_ROLES, ("IT", "Security"))
+    admin = _campaign_admin(config)
     home = ac.focus_loc() or ac.egress(admin); ip = home["ip"]
     dom = ac.rare_domain(kind="federation")
     return [_aad(aad._signin(admin, home, interactive=True, ca_result="success", offset_s=-400)),
@@ -165,36 +226,9 @@ def seq_golden_saml_federation(config):
             _o365(o365._audit("Add unverified domain.", admin, ip, target_name=dom))]
 
 
-def seq_illicit_oauth_consent(config):
-    """Consent-phishing: user consents a malicious app risky scopes -> the app (SP) reads mail/files."""
-    u = ac.pick_user(config); ip = ac.egress(u)["ip"]
-    app_loc = _host()
-    consent = aaud.scenario_consent_risky_app(config)
-    for t in consent[0]["targetResources"]:
-        for m in t.get("modifiedProperties") or []:
-            if m["displayName"] in ("ConsentContext.IsAdminConsent", "ConsentContext.OnBehalfOfAll"):
-                m["newValue"] = aaud._enc("False")
-    return [_aad(aad._signin(u, ac.egress(u), interactive=True, app="My Apps", offset_s=-300)),
-            *_graph(consent, u, ip),
-            _o365(o365._audit("Consent to application.", u, ip, target_name=ac.rare_app_name(),
-                              modified=[{"Name": "ConsentContext.IsAdminConsent", "NewValue": "False", "OldValue": ""},
-                                        {"Name": "ConsentAction.Permissions", "NewValue": "Mail.Read Files.ReadWrite.All offline_access", "OldValue": ""}])),
-            _aad(aad._sp_signin(app_loc))]
-
-
-def seq_sp_credential_abuse(config):
-    """Service-principal credential add (Medium persistence) -> SP signs in from new IP."""
-    admin = ac.pick_user(config); ip = ac.egress(admin)["ip"]
-    return [_aad(aad._signin(admin, ac.egress(admin), interactive=True, ca_result="success", offset_s=-300)),
-            *_graph(aaud.scenario_app_credential_added(config), admin, ip),
-            _o365(o365._audit("Add service principal credentials.", admin, ip, target_name="LogSim Reporting App",
-                              modified=[{"Name": "KeyDescription", "NewValue": "[KeyType=AsymmetricX509Cert]", "OldValue": ""}])),
-            _aad(aad._sp_signin(_host()))]
-
-
 def seq_privesc_global_admin(config):
     """Privilege escalation: compromised user -> granted Global Admin -> PIM MFA requirement removed."""
-    admin = ac.pick_by_role(config, aaud.ADMIN_ROLES, ("IT", "Security"))
+    admin = _campaign_admin(config)
     u = ac.pick_user(config); ip = _tor(config)
     return [_aad(aad._signin(admin, _loc(ip), interactive=True,
                              risk_level="medium", risk_state="atRisk", offset_s=-400)),
@@ -208,7 +242,7 @@ def seq_privesc_global_admin(config):
 
 def seq_mfa_tamper_takeover(config):
     """Defense evasion + takeover: attacker disables MFA for target, resets password, signs in as them."""
-    attacker = ac.pick_user(config); target = ac.pick_user(config); src = _host(); ip = src["ip"]
+    attacker = _campaign_admin(config); target = ac.pick_user(config); src = _host(); ip = src["ip"]
     return [_aad(aad._signin(attacker, src, interactive=True, offset_s=-300)),
             *_graph(aaud.scenario_security_info_disabled(config), attacker, ip, target=target),
             *_graph(aaud.scenario_mfa_state_disabled(config), attacker, ip, target=target),
@@ -223,7 +257,7 @@ def seq_impossible_travel_risky(config):
     """Impossible traveler: success in US then minutes later a high-risk success abroad."""
     u = ac.pick_user(config)
     home = ac.focus_loc() or ac.egress(u)
-    far = _host(random.choice(["SG", "JP", "KR", "RU", "BR", "DE", "FR"]))   # thousands of km away
+    far = ac.focus_loc() or _far_loc()   # ~15,000 km from a US office, minutes later
     s2 = aad._signin(u, far, interactive=True, risk_level="high", risk_state="atRisk", offset_s=-60)
     s2["riskEventTypes_v2"] = ["unlikelyTravel"]
     return [_aad(aad._signin(u, home, interactive=True, offset_s=-600)), _aad(s2)]
@@ -231,7 +265,7 @@ def seq_impossible_travel_risky(config):
 
 def seq_backdoor_user(config):
     """Persistence via new account: admin creates a user and grants it a privileged role; it signs in."""
-    admin = ac.pick_user(config); ip = ac.egress(admin)["ip"]
+    admin = _campaign_admin(config); ip = ac.egress(admin)["ip"]
     backdoor = f"svc-helpdesk@{ac.UPN_DOMAIN}"
     bd = {"username": "svc-helpdesk", "upn": backdoor, "display_name": "Service Helpdesk",
           "department": "IT", "os_type": "Windows", "os_version": "10"}
@@ -243,19 +277,7 @@ def seq_backdoor_user(config):
             _o365(o365._audit("Add user.", admin, ip, target_name=backdoor)),
             _o365(o365._audit("Add member to role.", admin, ip, target_name=backdoor,
                               modified=[{"Name": "Role.DisplayName", "NewValue": "Privileged Role Administrator", "OldValue": ""}])),
-            _aad(aad._signin(bd, _host(), interactive=True, offset_s=-30))]
-
-
-def seq_legacy_auth_bypass(config):
-    """Legacy-auth MFA bypass: repeated legacy-protocol sign-ins (no MFA) succeed to Exchange."""
-    u = ac.pick_user(config); src = _host(); out = []
-    for i in range(6):
-        out.append(_aad(aad._signin(u, src, interactive=True, client_app=random.choice(["IMAP4", "SMTP", "POP3"]),
-                                    resource="Office 365 Exchange Online", success=(i >= 4),
-                                    error_code=(0 if i >= 4 else 50126),
-                                    failure="Invalid username or password.",
-                                    conditional="notApplied", offset_s=-(240 - i * 20))))
-    return out
+            _aad(aad._signin(bd, _loc(_tor(config)), interactive=True, offset_s=-30))]
 
 
 def seq_rogue_tenant_cross_tenant_sync(config):
@@ -263,7 +285,7 @@ def seq_rogue_tenant_cross_tenant_sync(config):
     admin trusts an attacker-controlled external tenant via cross-tenant access + cross-tenant sync,
     inbound B2B users are provisioned from it, one is granted a privileged role, then signs in from
     the rogue tenant. Spans sign-ins, O365 directory audit, and the Graph directory-audit feed."""
-    admin = ac.pick_by_role(config, aaud.ADMIN_ROLES, ("IT", "Security"))
+    admin = _campaign_admin(config)
     ip = _tor(config)
     rogue = ac.rare_tenant()            # one never-seen rogue tenant threaded through every step
     guest_upn = f"intern_{rogue['domain'].split('.')[0]}#EXT#@{ac.UPN_DOMAIN}"
@@ -296,7 +318,7 @@ def seq_rogue_tenant_cross_tenant_sync(config):
 def seq_delegated_admin_partner_takeover(config):
     """GDAP/DAP partner takeover: admin takeover -> an external partner is added and promoted with
     Global Admin over the tenant -> the partner acts (adds a role) -> partner signs in cross-tenant."""
-    admin = ac.pick_by_role(config, aaud.ADMIN_ROLES, ("IT",)); ip = _tor(config)
+    admin = _campaign_admin(config); ip = _tor(config)
     rogue = ac.rare_tenant()
     out = [_aad(aad._signin(admin, _loc(ip), interactive=True, risk_level="high",
                             risk_state="atRisk", offset_s=-700))]
@@ -317,7 +339,7 @@ def seq_delegated_admin_partner_takeover(config):
 def seq_multitenant_org_join(config):
     """Tenant folded into an attacker-run multi-tenant org with inbound identity sync -> members
     provisioned from the attacker tenant (cloud 'rogue forest' persistence)."""
-    admin = ac.pick_by_role(config, aaud.ADMIN_ROLES, ("IT", "Security")); ip = _tor(config)
+    admin = _campaign_admin(config); ip = _tor(config)
     rogue = ac.rare_tenant()
     out = [_aad(aad._signin(admin, _loc(ip), interactive=True, risk_level="high",
                             risk_state="atRisk", offset_s=-1200))]
@@ -334,7 +356,7 @@ def seq_multitenant_org_join(config):
 def seq_cross_tenant_sync_outbound(config):
     """Outbound cross-tenant sync: admin takeover -> outbound B2B + user sync to the rogue tenant ->
     our users are provisioned OUT (user/data exfiltration via the identity fabric)."""
-    admin = ac.pick_by_role(config, aaud.ADMIN_ROLES, ("IT", "Security")); ip = _tor(config)
+    admin = _campaign_admin(config); ip = _tor(config)
     rogue = ac.rare_tenant()
     out = [_aad(aad._signin(admin, _loc(ip), interactive=True, risk_level="high",
                             risk_state="atRisk", offset_s=-1200))]
@@ -346,35 +368,6 @@ def seq_cross_tenant_sync_outbound(config):
         out.append(_o365(o365._audit("Add user.", admin, ip, target_name=v["upn"],
                                      modified=[{"Name": "Source", "NewValue": rogue["domain"] + " (outbound sync)", "OldValue": ""}],
                                      offset_s=-60 + i * 10)))
-    return out
-
-
-def seq_insider_threat(config):
-    """Possible insider threat: a legitimate (non-compromised) employee performs anomalous bulk
-    data collection and sets up exfiltration channels — mass SharePoint/OneDrive downloads, an
-    external sharing invite on sensitive files, an inbox rule forwarding mail to a personal
-    address, and heavy mailbox access. One identity, spanning SharePoint + Exchange feeds."""
-    u = ac.pick_user(config)
-    ext = f"{u['username'].replace('.', '')}@gmail.com"
-    out = []
-    # 1) bulk SharePoint download (mass collection)
-    for i in range(30):
-        out.append(_spo(spo._sp("FileDownloaded", u, site=random.choice(spo._SITES),
-                                offset_s=-(1800 - i * 30))))
-    # 2) OneDrive full-library sync (stage everything locally)
-    out.append(_spo(spo._sp("FileSyncDownloadedFull", u, workload="OneDrive", offset_s=-300)))
-    # 3) external sharing invite on a sensitive file
-    out.append(_spo(spo._sp("SharingInvitationCreated", u, record_type=14,
-                            doc=random.choice(spo._SENSITIVE_DOCS),
-                            extra={"TargetUserOrGroupName": ext, "TargetUserOrGroupType": "Guest",
-                                   "EventData": "<Edit>"}, offset_s=-180)))
-    # 4) inbox rule forwarding mail to a personal address
-    out.append(_exch(exch.admin_cmdlet("New-InboxRule", u,
-                                       exch._param(Name="Personal Archive", ForwardTo=ext,
-                                                   StopProcessingRules="True"),
-                                       target_user=u, offset_s=-120)))
-    # 5) heavy mailbox access
-    out.append(_exch(exch.mail_items_accessed(u, count=12, offset_s=-60)))
     return out
 
 
@@ -396,41 +389,20 @@ def seq_bec_campaign(config):
         _aad(s),
         _o365(o365._audit("User registered security info.", u, ip,
                           modified=[{"Name": "SecurityInfo.Method", "NewValue": "Phone (SMS)", "OldValue": ""}])),
-        _exch(exch.admin_cmdlet("New-InboxRule", u, exch._param(
+        _mfa_registered(u, ip, "OneWaySMS"),
+        # Every mailbox step runs from the takeover IP, so the case groups on it (it split 4 ways).
+        _exch(_from_ip(exch.admin_cmdlet("New-InboxRule", u, exch._param(
             Name=".", SubjectOrBodyContainsWords="invoice;wire;payment;bank;routing",
             ForwardTo=ext, DeleteMessage="True", StopProcessingRules="True"),
-            target_user=u, external=True, offset_s=-600)),
-        _exch(exch.admin_cmdlet("New-TransportRule", u, exch._param(
-            Name="External Archive", BlindCopyTo=ext, Enabled="True"), external=True, offset_s=-500)),
-        _exch(exch.mailbox_action("Send", u, client="OWA",
+            target_user=u, external=True, offset_s=-600), ip)),
+        _exch(_from_ip(exch.admin_cmdlet("New-TransportRule", u, exch._param(
+            Name="External Archive", BlindCopyTo=ext, Enabled="True"), external=True, offset_s=-500), ip)),
+        _exch(_from_ip(exch.mailbox_action("Send", u, client="OWA",
               item={"Subject": "UPDATED WIRE INSTRUCTIONS - action required",
                     "ParentFolder": {"Path": "\\Sent Items"}},
-              extra={"Recipients": [ext], "ExternalAccess": True})),
-        _exch(exch.mail_items_accessed(u, count=14, offset_s=-120)),
+              extra={"Recipients": [ext], "ExternalAccess": True}), ip)),
+        _exch(_from_ip(exch.mail_items_accessed(u, count=14, offset_s=-120), ip)),
     ]
-
-
-def seq_ransomware_campaign(config):
-    """Cloud ransomware / destruction: compromised sign-in -> mass download (staging) -> mass
-    encrypt-in-place (modify) -> mass delete, with DLP matches firing on the bulk movement. Spans
-    sign-ins, SharePoint/OneDrive, and DLP."""
-    u = ac.pick_user(config); ip = _tor(config)
-    out = []
-    s = aad._signin(u, _loc(ip), interactive=True, risk_level="high", risk_state="atRisk", offset_s=-1200)
-    s["riskEventTypes_v2"] = ["anonymizedIPAddress"]
-    out.append(_aad(s))
-    site = random.choice(spo._SITES)
-    for i in range(20):
-        out.append(_spo(spo._sp("FileDownloaded", u, site=site, offset_s=-(1000 - i * 8))))
-    for i in range(30):
-        out.append(_spo(spo._sp("FileModified", u, site=site, offset_s=-(700 - i * 8))))
-    for i in range(30):
-        out.append(_spo(spo._sp(random.choice(["FileDeleted", "FileRecycled"]), u, site=site,
-                                offset_s=-(300 - i * 6))))
-    out.append(_dlp_(dlp._dlp(u, "SharePoint", "PCI DSS", "Cardholder Data - High",
-                              random.sample(dlp._SIT, 2), "High",
-                              ["BlockAccess", "GenerateIncidentReport"], random.randint(50, 400))))
-    return out
 
 
 def seq_oauth_app_abuse(config):
@@ -438,7 +410,7 @@ def seq_oauth_app_abuse(config):
     scopes -> a credential is added to the app -> the app's service principal signs in from a hosting
     ASN -> it enumerates mailboxes and exfiltrates sensitive mail. Spans O365 audit, Graph directory
     audit, sign-ins, and Exchange."""
-    u = ac.pick_by_role(config, aaud.ADMIN_ROLES, ("IT", "Security")); ip = ac.egress(u)["ip"]
+    u = _campaign_admin(config); ip = ac.egress(u)["ip"]
     app = ac.rare_app_name()
     consent = aaud.scenario_consent_risky_app(config)
     for t in consent[0]["targetResources"]:
@@ -468,33 +440,6 @@ def seq_oauth_app_abuse(config):
     out.append(_exch(exch.mailbox_action("Send", u, client="REST",
                item={"Subject": "Export - confidential", "ParentFolder": {"Path": "\\Sent Items"}},
                extra={"Recipients": [ext], "ExternalAccess": True})))
-    return out
-
-
-def seq_stale_account_reactivation(config):
-    """Stale-account reuse: a DEPARTED account (never active in the baseline) is targeted — disabled
-    sign-in attempts, then a successful sign-in from a hosting ASN once re-enabled, a privileged role
-    granted to it, and data access. Uses the identity lifecycle: attackers favor forgotten accounts.
-    Spans sign-ins, O365 directory audit, and SharePoint."""
-    dead = ac.pick_departed_user(config); ip = _tor(config)
-    out = []
-    for i in range(3):   # the account is still disabled -> 50057 failures
-        out.append(_aad(aad._signin(dead, _loc(ip), interactive=True, success=False, error_code=50057,
-                                    failure="The user account is disabled.", conditional="notApplied",
-                                    offset_s=-(900 - i * 30))))
-    # admin (compromised) re-enables + a successful takeover sign-in from a hosting ASN
-    admin = ac.pick_by_role(config, aaud.ADMIN_ROLES, ("IT",))
-    out.append(_o365(o365._audit("Update user.", admin, ac.egress(admin)["ip"], target_name=dead["upn"],
-                                 modified=[{"Name": "AccountEnabled", "NewValue": "True", "OldValue": "False"}])))
-    rec = aad._signin(dead, ac.rare_asn_loc(), interactive=True, ca_result="success",
-                      conditional="success", risk_level="high", risk_state="atRisk", offset_s=-200)
-    rec["riskEventTypes_v2"] = ["anonymizedIPAddress", "unfamiliarFeatures"]
-    out.append(_aad(rec))
-    out.append(_o365(o365._audit("Add member to role.", admin, ac.egress(admin)["ip"], target_name=dead["upn"],
-                                 modified=[{"Name": "Role.DisplayName", "NewValue": "Privileged Role Administrator", "OldValue": ""}])))
-    site = random.choice(spo._SITES)
-    for i in range(12):
-        out.append(_spo(spo._sp("FileDownloaded", dead, site=site, offset_s=-(120 - i * 6))))
     return out
 
 
@@ -553,6 +498,7 @@ def seq_hybrid_onprem_cloud(config, context=None):
     # 4) CLOUD: attacker registers an MFA method on the account (persistence)
     out.append(_o365(o365._audit("User registered security info.", cu, s["ipAddress"],
                                  modified=[{"Name": "SecurityInfo.Method", "NewValue": "Phone (SMS)", "OldValue": ""}])))
+    out.append(_mfa_registered(cu, s["ipAddress"], "OneWaySMS"))
     # 5) CLOUD: mail exfiltration to a never-seen external address
     ext = ac.rare_ext_email()
     out.append(_exch(exch.mailbox_action("Send", cu, client="REST",
@@ -562,57 +508,12 @@ def seq_hybrid_onprem_cloud(config, context=None):
     return out
 
 
-_MAB_APP_ID = "29d9ed98-a469-4536-ade2-f981bc1d605e"   # Microsoft Authentication Broker
-
-
-def seq_rt_to_prt_transition(config):
-    """OAuth token-abuse bridge: RT -> PRT transition (Elastic: 'Entra ID RT to PRT Transition from
-    Same User and Device'). An attacker with a stolen refresh token uses the Microsoft Authentication
-    Broker to mint a Primary Refresh Token, then signs in with that PRT from an UNMANAGED device --
-    both events for the SAME user + device within an hour. This is the genuine cloud-side token
-    transition (OAuth RT->PRT), distinct from the on-prem Kerberos chain.
-
-    Matches the rule's field conditions: step 1 appId = Microsoft Authentication Broker,
-    incomingTokenType=refreshToken, AAD-joined device, session 'unbound'; step 2
-    incomingTokenType=primaryRefreshToken, same deviceId, isManaged not true, resource !=
-    Device Registration Service."""
-    u = ac.pick_user(config)
-    dev_id = ac._stable_guid("dev:" + u["username"])
-    loc = ac.egress(u)
-
-    # Step 1 — refresh-token sign-in via the Microsoft Authentication Broker on the AAD-joined device
-    rt = aad._signin(u, loc, interactive=False, app="Microsoft Authentication Broker",
-                     resource="Microsoft Graph", success=True, offset_s=-1800)
-    rt["appId"] = _MAB_APP_ID
-    rt["incomingTokenType"] = "refreshToken"
-    rt["deviceDetail"] = {"deviceId": dev_id, "displayName": ac.device_name(u),
-                          "operatingSystem": "Windows 10", "browser": "", "isCompliant": True,
-                          "isManaged": True, "trustType": "Azure AD joined"}
-    rt["tokenProtectionStatusDetails"] = {"signInSessionStatus": "unbound",
-                                          "signInSessionStatusCode": 0}
-    rt["userType"] = "member"
-
-    # Step 2 — PRT sign-in from the SAME device, now UNMANAGED (the abuse the rule flags)
-    prt = aad._signin(u, loc, interactive=False, app="Microsoft Office",
-                      resource=random.choice(["Office 365 Exchange Online", "Microsoft Graph",
-                                              "Office 365 SharePoint Online"]),
-                      success=True, risk_level="high", risk_state="atRisk", offset_s=-120)
-    prt["incomingTokenType"] = "primaryRefreshToken"
-    prt["deviceDetail"] = {"deviceId": dev_id, "displayName": ac.device_name(u),
-                           "operatingSystem": "Windows 10", "browser": "", "isCompliant": False,
-                           "isManaged": False, "trustType": "Azure AD joined"}
-    prt["riskEventTypes_v2"] = ["anonymizedIPAddress", "unfamiliarFeatures"]
-    return [_aad(rt), _aad(prt)]
 
 
 SEQUENCES = {
     "hybrid_onprem_cloud": seq_hybrid_onprem_cloud,
-    "rt_to_prt_transition": seq_rt_to_prt_transition,
     "bec_campaign": seq_bec_campaign,
-    "ransomware_campaign": seq_ransomware_campaign,
     "oauth_app_abuse": seq_oauth_app_abuse,
-    "stale_account_reactivation": seq_stale_account_reactivation,
-    "insider_threat": seq_insider_threat,
     "rogue_tenant_cross_tenant_sync": seq_rogue_tenant_cross_tenant_sync,
     "delegated_admin_partner_takeover": seq_delegated_admin_partner_takeover,
     "multitenant_org_join": seq_multitenant_org_join,
@@ -620,13 +521,10 @@ SEQUENCES = {
     "aitm_token_theft": seq_aitm_token_theft,
     "spray_compromise_persist": seq_spray_compromise_persist,
     "golden_saml_federation": seq_golden_saml_federation,
-    "illicit_oauth_consent": seq_illicit_oauth_consent,
-    "sp_credential_abuse": seq_sp_credential_abuse,
     "privesc_global_admin": seq_privesc_global_admin,
     "mfa_tamper_takeover": seq_mfa_tamper_takeover,
     "impossible_travel_risky": seq_impossible_travel_risky,
     "backdoor_user": seq_backdoor_user,
-    "legacy_auth_bypass": seq_legacy_auth_bypass,
 }
 
 

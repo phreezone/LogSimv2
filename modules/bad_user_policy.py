@@ -127,10 +127,9 @@ EXCLUDED = {
     },
     "Identity Threat Campaigns": {
         # stories that start with the account taken over from outside, or other actors
-        "hybrid_onprem_cloud", "bec_campaign", "ransomware_campaign", "stale_account_reactivation",
-        "aitm_token_theft", "spray_compromise_persist", "sp_credential_abuse",
-        "mfa_tamper_takeover", "impossible_travel_risky", "legacy_auth_bypass",
-        "rt_to_prt_transition",
+        "hybrid_onprem_cloud", "bec_campaign",
+        "aitm_token_theft", "spray_compromise_persist",
+        "mfa_tamper_takeover", "impossible_travel_risky",
     },
     "Infoblox NIOS": {
         "DHCP_STARVATION",                                                 # not a user action

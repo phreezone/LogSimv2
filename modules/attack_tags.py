@@ -532,20 +532,13 @@ OVERRIDES: dict[str, dict[str, list[str]]] = {
     # Multi-stage identity campaigns: the stage that defines each one comes first.
     "azuread_campaigns": {
         "hybrid_onprem_cloud": ["T1556.007", "T1078.004"],
-        "rt_to_prt_transition": ["T1550.001", "T1528"],
         "bec_campaign": ["T1566.002", "T1114.003"],
-        "ransomware_campaign": ["T1486", "T1078.004"],
         "oauth_app_abuse": ["T1528"],
-        "stale_account_reactivation": ["T1078.004"],
-        "insider_threat": ["T1567.002", "T1530"],
         "spray_compromise_persist": ["T1110.003", "T1098"],
         "golden_saml_federation": ["T1606.002", "T1484.002"],
-        "illicit_oauth_consent": ["T1528"],
-        "sp_credential_abuse": ["T1098.001"],
         "privesc_global_admin": ["T1098.003"],
         "mfa_tamper_takeover": ["T1556.006"],
         "backdoor_user": ["T1136.003"],
-        "legacy_auth_bypass": ["T1078.004"],
     },
     "okta_sso": {
         "impersonation": ["T1550.004"],       # Okta session impersonation: a hijacked session
