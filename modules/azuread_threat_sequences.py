@@ -36,18 +36,9 @@ DLP_SRC, DLP_INT = dlp.SOURCE_IDENTIFIER, dlp.INTEGRATION_IDENTIFIER
 # and the harness route a WIN_SRC tuple's record (a windows event dict) through the WEC path.
 WIN_SRC, WIN_INT = "__wec__", "logsim:windows"
 
-def _home_us():
-    """The admin's ordinary sign-in location -- the target's own machine in Bad User mode."""
-    return ac.focus_loc() or HOME_US
-
-
-RISKY_IPS = ["185.220.101.34", "45.148.10.92", "193.218.118.158", "171.25.193.78"]
-# A DigitalOcean Singapore block (verified origin + GeoLite location, 2026-10-22); the previous
-# 103.21.244.12 is Cloudflare anycast with no country at all.
-FOREIGN = {"ip": "128.199.116.12", "city": "Singapore", "state": "", "countryOrRegion": "SG",
-           "geoCoordinates": {"latitude": 1.29, "longitude": 103.85}}
-HOME_US = {"ip": "108.245.61.200", "city": "Columbus", "state": "Ohio", "countryOrRegion": "US",
-           "geoCoordinates": {"latitude": 39.96, "longitude": -82.99}}
+# Attacker sources are drawn per run (_tor: live Tor exits; _host: fresh hosting/VPS IPs). The old
+# fixed RISKY_IPS / HOME_US (108.245.61.200, the lab's real egress) / FOREIGN were shared by every
+# run, which merged unrelated runs into one case; they are gone on purpose.
 
 
 def _tor(config):
@@ -56,10 +47,29 @@ def _tor(config):
     except ImportError:  # pragma: no cover - script-style import
         from tor_enrichment import live_tor_nodes
     nodes = live_tor_nodes(config)
-    if nodes:
+    if nodes and not ac.focus_loc():
         n = random.choice(nodes)
         return n.get("ip") if isinstance(n, dict) else n
-    return ac.attacker_ip(RISKY_IPS)
+    # No live list (or Bad User mode): a fresh hosting address, not one of the static RISKY_IPS,
+    # which every run shared and so merged unrelated runs into one case.
+    return _host()["ip"]
+
+
+# Rough country centres for a hosting block's sign-in location (rare_asn_loc gives the country only).
+_CC_GEO = {"US": (39.0, -97.0), "DE": (51.2, 10.4), "FR": (46.6, 2.2), "RU": (55.8, 37.6),
+           "NL": (52.4, 4.9), "JP": (35.7, 139.7), "SG": (1.29, 103.85), "KR": (37.6, 127.0),
+           "GB": (51.5, -0.1), "IT": (41.9, 12.5), "BR": (-23.5, -46.6), "MD": (47.0, 28.9),
+           "CA": (43.7, -79.4)}
+
+
+def _host(country=None):
+    """Sign-in location on never-seen hosting/VPS infrastructure, one fresh IP per call: where
+    attackers mostly operate, and what the 'first SSO access from ASN' / 'suspicious tunnel
+    operator' analytics key on. Each run gets new infrastructure, so runs do not merge."""
+    loc = dict(ac.rare_asn_loc(country=country))
+    lat, lon = _CC_GEO.get(loc.get("countryOrRegion"), (0, 0))
+    loc["geoCoordinates"] = {"latitude": lat, "longitude": lon}
+    return loc
 
 
 def _loc(ip, city="Unknown", country="US", lat=0, lon=0):
@@ -91,6 +101,24 @@ def _dlp_(rec):
     return (DLP_SRC, DLP_INT, rec)
 
 
+def _graph(records, actor, ip, target=None):
+    """Graph directory-audit records (msft_azure_ad_audit_raw, plus the Event Hub AuditLogs copy)
+    re-attributed to the campaign's own actor/IP and, if given, its target user. The identity
+    analytics here (federation, unverified domain, admin consent, role escalation, PIM, MFA) read
+    this feed, not the O365 Management Activity copy, so a campaign's admin step needs both."""
+    out = []
+    for rec in records:
+        rec["initiatedBy"] = aaud.by_user(actor, ip)
+        rec["additionalDetails"] = [aaud._ua(actor) if d.get("key") == "User-Agent" else d
+                                    for d in rec.get("additionalDetails") or []]
+        if target is not None:
+            rec["targetResources"] = [aaud.t_user(target, t.get("modifiedProperties"))
+                                      if t.get("type") == "User" else t
+                                      for t in rec.get("targetResources") or []]
+        out.append(_aaud(rec))
+    return out
+
+
 def _win(rec):
     """Wrap an on-prem Windows event DICT for the WEC transport (rendered to XML at fire time)."""
     return (WIN_SRC, WIN_INT, rec)
@@ -111,14 +139,14 @@ def seq_aitm_token_theft(config):
 
 def seq_spray_compromise_persist(config):
     """Password spray (Medium) -> success -> attacker adds MFA method (persistence)."""
-    ip = ac.attacker_ip(RISKY_IPS); out = []
+    src = _host(); ip = src["ip"]; out = []
     for i in range(10):
         v = ac.pick_user(config)
-        out.append(_aad(aad._signin(v, _loc(ip), interactive=True, success=False, error_code=50126,
+        out.append(_aad(aad._signin(v, src, interactive=True, success=False, error_code=50126,
                                     failure="Invalid username or password.", conditional="notApplied",
                                     offset_s=-(300 - i * 10))))
     victim = ac.pick_user(config)
-    out.append(_aad(aad._signin(victim, _loc(ip), interactive=True, offset_s=-30)))
+    out.append(_aad(aad._signin(victim, src, interactive=True, offset_s=-30)))
     out.append(_o365(o365._audit("User registered security info.", victim, ip,
                                  modified=[{"Name": "SecurityInfo.Method", "NewValue": "Mobile app notification", "OldValue": ""}])))
     return out
@@ -126,20 +154,28 @@ def seq_spray_compromise_persist(config):
 
 def seq_golden_saml_federation(config):
     """Federation backdoor (T1484 Domain/Tenant Policy Modification): admin -> set federation -> add domain."""
-    admin = ac.pick_user(config); ip = _home_us()["ip"]
-    return [_aad(aad._signin(admin, _home_us(), interactive=True, ca_result="success", offset_s=-400)),
+    admin = ac.pick_by_role(config, aaud.ADMIN_ROLES, ("IT", "Security"))
+    home = ac.focus_loc() or ac.egress(admin); ip = home["ip"]
+    dom = ac.rare_domain(kind="federation")
+    return [_aad(aad._signin(admin, home, interactive=True, ca_result="success", offset_s=-400)),
+            *_graph(aaud.scenario_federated_domain_backdoor(config, dom=dom), admin, ip),
             _o365(o365._audit("Set federation settings on domain.", admin, ip, target_name=ac.UPN_DOMAIN,
                               modified=[{"Name": "IssuerUri", "NewValue": "http://any.sts/adfs/services/trust", "OldValue": ""},
                                         {"Name": "TokenSigningCertificate", "NewValue": "<attacker-cert-thumbprint>", "OldValue": "<orig>"}])),
-            _o365(o365._audit("Add unverified domain.", admin, ip,
-                              target_name=ac.rare_domain(kind="federation")))]
+            _o365(o365._audit("Add unverified domain.", admin, ip, target_name=dom))]
 
 
 def seq_illicit_oauth_consent(config):
     """Consent-phishing: user consents a malicious app risky scopes -> the app (SP) reads mail/files."""
     u = ac.pick_user(config); ip = ac.egress(u)["ip"]
-    app_loc = _loc(ac.attacker_ip(RISKY_IPS))
+    app_loc = _host()
+    consent = aaud.scenario_consent_risky_app(config)
+    for t in consent[0]["targetResources"]:
+        for m in t.get("modifiedProperties") or []:
+            if m["displayName"] in ("ConsentContext.IsAdminConsent", "ConsentContext.OnBehalfOfAll"):
+                m["newValue"] = aaud._enc("False")
     return [_aad(aad._signin(u, ac.egress(u), interactive=True, app="My Apps", offset_s=-300)),
+            *_graph(consent, u, ip),
             _o365(o365._audit("Consent to application.", u, ip, target_name=ac.rare_app_name(),
                               modified=[{"Name": "ConsentContext.IsAdminConsent", "NewValue": "False", "OldValue": ""},
                                         {"Name": "ConsentAction.Permissions", "NewValue": "Mail.Read Files.ReadWrite.All offline_access", "OldValue": ""}])),
@@ -150,38 +186,47 @@ def seq_sp_credential_abuse(config):
     """Service-principal credential add (Medium persistence) -> SP signs in from new IP."""
     admin = ac.pick_user(config); ip = ac.egress(admin)["ip"]
     return [_aad(aad._signin(admin, ac.egress(admin), interactive=True, ca_result="success", offset_s=-300)),
+            *_graph(aaud.scenario_app_credential_added(config), admin, ip),
             _o365(o365._audit("Add service principal credentials.", admin, ip, target_name="LogSim Reporting App",
                               modified=[{"Name": "KeyDescription", "NewValue": "[KeyType=AsymmetricX509Cert]", "OldValue": ""}])),
-            _aad(aad._sp_signin(_loc(ac.attacker_ip(RISKY_IPS))))]
+            _aad(aad._sp_signin(_host()))]
 
 
 def seq_privesc_global_admin(config):
     """Privilege escalation: compromised user -> granted Global Admin -> PIM MFA requirement removed."""
-    u = ac.pick_user(config); ip = _loc(ac.attacker_ip(RISKY_IPS))["ip"]
-    return [_aad(aad._signin(ac.pick_user(config), _loc(ac.attacker_ip(RISKY_IPS)), interactive=True,
+    admin = ac.pick_by_role(config, aaud.ADMIN_ROLES, ("IT", "Security"))
+    u = ac.pick_user(config); ip = _tor(config)
+    return [_aad(aad._signin(admin, _loc(ip), interactive=True,
                              risk_level="medium", risk_state="atRisk", offset_s=-400)),
-            _o365(o365._audit("Add member to role.", ac.pick_user(config), ip, target_name=u["upn"],
+            *_graph(aaud.scenario_admin_role_add(config), admin, ip, target=u),
+            *_graph(aaud.scenario_pim_role_settings_change(config), admin, ip),
+            _o365(o365._audit("Add member to role.", admin, ip, target_name=u["upn"],
                               modified=[{"Name": "Role.DisplayName", "NewValue": "Global Administrator", "OldValue": ""}])),
-            _o365(o365._audit("Update role setting in PIM.", u, ip, target_name="Global Administrator",
+            _o365(o365._audit("Update role setting in PIM.", admin, ip, target_name="Global Administrator",
                               modified=[{"Name": "RequireMfaOnActivation", "NewValue": "False", "OldValue": "True"}]))]
 
 
 def seq_mfa_tamper_takeover(config):
     """Defense evasion + takeover: attacker disables MFA for target, resets password, signs in as them."""
-    attacker = ac.pick_user(config); target = ac.pick_user(config); ip = _loc(ac.attacker_ip(RISKY_IPS))["ip"]
-    return [_aad(aad._signin(attacker, _loc(ip), interactive=True, offset_s=-300)),
+    attacker = ac.pick_user(config); target = ac.pick_user(config); src = _host(); ip = src["ip"]
+    return [_aad(aad._signin(attacker, src, interactive=True, offset_s=-300)),
+            *_graph(aaud.scenario_security_info_disabled(config), attacker, ip, target=target),
+            *_graph(aaud.scenario_mfa_state_disabled(config), attacker, ip, target=target),
+            *_graph(aaud.scenario_account_unlock_password_reset(config), attacker, ip, target=target),
             _o365(o365._audit("Disable Strong Authentication.", attacker, ip, target_name=target["upn"],
                               modified=[{"Name": "StrongAuthenticationRequirement", "NewValue": "[]", "OldValue": "[{\"State\":\"Enforced\"}]"}])),
             _o365(o365._audit("Reset user password.", attacker, ip, target_name=target["upn"])),
-            _aad(aad._signin(target, _loc(ip), interactive=True, offset_s=-30))]
+            _aad(aad._signin(target, src, interactive=True, offset_s=-30))]
 
 
 def seq_impossible_travel_risky(config):
     """Impossible traveler: success in US then minutes later a high-risk success abroad."""
     u = ac.pick_user(config)
-    s2 = aad._signin(u, FOREIGN, interactive=True, risk_level="high", risk_state="atRisk", offset_s=-60)
+    home = ac.focus_loc() or ac.egress(u)
+    far = _host(random.choice(["SG", "JP", "KR", "RU", "BR", "DE", "FR"]))   # thousands of km away
+    s2 = aad._signin(u, far, interactive=True, risk_level="high", risk_state="atRisk", offset_s=-60)
     s2["riskEventTypes_v2"] = ["unlikelyTravel"]
-    return [_aad(aad._signin(u, _home_us(), interactive=True, offset_s=-600)), _aad(s2)]
+    return [_aad(aad._signin(u, home, interactive=True, offset_s=-600)), _aad(s2)]
 
 
 def seq_backdoor_user(config):
@@ -191,17 +236,21 @@ def seq_backdoor_user(config):
     bd = {"username": "svc-helpdesk", "upn": backdoor, "display_name": "Service Helpdesk",
           "department": "IT", "os_type": "Windows", "os_version": "10"}
     return [_aad(aad._signin(admin, ac.egress(admin), interactive=True, ca_result="success", offset_s=-500)),
+            _aaud(aaud.audit("Add user", "UserManagement", "Core Directory", "Add", aaud.by_user(admin, ip),
+                             [aaud.t_user(bd, aaud._add_user_mods(backdoor, bd["display_name"]))],
+                             [aaud._ua(admin)], offset_s=-400)),
+            *_graph(aaud.scenario_admin_role_add(config), admin, ip, target=bd),
             _o365(o365._audit("Add user.", admin, ip, target_name=backdoor)),
             _o365(o365._audit("Add member to role.", admin, ip, target_name=backdoor,
                               modified=[{"Name": "Role.DisplayName", "NewValue": "Privileged Role Administrator", "OldValue": ""}])),
-            _aad(aad._signin(bd, _loc(ac.attacker_ip(RISKY_IPS)), interactive=True, offset_s=-30))]
+            _aad(aad._signin(bd, _host(), interactive=True, offset_s=-30))]
 
 
 def seq_legacy_auth_bypass(config):
     """Legacy-auth MFA bypass: repeated legacy-protocol sign-ins (no MFA) succeed to Exchange."""
-    u = ac.pick_user(config); ip = ac.attacker_ip(RISKY_IPS); out = []
+    u = ac.pick_user(config); src = _host(); out = []
     for i in range(6):
-        out.append(_aad(aad._signin(u, _loc(ip), interactive=True, client_app=random.choice(["IMAP4", "SMTP", "POP3"]),
+        out.append(_aad(aad._signin(u, src, interactive=True, client_app=random.choice(["IMAP4", "SMTP", "POP3"]),
                                     resource="Office 365 Exchange Online", success=(i >= 4),
                                     error_code=(0 if i >= 4 else 50126),
                                     failure="Invalid username or password.",
@@ -389,11 +438,15 @@ def seq_oauth_app_abuse(config):
     scopes -> a credential is added to the app -> the app's service principal signs in from a hosting
     ASN -> it enumerates mailboxes and exfiltrates sensitive mail. Spans O365 audit, Graph directory
     audit, sign-ins, and Exchange."""
-    u = ac.pick_user(config); ip = ac.egress(u)["ip"]
+    u = ac.pick_by_role(config, aaud.ADMIN_ROLES, ("IT", "Security")); ip = ac.egress(u)["ip"]
     app = ac.rare_app_name()
+    consent = aaud.scenario_consent_risky_app(config)
+    for t in consent[0]["targetResources"]:
+        t["displayName"] = app; t["id"] = ac._stable_guid(f"ServicePrincipal:{app}")
     out = [
+        *_graph(consent, u, ip),
         _o365(o365._audit("Consent to application.", u, ip, target_name=app,
-                          modified=[{"Name": "ConsentContext.IsAdminConsent", "NewValue": "False", "OldValue": ""},
+                          modified=[{"Name": "ConsentContext.IsAdminConsent", "NewValue": "True", "OldValue": ""},
                                     {"Name": "ConsentAction.Permissions",
                                      "NewValue": "Mail.Read Mail.ReadWrite Files.ReadWrite.All offline_access",
                                      "OldValue": ""}])),
