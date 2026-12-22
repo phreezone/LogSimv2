@@ -68,6 +68,7 @@
 # cross-checked against those rows.  No real IPs/users/hosts are copied in — shapes only.
 
 import random
+import threading
 import time
 import uuid
 import hashlib
@@ -1911,12 +1912,14 @@ def _rare_ext(config, seed=None):
     return dom, _rare_answer(dom, seed)
 
 
-def _sim_large_upload(config, session_context, app, dpt, size_mb=(300, 700), actor=None, end=None):
+def _sim_large_upload(config, session_context, app, dpt, size_mb=(300, 700), actor=None, end=None,
+                      dest=None, size_bytes=None):
+    """dest=(domain, ip) pins the destination (a scenario's exfil target); size_bytes the size."""
     src, user, shost = actor or _threat_actor(config, session_context)
     # One 300-700 MB session: the size of the Check Point uploads that fire Large Upload
     # (HTTPS) in this tenant ("uploaded 347.2MB ... over 1 sessions"); 5-100 MB is under
     # the threshold and multi-GB is not what fired.
-    size = random.randint(*size_mb) * 1024 * 1024
+    size = size_bytes or random.randint(*size_mb) * 1024 * 1024
     kw = dict(suser=user, shost=shost, bytes_sent=size, bytes_received=random.randint(2000, 50000),
               duration_s=random.randint(300, 1200), ts=end)
     if app == "ssl":
@@ -1928,7 +1931,8 @@ def _sim_large_upload(config, session_context, app, dpt, size_mb=(300, 700), act
         cat = "unknown" if is_tail else "online-storage-and-backup"
         print(f"    - PAN NGFW simulating: large upload (ssl) {src} -> {dom}:{dpt} {size//(1024*1024)}MB")
         return _web(config, src, dst, dpt, app, dom, path=path, url_cat=cat, **kw)
-    dom, dst = _rare_ext(config, f"up|{app}|{user}")
+    dom, dst = dest if dest and dest[1] else _rare_ext(config, f"up|{app}|{user}")
+    dom = dom or dst
     print(f"    - PAN NGFW simulating: large upload ({app}) {src} -> {dom}:{dpt} {size//(1024*1024)}MB")
     return [_conn(config, src, dst, dpt, app, dhost=dom, url_cat="online-storage-and-backup", **kw)]
 
@@ -3237,13 +3241,38 @@ _CLIENT_UAS = ["python-requests/2.31.0", "curl/8.4.0", "Go-http-client/1.1",
 _PROBE_PATHS = ["/", "/login", "/api/v1/auth", "/index.jsp", "/admin", "/manager/html", "/actuator/health"]
 
 
+# A scenario's web attack pins the attacker and the attacked server (scenario_web_exploit).
+_INBOUND_PIN = threading.local()
+
+# Signatures a scenario's web exploit trips: each has raised native PAN NGFW alerts here.
+SCENARIO_WEB_EXPLOITS = {
+    "log4j":   "log4j",    # Apache Log4j Remote Code Execution Vulnerability(92046)
+    "cmd_injection": ("t94248", "t97291"),   # Chamilo / Ivanti Sentry Command Injection
+}
+
+
+def scenario_web_exploit(config, session_context, kind, attacker_ip, server_ip):
+    """Threat logs for a scenario's web exploit, from its attacker to its web server: the
+    native PAN NGFW alert (a vendor alert, not a correlation rule) for steps whose Apache logs
+    have no analytic. kind: a SCENARIO_WEB_EXPLOITS key."""
+    key = SCENARIO_WEB_EXPLOITS[kind]
+    key = random.choice(key) if isinstance(key, tuple) else key
+    _INBOUND_PIN.attacker, _INBOUND_PIN.server = attacker_ip, server_ip
+    try:
+        if key in _CURATED_SIG_EVENTS:
+            return curated_sig_event(config, session_context, key)
+        return tenant_sig_event(config, key)
+    finally:
+        _INBOUND_PIN.attacker = _INBOUND_PIN.server = None
+
+
 def _inbound_threat(config, key, app, ports, actions, *, proto="tcp", n=(3, 8), rule="Allow-Inbound-Web",
                     cleartext_web=False, threat_only=False, misc=None):
     """An internet attacker repeatedly tripping signature `key` against a published DMZ server
     (untrust -> dmz). Web exploits ride cleartext HTTP so PAN can see the request (it cannot
     inspect undecrypted TLS), and carry the request path in `misc` and the client User-Agent."""
-    attacker = rare_external_ip()
-    dst = random.choice(_dmz_servers(config))
+    attacker = getattr(_INBOUND_PIN, "attacker", None) or rare_external_ip()
+    dst = getattr(_INBOUND_PIN, "server", None) or random.choice(_dmz_servers(config))
     dname = resolver.internal_fqdn(config, dst)
     now = time.time()
     count = random.randint(*n)
@@ -3875,7 +3904,20 @@ def generate_log(config, scenario=None, threat_level="Realistic", benign_only=Fa
                                               dst_ip=context.get("dst_ip")),
                     _EVENT_DISPLAY_NAMES.get("server_outbound_http", "server_outbound_http"))
         if scenario_event in ("LARGE_EGRESS",):
-            return _sim_large_upload_https(config, session_context), "large_upload_https"
+            # The scenario's bulk exfil, from its victim to its pinned destination, as one
+            # 300-700 MB generic-port session ("Large Upload (Generic)"; HTTPS has not fired).
+            from modules.session_utils import scenario_exfil_shape, identity_for_ip
+            ctx = context or {}
+            actor = None
+            if ctx.get("src_ip"):
+                u, h = (ctx.get("user"), ctx.get("hostname"))
+                if not u:
+                    u, h = identity_for_ip(session_context, ctx["src_ip"])
+                actor = (ctx["src_ip"], u or "", h)
+            port, size = scenario_exfil_shape(ctx)
+            return (_sim_large_upload(config, session_context, "unknown-tcp", port, actor=actor,
+                                      dest=(ctx.get("domain"), ctx.get("dst_ip")), size_bytes=size),
+                    "large_upload_generic")
         if scenario_event in _THREAT_DISPATCH or scenario_event.lower() in _THREAT_DISPATCH:
             return _generate_threat_log(config, session_context, forced_event=scenario_event)
 

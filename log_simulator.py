@@ -1809,6 +1809,22 @@ def _scenario_tor_exit(config):
         return None
 
 
+def _pan_web_exploit(modules, config, session_context, kind, attacker_ip, server_ip, label):
+    """PAN NGFW threat logs for a scenario's web exploit, attacker -> web server.
+
+    Apache data has no analytic, so a web attack is otherwise visible only through correlation
+    rules. The native PAN NGFW alert for the same exploit (Log4j 92046, command injection) is a
+    vendor alert, and it maps the attacker IP the Apache rules also carry."""
+    pan = modules.get("Palo Alto Networks NGFW")
+    if not pan or not hasattr(pan, "scenario_web_exploit"):
+        print(f"{label} PAN NGFW: skipped (module not loaded).")
+        return
+    print(f"{label} PAN NGFW: {kind} threat logs {attacker_ip} -> {server_ip}...")
+    logs = pan.scenario_web_exploit(config, session_context, kind, attacker_ip, server_ip)
+    if logs:
+        process_and_send(logs, pan, config, f"web_exploit_{kind}")
+
+
 def _entra_tor_signin(modules, config, user, tor_ip, label):
     """Entra ID sign-in for `user` from `tor_ip` -> "A successful SSO sign-in from TOR".
 
@@ -2389,11 +2405,12 @@ def run_insider_threat_scenario(modules, config):
         time.sleep(2)
 
         # STEP 6 — large outbound transfer from the insider workstation.
-        # Deterministically use Cisco ASA (rule-aligned dataset, rich XDM); bytes
-        # exceed the ASA exfil rule's 50MB threshold. Firepower/Check Point fallback.
+        # Deterministically use Cisco ASA (rule-aligned dataset, rich XDM). The default
+        # LARGE_EGRESS session (300-700 MB, non-web port) is over the ASA exfil rule's 50 MB
+        # and raises "Large Upload (Generic)" as well. Firepower/Check Point fallback.
         if asa_module and hasattr(asa_module, "generate_log"):
             print("[STEP 6] Cisco ASA: Large outbound transfer from insider workstation...")
-            asa_ctx = {**base_ctx, "src_ip": insider_ip, "bytes": random.randint(50000000, 200000000)}
+            asa_ctx = {**base_ctx, "src_ip": insider_ip}
             result = asa_module.generate_log(config, scenario_event="LARGE_EGRESS", context=asa_ctx)
             if isinstance(result, tuple):
                 log_content, event_name = result
@@ -2413,7 +2430,7 @@ def run_insider_threat_scenario(modules, config):
                 process_and_send(log_content, fp_module, config, event_name)
         elif cp_module and hasattr(cp_module, "generate_log"):
             print("[STEP 6] Check Point: Large outbound transfer from insider workstation...")
-            cp_ctx = {**base_ctx, "src_ip": insider_ip, "bytes": random.randint(50000000, 200000000)}
+            cp_ctx = {**base_ctx, "src_ip": insider_ip}
             result = cp_module.generate_log(config, scenario_event="LARGE_EGRESS", context=cp_ctx)
             if isinstance(result, tuple):
                 log_content, event_name = result
@@ -2588,10 +2605,12 @@ def run_dns_c2_killchain_scenario(all_modules, config):
         victim_ip   = victim_info.get("ip", "192.168.1.50")
         victim_host = victim_info.get("hostname", "CORP-WS-001")
         victim_mac  = host_mac(victim_host)
+        victim_user = victim_info.get("username")
     else:
         victim_ip   = f"192.168.1.{random.randint(10, 200)}"
         victim_host = "CORP-WS-001"
         victim_mac  = host_mac(victim_host)
+        victim_user = None
 
     c2_domain_1 = random.choice(config.get('infoblox_threats', {}).get('malicious_domains', ['blocked-c2.ru']))
     c2_domain_3 = _threat_domains().pick(config, family="new_c2")  # new infra, not yet blocked at DNS
@@ -2643,7 +2662,8 @@ def run_dns_c2_killchain_scenario(all_modules, config):
 
         print(f"[STEP 5] All firewall modules: Security Intel block on C2 domain...")
         _send_to_all_fw(fw_modules, "THREAT_BLOCK", config,
-                        {**base_ctx, "src_ip": victim_ip}, "[STEP 5]")
+                        {**base_ctx, "src_ip": victim_ip, "user": victim_user,
+                         "hostname": victim_host}, "[STEP 5]")
         time.sleep(1)
 
         # Steps 6 and 7 are ONE story: the name resolves, then the implant
@@ -2656,8 +2676,9 @@ def run_dns_c2_killchain_scenario(all_modules, config):
         time.sleep(1)
 
         print(f"[STEP 7] All firewall modules: Outbound connection to {c2_ip_3} ({c2_domain_3})...")
+        # The victim's user and host ride along: every firewall names the same person.
         _send_to_all_fw(fw_modules, "LARGE_EGRESS", config,
-                        {**base_ctx, "src_ip": victim_ip,
+                        {**base_ctx, "src_ip": victim_ip, "user": victim_user, "hostname": victim_host,
                          "domain": c2_domain_3, "dst_ip": c2_ip_3}, "[STEP 7]")
 
     except Exception as e:
@@ -2991,6 +3012,9 @@ def run_web_app_compromise_scenario(modules, config):
         if log_content:
             process_and_send(log_content, httpd_module, config, event_name)
         time.sleep(2)
+
+        _pan_web_exploit(modules, config, session_context, "cmd_injection", attacker_ip, server_ip, "[STEP 3b]")
+        time.sleep(1)
 
         print(f"[STEP 4] All firewall modules: Anomalous outbound connection from server IP (post-exploit beacon)...")
         _send_to_all_fw(fw_modules, "server_outbound_http", config,
@@ -3330,6 +3354,14 @@ def run_ransomware_precursor_scenario(modules, config):
         # (they ran as the first IAMUser in the config, dev-svc-01, every time).
         _aws_victims = _aws_profiles(session_context)
         victim_info = random.choice(_aws_victims) if _aws_victims else get_random_user(session_context)
+        # A session_context profile has no flat ip/hostname: without this the run invented
+        # a 10.x source that no firewall could attribute, so each one named someone else.
+        if victim_info and not victim_info.get("ip"):
+            from modules.session_utils import get_user_by_name
+            _name = next((u for u, p in session_context.items() if p is victim_info), None)
+            _flat = get_user_by_name(session_context, _name, "workstation") if _name else None
+            if _flat:
+                victim_info = {**victim_info, **_flat}
     except Exception:
         session_context = {}
         victim_info = None
@@ -3338,9 +3370,11 @@ def run_ransomware_precursor_scenario(modules, config):
         victim_email = victim_info.get("email", "victim@examplecorp.com")
         victim_user  = victim_info.get("username", "victim.user")
         victim_ip    = victim_info.get("ip", f"10.{random.randint(1,10)}.{random.randint(1,254)}.{random.randint(2,254)}")
+        victim_host  = victim_info.get("hostname")
     else:
         victim_email = "victim@examplecorp.com"
         victim_user  = "victim.user"
+        victim_host  = None
         victim_ip    = f"10.{random.randint(1,10)}.{random.randint(1,254)}.{random.randint(2,254)}"
 
     attacker_ip = f"{random.choice([45,52,91,104,185,193])}.{random.randint(1,254)}.{random.randint(1,254)}.{random.randint(1,254)}"
@@ -3435,11 +3469,12 @@ def run_ransomware_precursor_scenario(modules, config):
             print("[STEP 6-7] AWS module not loaded — skipping defense evasion steps.")
 
         print(f"[STEP 8] All firewall modules: Large egress sessions (data staging before encryption)...")
-        # > 50 MB is the step's definition (docs, and the ASA egress rules). Unpinned,
-        # ASA's LARGE_EGRESS draws 20-50 MB and the step never crossed it.
+        # > 50 MB is the step's definition (docs, and the ASA egress rules). The default
+        # LARGE_EGRESS session is 300-700 MB on a non-web port: over that, and the size and
+        # shape of the uploads that raise "Large Upload (Generic)".
         _send_to_all_fw(fw_modules, "LARGE_EGRESS", config,
-                        {**base_ctx, "src_ip": victim_ip,
-                         "bytes": random.randint(60_000_000, 200_000_000)}, "[STEP 8]")
+                        {**base_ctx, "src_ip": victim_ip, "user": victim_user,
+                         "hostname": victim_host}, "[STEP 8]")
 
     except Exception as e:
         print(f"\nAn error occurred during scenario execution: {e}")
@@ -3831,6 +3866,8 @@ def run_server_breach_cloud_scenario(all_modules, config):
                                                  "server_ip": server_ip}),
               httpd_module, "malicious_payload")
         time.sleep(2)
+        _pan_web_exploit(all_modules, config, session_context, "cmd_injection", attacker_ip, server_ip, "[STEP 3b]")
+        time.sleep(1)
 
         # STEP 4 — Reverse shell: anomalous outbound from the server to the attacker.
         if fw_modules:
@@ -4044,6 +4081,7 @@ def run_perimeter_intrusion_scenario(all_modules, config):
                                             context={"session_context": session_context, "src_ip": attacker_ip,
                                                      "server_ip": web_ip}),
                   httpd_module, "malicious_payload")
+        _pan_web_exploit(all_modules, config, session_context, "log4j", attacker_ip, web_ip, "[STEP 5b]")
 
     except Exception as e:
         print(f"\nAn error occurred during scenario execution: {e}")

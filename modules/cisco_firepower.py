@@ -4286,6 +4286,14 @@ def generate_log(config, scenario=None, threat_level="Realistic",
             user, src_ip, shost = _get_user_and_ip(config, session_context)
             if context.get('src_ip'):
                 src_ip = context['src_ip']
+                # Whoever holds that address, not the random user drawn above.
+                try:
+                    from modules.session_utils import identity_for_ip
+                except ImportError:  # pragma: no cover - script-style import
+                    from session_utils import identity_for_ip
+                _u, _h = identity_for_ip(session_context, src_ip)
+                if _u:
+                    user, shost = _u, _h or shost
             # The scenario's victim, so the session stitches to them (suser/shost), not
             # to a random user who happens to be logged against the victim's address.
             if context.get('user'):
@@ -4298,7 +4306,12 @@ def generate_log(config, scenario=None, threat_level="Realistic",
                     dest_ip = rand_ip_from_network(ip_network(dest.get("ip_range", "154.53.224.0/24"), strict=False))
                 except (AddressValueError, ValueError):
                     dest_ip = _random_external_ip()
-            bytes_sent  = context.get('bytes', random.randint(50_000_000, 200_000_000))
+            try:
+                from modules.session_utils import scenario_exfil_shape
+            except ImportError:  # pragma: no cover - script-style import
+                from session_utils import scenario_exfil_shape
+            # One 300-700 MB session on a non-web port: "Large Upload (Generic)".
+            exfil_port, bytes_sent = scenario_exfil_shape(context)
             mb_str      = f"{bytes_sent // 1_048_576} MB"
             duration_ms = random.randint(30_000, 900_000)
             start_ms, end_ms = _conn_timing(duration_ms)
@@ -4306,8 +4319,8 @@ def generate_log(config, scenario=None, threat_level="Realistic",
             fields = _base_fields(config, src_ip, user, shost)
             fields.update({
                 "_sig_id": SIG_IDS["CONNECTION"],
-                "act": "Allow", "app": "SSL",
-                "dst": dest_ip, "dpt": 443,
+                "act": "Allow", "app": "Unknown",
+                "dst": dest_ip, "dpt": exfil_port,
                 "cs1": _ac_policy(config),   "cs1Label": "fwPolicy",
                 "cs2": "Allow_Outbound_Web", "cs2Label": "fwRule",
                 "cefSeverity": "3",  # Cisco: Allow → severity 3

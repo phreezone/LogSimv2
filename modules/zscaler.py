@@ -3446,10 +3446,21 @@ def generate_log(config, scenario=None, threat_level="Realistic", benign_only=Fa
     if scenario:
         return _generate_scenario_log(config, scenario)
 
+    def _owner_of_ip(sc, ip):
+        """The run's user holding `ip`: without it a pinned src_ip went out under a random
+        user (S9's block named someone other than the victim, and split from its case)."""
+        if not ip:
+            return None
+        try:
+            from modules.session_utils import identity_for_ip
+        except ImportError:  # pragma: no cover - script-style import
+            from session_utils import identity_for_ip
+        return identity_for_ip(sc, ip)[0]
+
     if scenario_event == "THREAT_BLOCK":
         # Kill chain step 3: victim's browser reaches phishing domain after click-permitted
         src_ip      = (context or {}).get("src_ip")
-        victim_user = (context or {}).get("user")
+        victim_user = (context or {}).get("user") or _owner_of_ip(session_context, src_ip)
         user, dept, internal_host_ip, device_info = _get_user_and_device_info(
             config, user_override=victim_user, session_context=session_context)
         if src_ip:
@@ -3461,7 +3472,7 @@ def generate_log(config, scenario=None, threat_level="Realistic", benign_only=Fa
     if scenario_event == "DATA_EXFIL":
         # Insider threat step 5: large data upload to external cloud storage triggers DLP alert
         src_ip       = (context or {}).get("src_ip")
-        insider_user = (context or {}).get("user")
+        insider_user = (context or {}).get("user") or _owner_of_ip(session_context, src_ip)
         user, dept, internal_host_ip, device_info = _get_user_and_device_info(
             config, user_override=insider_user, session_context=session_context)
         if src_ip:

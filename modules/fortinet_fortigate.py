@@ -2022,8 +2022,12 @@ def _simulate_webfilter_block(config, src_ip, user, shost):
     return _format_fortinet_cef(config, "0201008192", "utm", "webfilter", "warning", fields)
 
 
-def _simulate_large_upload(config, src_ip, user, shost, domain=None, dst_ip=None):
+def _simulate_large_upload(config, src_ip, user, shost, domain=None, dst_ip=None,
+                           dport=443, sent_bytes=None):
     """DNS precursor + large upload — returns list.
+
+    dport/sent_bytes: a scenario's LARGE_EGRESS sends one 300-700 MB session on a non-web
+    port (session_utils.scenario_exfil_shape); the default is the HTTPS upload.
 
     domain/dst_ip: pinned by an orchestrated scenario to the name it had
     Infoblox resolve and the address that answer carried, so this session
@@ -2037,13 +2041,14 @@ def _simulate_large_upload(config, src_ip, user, shost, domain=None, dst_ip=None
     dst_ip       = (dst_ip or resolver.resolve_one(domain)
                     or rand_ip_from_network(ip_network(dest.get("ip_range", "154.53.224.0/24"), strict=False)))
     geo          = _ext_geo()
-    sent_mb      = random.randint(100, 500)
+    sent_mb      = (sent_bytes // (1024 * 1024)) if sent_bytes else random.randint(100, 500)
     duration_s   = random.randint(300, 1800)
+    https        = dport == 443
 
     logs = [_dns_precursor(config, src_ip, user, shost, domain, dst_ip)]
 
     fields = _base_traffic_fields(
-        config, src_ip, shost, user, dst_ip, domain, "6", 443, "accept",
+        config, src_ip, shost, user, dst_ip, domain, "6", dport, "accept",
         duration_s=duration_s, dst_country=geo["country"],
         dst_city=geo["city"], dst_region=geo["region"]
     )
@@ -2052,12 +2057,12 @@ def _simulate_large_upload(config, src_ip, user, shost, domain=None, dst_ip=None
         # Large Upload (HTTPS) alerts carry app_id 'ip,tcp,ssl' from an "SSL"
         # application, not "HTTPS". Real FortiOS App Control names generic TLS
         # "SSL"; the upload-specific signature stays in FTNTFGTapp.
-        "app":              "SSL",
-        "out":              sent_mb * 1024 * 1024,
+        "app":              "SSL" if https else "unknown",
+        "out":              sent_bytes or sent_mb * 1024 * 1024,
         "in":               random.randint(1000, 10000),
-        "FTNTFGTapp":       "HTTPS.Upload",
-        "FTNTFGTappid":     40569,
-        "FTNTFGTappcat":    "Cloud.Storage",
+        "FTNTFGTapp":       "HTTPS.Upload" if https else "unknown",
+        "FTNTFGTappid":     40569 if https else 0,
+        "FTNTFGTappcat":    "Cloud.Storage" if https else "unscanned",
         "FTNTFGTapprisk":   "high",
         "FTNTFGTpolicyid":  forti_conf.get("file_share_policy_id", "10"),
         "FTNTFGTpolicyname": forti_conf.get("file_share_policy_name", "allow-file-sharing"),
@@ -4596,6 +4601,25 @@ def generate_log(config, scenario=None, threat_level="Realistic", benign_only=Fa
         if scenario_event == "server_outbound_http" and (ctx.get("src_ip") or ctx.get("dst_ip")):
             return (_simulate_server_outbound_http(config, ctx.get("src_ip"), ctx.get("dst_ip")),
                     _EVENT_DISPLAY_NAMES.get("server_outbound_http", "server_outbound_http"))
+        if scenario_event == "LARGE_EGRESS":
+            # The scenario's bulk exfil from its victim to its pinned destination: one
+            # 300-700 MB session on a non-web port ("Large Upload (Generic)"). This branch was
+            # missing, so the scenario path fell through to an unrelated IPS event.
+            try:
+                from modules.session_utils import scenario_exfil_shape, identity_for_ip
+            except ImportError:  # pragma: no cover - script-style import
+                from session_utils import scenario_exfil_shape, identity_for_ip
+            src_ip = ctx.get('src_ip')
+            user, shost = ctx.get('user'), ctx.get('hostname')
+            if src_ip and not user:
+                user, shost = identity_for_ip(session_context, src_ip)
+            if not src_ip:
+                ui = get_random_user(session_context, preferred_device_type="workstation") if session_context else None
+                src_ip, user, shost = (ui['ip'], ui['username'], ui['hostname']) if ui else ("192.168.1.100", None, None)
+            port, size = scenario_exfil_shape(ctx)
+            return (_simulate_large_upload(config, src_ip, user or "unknown", shost,
+                                           domain=ctx.get('domain'), dst_ip=ctx.get('dst_ip'),
+                                           dport=port, sent_bytes=size), "LARGE_EGRESS")
         if scenario_event == "C2_EGRESS":
             # Workstation → external C2 egress carrying the pinned box identity
             # (suser/shost/src), so it stitches to the endpoint case.

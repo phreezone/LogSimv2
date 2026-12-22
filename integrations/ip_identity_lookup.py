@@ -51,6 +51,9 @@ def build_rows(config=None):
     config = config or _config()
     from modules import resolver
     from modules.session_utils import build_session_context
+    # Load the internal zone (no live lookups) so servers get the names Infoblox answers for
+    # them (role names, Linux host names); unloaded, every server fell back to srv-N.
+    resolver.load(config, fetch=False)
     ctx = build_session_context(config)
     domain = resolver.internal_domain(config)
     rows, seen, dup = {}, {}, set()

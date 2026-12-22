@@ -1133,6 +1133,17 @@ def find_user_by_ip(session_context, ip):
     return None, None
 
 
+def identity_for_ip(session_context, ip):
+    """(username, hostname) of the device holding `ip` in this run, or (None, None)."""
+    for username, profile in (session_context or {}).items():
+        if not isinstance(profile, dict):
+            continue
+        for device in (profile.get('active_devices') or {}).values():
+            if device.get('ip') == ip:
+                return username, device.get('hostname')
+    return None, None
+
+
 def get_zscaler_device_info(user_info):
     """
     Convert a user_info dict (from get_random_user) into the device_info dict
@@ -1638,6 +1649,19 @@ def sweep_targets(config, exclude=(), n_range=(30, 80), min_subnets=3):
 # HTTPS ports other than 443 that real services use (alternate HTTPS, cPanel, SSL-VPN
 # portals). Target of the Low-severity "Large Upload (HTTPS) to non-standard port".
 NONSTD_HTTPS_PORTS = (8443, 4443, 9443, 10443, 2083)
+
+# A scenario's bulk exfil (LARGE_EGRESS) as the firewalls log it: one 300-700 MB session on a
+# non-web port. That is "Large Upload (Generic)", which fires here from PAN, ASA and Zscaler
+# traffic; "Large Upload (HTTPS)" (the old 443 shape) has not fired in 90 days (2026-12-21).
+# 300-700 MB is the size of the uploads that fired; tens of MB stay under the analytic.
+EXFIL_GENERIC_PORTS = (9001, 8888, 4444, 6667)
+
+
+def scenario_exfil_shape(context=None):
+    """(dst_port, bytes_out) for a scenario's LARGE_EGRESS session (see EXFIL_GENERIC_PORTS).
+    A caller's context["bytes"] wins: S2's ASA C2 callback stays under its rule's 50 MB cap."""
+    size = (context or {}).get("bytes") or random.randint(300, 700) * 1024 * 1024
+    return random.choice(EXFIL_GENERIC_PORTS), size
 
 
 def to_nonstandard_https(lines):

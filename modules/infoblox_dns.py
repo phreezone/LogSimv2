@@ -1576,10 +1576,12 @@ def _generate_dhcp_starvation(config, client_ip=None, session_context=None):
                   fully-random OUI octets (no organisational prefix pattern).
     Threshold reference: Infoblox default detection = ~1.2 DISCOVER/sec/MAC.
     """
-    internal_net = random.choice(config.get('internal_networks', ['192.168.1.0/24']))
-    net_obj      = ip_network(internal_net)
-    # The gateway of a random /24 inside the network, not always the network's first
-    # address: 12 fixed relays repeated across runs and joined their cases.
+    # The gateway of a random /24 across the internal networks, each network weighted by how
+    # many /24s it holds. Picking the network first made the six single-/24 networks half of
+    # all draws, so the same six relays repeated across runs and joined their cases.
+    nets         = [ip_network(n, strict=False)
+                    for n in config.get('internal_networks', ['192.168.1.0/24'])]
+    net_obj      = random.choices(nets, weights=[2 ** max(0, 24 - n.prefixlen) for n in nets])[0]
     _n24         = 2 ** max(0, 24 - net_obj.prefixlen)
     relay_ip     = str(net_obj.network_address + 256 * random.randrange(_n24) + 1)
     count        = random.randint(160, 200)   # rule fires on >=150 DHCPDISCOVER

@@ -2886,9 +2886,14 @@ def generate_log(config, scenario=None, threat_level="Realistic",
     if scenario_event and context:
         if scenario_event == "LARGE_EGRESS":
             print("    - ASA Module simulating: Scenario LARGE_EGRESS")
+            try:
+                from modules.session_utils import scenario_exfil_shape
+            except ImportError:  # pragma: no cover - script-style import
+                from session_utils import scenario_exfil_shape
+            # One 300-700 MB session on a non-web port: "Large Upload (Generic)".
+            exfil_port, bytes_sent = scenario_exfil_shape(context)
             src_ip     = context.get('src_ip')
-            bytes_sent = context.get('bytes', random.randint(20000000, 50000000))
-            user       = _get_user_from_ip(config, src_ip, session_context)
+            user       = context.get('user') or _get_user_from_ip(config, src_ip, session_context)
             dest       = random.choice(config.get('exfiltration_destinations', [{}]))
             # A scenario pins the destination: the address Infoblox just answered
             # for the name. Without it this event invents its own and the
@@ -2900,8 +2905,8 @@ def generate_log(config, scenario=None, threat_level="Realistic",
                 except (AddressValueError, ValueError):
                     dest_ip = "154.53.224.10"
             return _generate_connection_session(
-                config, "TCP", src_ip, dest_ip, 443, user,
-                bytes_sent, random.randint(1000, 5000), random.randint(60, 300)
+                config, "TCP", src_ip, dest_ip, exfil_port, user,
+                bytes_sent, random.randint(1000, 5000), random.randint(300, 1200)
             )
         # Named threat from dashboard — strip any "[Non-Analytic] " prefix, then dispatch
         forced_choice = _strip_non_analytic_prefix(scenario_event).lower()

@@ -883,7 +883,8 @@ def _generate_benign_log(config, session_context=None):
 
 # Threat / analytics event generators
 
-def _simulate_large_upload(config, src_ip, user, shost, domain=None, dst_ip=None):
+def _simulate_large_upload(config, src_ip, user, shost, domain=None, dst_ip=None,
+                           dpt=443, bytes_out=None):
     """DNS precursor + large outbound HTTPS upload.
 
     Triggers XSIAM: large outbound data transfer / exfiltration analytics.
@@ -907,16 +908,17 @@ def _simulate_large_upload(config, src_ip, user, shost, domain=None, dst_ip=None
     logs = [_l for _l in [_dns_precursor(config, src_ip, user, shost, dhost, event_time=base_time)] if _l]
 
     duration  = random.randint(300, 1200)
-    bytes_out = random.randint(104857600, 524288000)  # 100 MB – 500 MB
+    bytes_out = bytes_out or random.randint(104857600, 524288000)  # 100 MB – 500 MB
+    https = dpt == 443
     extensions = {
         "act": "Accept",
         "src": src_ip, "dst": dest_ip,
-        "spt": random.randint(49152, 65535), "dpt": 443,
+        "spt": random.randint(49152, 65535), "dpt": dpt,
         "proto": "6",
         "suser": user, "shost": shost, "dhost": dhost,
         "deviceInboundInterface": "Internal", "deviceOutboundInterface": "External",
         "deviceDirection": "1",
-        "service_id": "https", "app": "SSL",
+        "service_id": "https" if https else f"tcp_{dpt}", "app": "SSL" if https else "Unknown",
         "cs1": "Allow_Outbound_Web", "cs1Label": "Rule Name",
         "out": bytes_out,
         "in":  random.randint(1000, 5000),
@@ -924,7 +926,7 @@ def _simulate_large_upload(config, src_ip, user, shost, domain=None, dst_ip=None
         "reason": "TCP FIN",
         "ifname": "eth0",
         "msg": (
-            f"Accept HTTPS from {src_ip} to {dest_ip} — "
+            f"Accept {'HTTPS' if https else f'TCP/{dpt}'} from {src_ip} to {dest_ip} — "
             f"{bytes_out // (1024 * 1024)}MB outbound in {duration}s"
         ),
     }
@@ -3209,7 +3211,13 @@ def generate_log(config, scenario=None, threat_level="Realistic", benign_only=Fa
         user   = ctx.get('user')
         shost  = ctx.get('hostname')
         if src_ip and not user:
-            user, shost = _get_user_and_host_info(config, src_ip)
+            try:
+                from modules.session_utils import identity_for_ip
+            except ImportError:  # pragma: no cover - script-style import
+                from session_utils import identity_for_ip
+            user, shost = identity_for_ip(session_context, src_ip)
+            if not user:
+                user, shost = _get_user_and_host_info(config, src_ip)
         elif not src_ip:
             user_info = get_random_user(session_context, preferred_device_type='workstation') if session_context else None
             if user_info:
@@ -3257,9 +3265,16 @@ def generate_log(config, scenario=None, threat_level="Realistic", benign_only=Fa
 
         elif scenario_event == "LARGE_EGRESS":
             print(f"    - Check Point Module simulating: LARGE_EGRESS upload from {src_ip}")
+            try:
+                from modules.session_utils import scenario_exfil_shape
+            except ImportError:  # pragma: no cover - script-style import
+                from session_utils import scenario_exfil_shape
+            # One 300-700 MB session on a non-web port: "Large Upload (Generic)".
+            exfil_port, exfil_bytes = scenario_exfil_shape(context)
             result = _simulate_large_upload(config, src_ip, user, shost,
                                             domain=context.get('domain'),
-                                            dst_ip=context.get('dst_ip'))
+                                            dst_ip=context.get('dst_ip'),
+                                            dpt=exfil_port, bytes_out=exfil_bytes)
             return (result, "LARGE_EGRESS")
 
         elif scenario_event == "C2_EGRESS":
