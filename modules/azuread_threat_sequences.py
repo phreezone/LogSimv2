@@ -123,6 +123,23 @@ def _from_ip(rec, ip):
     return rec
 
 
+def _as_admin(records, admin, ip):
+    """The aaud.scenario_* builders pick their own initiator from the 23 baseline admins
+    (ADMIN_ROLES), so a cross-tenant campaign's directory changes were made by a.reed & co. rather than
+    the admin it took over, and campaigns shared admins. Re-attribute the records an internal user
+    initiated to the campaign's admin and takeover IP. Partner (#EXT#) and service-principal
+    initiators stay as built."""
+    out = []
+    for rec in records:
+        u = (rec.get("initiatedBy") or {}).get("user") or {}
+        if u.get("userPrincipalName") and "#EXT#" not in u["userPrincipalName"]:
+            rec["initiatedBy"] = aaud.by_user(admin, ip)
+            rec["additionalDetails"] = [aaud._ua(admin) if d.get("key") == "User-Agent" else d
+                                        for d in rec.get("additionalDetails") or []]
+        out.append(_aaud(rec))
+    return out
+
+
 def _graph(records, actor, ip, target=None):
     """Graph directory-audit records (msft_azure_ad_audit_raw, plus the Event Hub AuditLogs copy)
     re-attributed to the campaign's own actor/IP and, if given, its target user. The identity
@@ -256,7 +273,10 @@ def seq_mfa_tamper_takeover(config):
 def seq_impossible_travel_risky(config):
     """Impossible traveler: success in US then minutes later a high-risk success abroad."""
     u = ac.pick_user(config)
-    home = ac.focus_loc() or ac.egress(u)
+    # The home leg is the user's own residential address, not the shared office NAT. Cortex
+    # counts a corporate egress as on-site, so office -> Singapore is one remote country and never
+    # fires; home -> Singapore did (walk 1). Tested 2026-12-22: same SG IP, office home leg = no alert.
+    home = ac.focus_loc() or ac.egress(u, remote_prob=1.0, mobile_prob=0.0)
     far = ac.focus_loc() or _far_loc()   # ~15,000 km from a US office, minutes later
     s2 = aad._signin(u, far, interactive=True, risk_level="high", risk_state="atRisk", offset_s=-60)
     s2["riskEventTypes_v2"] = ["unlikelyTravel"]
@@ -304,8 +324,8 @@ def seq_rogue_tenant_cross_tenant_sync(config):
     out.append(_aad(s))
     # 2) trust the rogue external tenant: cross-tenant access + cross-tenant sync (3 audit records)
     # (between the -900 s takeover and the guest steps below; the trust chain ends <= -240 s)
-    for rec in aaud.scenario_cross_tenant_trust_abuse(config, rogue=rogue, start=time.time() - 840):
-        out.append(_aaud(rec))
+    out += _as_admin(aaud.scenario_cross_tenant_trust_abuse(config, rogue=rogue, start=time.time() - 840),
+                     admin, ip)
     # 3) inbound B2B guest provisioned from the rogue tenant
     out.append(_o365(o365._audit("Add user.", admin, ip, target_name=guest_upn,
                                  modified=[{"Name": "UserType", "NewValue": "Guest", "OldValue": ""},
@@ -329,9 +349,8 @@ def seq_delegated_admin_partner_takeover(config):
     rogue = ac.rare_tenant()
     out = [_aad(aad._signin(admin, _loc(ip), interactive=True, risk_level="high",
                             risk_state="atRisk", offset_s=-700))]
-    for rec in aaud.scenario_delegated_admin_partner_abuse(config, rogue=rogue,
-                                                           start=time.time() - 660):
-        out.append(_aaud(rec))
+    out += _as_admin(aaud.scenario_delegated_admin_partner_abuse(config, rogue=rogue,
+                                                                 start=time.time() - 660), admin, ip)
     # partner-controlled admin grants itself a directory role, then signs in from the partner tenant
     partner_upn = f"partner-admin_{rogue['domain'].split('.')[0]}#EXT#@" + ac.UPN_DOMAIN
     out.append(_o365(o365._audit("Add member to role.", admin, ip, target_name=partner_upn,
@@ -350,8 +369,8 @@ def seq_multitenant_org_join(config):
     rogue = ac.rare_tenant()
     out = [_aad(aad._signin(admin, _loc(ip), interactive=True, risk_level="high",
                             risk_state="atRisk", offset_s=-1200))]
-    for rec in aaud.scenario_multitenant_org_join(config, rogue=rogue, start=time.time() - 1140):
-        out.append(_aaud(rec))
+    out += _as_admin(aaud.scenario_multitenant_org_join(config, rogue=rogue, start=time.time() - 1140),
+                     admin, ip)
     out.append(_o365(o365._audit("Add user.", admin, ip,
                                  target_name=f"mto_member_{rogue['domain'].split('.')[0]}#EXT#@" + ac.UPN_DOMAIN,
                                  modified=[{"Name": "UserType", "NewValue": "Member", "OldValue": ""},
@@ -367,8 +386,8 @@ def seq_cross_tenant_sync_outbound(config):
     rogue = ac.rare_tenant()
     out = [_aad(aad._signin(admin, _loc(ip), interactive=True, risk_level="high",
                             risk_state="atRisk", offset_s=-1200))]
-    for rec in aaud.scenario_cross_tenant_sync_outbound(config, rogue=rogue, start=time.time() - 1140):
-        out.append(_aaud(rec))
+    out += _as_admin(aaud.scenario_cross_tenant_sync_outbound(config, rogue=rogue, start=time.time() - 1140),
+                     admin, ip)
     # a couple of our users get provisioned outbound (modeled as directory reads of the sync job)
     for i in range(2):
         v = ac.pick_user(config)
