@@ -160,7 +160,7 @@ EXCLUDED = {
     },
     "Cisco Duo": {
         # account used from outside (attacker infrastructure, another metro or country)
-        "wip_sso_brute_force", "wip_intense_sso_failures", "sso_password_spray",
+        "sso_brute_force", "wip_intense_sso_failures", "sso_password_spray",
         "ip_rotation_sso", "sso_tor", "sso_tunnel_operator", "sso_tunnel_success",
         "wip_sso_suspicious_asn", "sso_first_asn_user", "wip_sso_first_asn_org",
         "sso_impossible_travel", "sso_possible_imp_travel", "wip_sso_new_country",

@@ -92,7 +92,7 @@ call a threat.
 
 | Threat | Cortex analytic | What it sends |
 |---|---|---|
-| `wip_sso_brute_force` | SSO Brute Force | 10–18 password failures on one user from cloud hosting, then a success |
+| `sso_brute_force` | SSO Brute Force | 10–18 password failures on one user from cloud hosting, then a success |
 | `wip_intense_sso_failures` | Intense SSO failures | 2–4 failures each on 15–30 users from one source, one success |
 | `sso_password_spray` | SSO Password Spray | one failure each on 25–60 users, one success |
 | `ip_rotation_sso` | IP Rotation Pattern in SSO Spray | a spray rotating through 5–9 addresses in one hosting /24 |

@@ -1236,7 +1236,7 @@ def _t_disabled_user(config, sc):
 
 _THREATS = [
     # key                           generator              weight  Cortex analytic
-    ("wip_sso_brute_force",         _t_brute_force,        8, "SSO Brute Force"),
+    ("sso_brute_force",             _t_brute_force,        8, "SSO Brute Force"),
     ("wip_intense_sso_failures",    _t_intense_failures,   5, "Intense SSO failures"),
     ("sso_password_spray",          _t_password_spray,     6, "SSO Password Spray"),
     ("ip_rotation_sso",             _t_ip_rotation,        5, "IP Rotation Pattern in SSO Spray"),
@@ -1275,6 +1275,7 @@ _RENAMED_THREATS = {"WIP_" + k.upper(): k for k in (
     "sso_possible_imp_travel",
     "ip_rotation_sso",
     "sso_password_spray",
+    "sso_brute_force",
 )}
 
 # Threat -> the Cortex analytic it is built to trigger (offered on demand via
