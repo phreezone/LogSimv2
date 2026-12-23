@@ -1232,112 +1232,22 @@ def _t_disabled_user(config, sc):
                   reason="user_disabled", sc=sc)]
 
 
-# ── Threats: Duo-only (background, feed correlation rules) ──────────────────────────────
-
-def _t_push_fatigue(config, sc):
-    user = _victim(config, sc)
-    loc = _hosting_loc()
-    app = random.choice(_web_apps(config, user))
-    acc = _attack_access(loc)
-    n = random.randint(6, 12)
-    ts = _times(n + 1, gap=(25, 70))
-    phone = _user_loc(user)
-    tr = _trust("LOW", "Push harassment", ["PUSH_HARASSMENT"], "Novel Access IP")
-    out = [_auth(config, user, app, t, loc=loc, result="denied",
-                 reason=random.choice(["no_response", "user_cancelled"]), factor="duo_push",
-                 sc=sc, access=acc, phone_loc=phone, trust=tr) for t in ts[:-1]]
-    out.append(_auth(config, user, app, ts[-1], loc=loc, result="success", reason="user_approved",
-                     factor="duo_push", sc=sc, access=acc, phone_loc=phone, trust=tr))
-    return out
-
-
-def _t_fraud_report(config, sc):
-    user = _victim(config, sc)
-    loc = _hosting_loc()
-    app = random.choice(_web_apps(config, user))
-    return [_auth(config, user, app, datetime.now(timezone.utc), loc=loc, result="fraud",
-                  reason="user_marked_fraud", factor="duo_push", sc=sc, access=_attack_access(loc),
-                  phone_loc=_user_loc(user),
-                  trust=_trust("LOW", "User marked fraud", ["USER_MARKED_FRAUD"], "Novel Access IP"))]
-
-
-def _t_new_phone_takeover(config, sc):
-    """Help desk adds a new phone (social-engineered), then it approves a sign-in from
-    attacker infrastructure."""
-    user = _victim(config, sc)
-    admin = _user_from(sc, random.choice(_it_admins(sc, config)), config)
-    loc = _hosting_loc()
-    new_number = f"+44 7700 900{random.randint(500, 999)}"
-    t1, t_verify, t2 = _times(3, gap=(120, 450))
-    app = random.choice(_web_apps(config, user))
-    rec = _auth(config, user, app, t2, loc=loc, result="success", reason="user_approved",
-                factor="duo_push", sc=sc, access=_attack_access(loc))
-    rec["auth_device"] = {"ip": loc.get("ip"), "key": _duo_key("DP", user["username"] + ":new"),
-                          "location": _location(loc), "name": new_number,
-                          "serial": None, "type": None}
-    return [_admin(config, t1, "phone_create", admin["display_name"], _national(new_number),
-                   _phone_desc(new_number, "Generic Smartphone")),
-            # Attaching the phone to the victim is logged as a user_update on them.
-            _admin(config, t1 + timedelta(seconds=random.uniform(3, 15)), "user_update",
-                   admin["display_name"], user["username"], {"phones": ""}),
-            # Duo texts the new number to verify it before it is activated.
-            _telephony(config, t_verify, new_number, "sms", "verify"),
-            rec]
-
-
-def _t_bypass_code(config, sc):
-    user = _victim(config, sc)
-    admin = _user_from(sc, random.choice(_it_admins(sc, config)), config)
-    loc = _hosting_loc()
-    t1, t2 = _times(2, gap=(120, 600))
-    app = random.choice(_web_apps(config, user))
-    # Bypass codes are issued from the user's page, so the admin log records a user_update
-    # (a documented action); the description keys are best effort.
-    return [_admin(config, t1, "user_update", admin["display_name"], user["username"],
-                   {"bypass_codes": 1, "remaining_uses": 1, "valid_secs": 3600}),
-            _auth(config, user, app, t2, loc=loc, result="success", reason="valid_passcode",
-                  factor="bypass_code", sc=sc, access=_attack_access(loc))]
-
-
-def _t_sms_pumping(config, sc):
-    """Toll fraud: a burst of SMS passcodes to premium international numbers."""
-    numbers = [f"+{random.choice(['371', '370', '355', '993', '882'])}{random.randint(10000000, 99999999)}"
-               for _ in range(random.randint(3, 6))]
-    ts = _times(random.randint(12, 25), gap=(2, 15))
-    return [_telephony(config, t, random.choice(numbers), "sms", "authentication",
-                       random.choice([1, 2, 3])) for t in ts]
-
-
-def _t_policy_weakened(config, sc):
-    """An admin relaxes a high-value application's policy: unenrolled users allowed,
-    remembered devices for 30 days. Logged as integration_update (a documented action);
-    the description keys are best effort."""
-    admin = _user_from(sc, random.choice(_it_admins(sc, config)), config)
-    app = random.choice([a["name"] for a in _apps(config)
-                         if a["name"] in ("VMware vCenter", "Palo Alto Networks Panorama",
-                                          "Veeam Backup Enterprise Manager", "Microsoft RDP")]
-                        or ["Microsoft RDP"])
-    return [_admin(config, datetime.now(timezone.utc), "integration_update", admin["display_name"],
-                   app, {"name": app, "new_user_policy": "allow",
-                         "remembered_devices_days": 30})]
-
-
 # ── Registry ────────────────────────────────────────────────────────────────────────────
 
 _THREATS = [
-    # key                           generator              weight  Cortex analytic (None = background)
+    # key                           generator              weight  Cortex analytic
     ("wip_sso_brute_force",         _t_brute_force,        8, "SSO Brute Force"),
     ("wip_intense_sso_failures",    _t_intense_failures,   5, "Intense SSO failures"),
-    ("wip_sso_password_spray",      _t_password_spray,     6, "SSO Password Spray"),
-    ("wip_ip_rotation_sso",         _t_ip_rotation,        5, "IP Rotation Pattern in SSO Spray"),
-    ("wip_sso_tor",                 _t_tor,                3, "A successful SSO sign-in from TOR"),
-    ("wip_sso_tunnel_operator",     _t_tunnel,             4, "A user authenticated successfully via SSO from a suspicious tunnel operator"),
-    ("wip_sso_tunnel_success",      _t_tunnel,             3, "Successful SSO authentication from a suspicious tunnel operator"),
+    ("sso_password_spray",          _t_password_spray,     6, "SSO Password Spray"),
+    ("ip_rotation_sso",             _t_ip_rotation,        5, "IP Rotation Pattern in SSO Spray"),
+    ("sso_tor",                     _t_tor,                3, "A successful SSO sign-in from TOR"),
+    ("sso_tunnel_operator",         _t_tunnel,             4, "A user authenticated successfully via SSO from a suspicious tunnel operator"),
+    ("sso_tunnel_success",          _t_tunnel,             3, "Successful SSO authentication from a suspicious tunnel operator"),
     ("wip_sso_suspicious_asn",      _t_suspicious_asn,     4, "Suspicious SSO access from ASN"),
-    ("wip_sso_first_asn_user",      _t_first_asn_user,     4, "First SSO access from ASN for user"),
+    ("sso_first_asn_user",          _t_first_asn_user,     4, "First SSO access from ASN for user"),
     ("wip_sso_first_asn_org",       _t_first_asn_org,      3, "First SSO access from ASN in organization"),
-    ("wip_sso_impossible_travel",   _t_impossible_travel,  4, "Impossible traveler - SSO"),
-    ("wip_sso_possible_imp_travel", _t_possible_travel,    3, "Possible Impossible Travel Pattern - SSO"),
+    ("sso_impossible_travel",       _t_impossible_travel,  4, "Impossible traveler - SSO"),
+    ("sso_possible_imp_travel",     _t_possible_travel,    3, "Possible Impossible Travel Pattern - SSO"),
     ("wip_sso_new_country",         _t_new_country,        4, "A user connected from a new country"),
     ("wip_sso_first_country_org",   _t_first_country_org,  2, "First connection from a country in organization"),
     ("wip_sso_suspicious_country",  _t_suspicious_country, 3, "User attempted to connect from a suspicious country"),
@@ -1351,14 +1261,21 @@ _THREATS = [
     ("wip_sso_machine_account",     _t_machine_account,    2, "SSO authentication by a machine account"),
     ("wip_sso_service_account",     _t_service_account,    2, "SSO authentication by a service account"),
     ("wip_disabled_user_sso",       _t_disabled_user,      3, "A disabled user attempted to authenticate via SSO"),
-    ("wip_push_fatigue",            _t_push_fatigue,       5, None),
-    ("wip_fraud_report",            _t_fraud_report,       3, None),
-    ("wip_new_phone_takeover",      _t_new_phone_takeover, 2, None),
-    ("wip_bypass_code_abuse",       _t_bypass_code,        2, None),
-    ("wip_sms_pumping",             _t_sms_pumping,        1, None),
-    ("wip_policy_weakened",         _t_policy_weakened,    1, None),
 ]
 _THREAT_FUNCS = {k: fn for k, fn, _w, _a in _THREATS}
+
+# Threats promoted out of wip_ once Duo data raised their analytic. Old names still
+# resolve on demand (here and in threat_catalog.canonical_name).
+_RENAMED_THREATS = {"WIP_" + k.upper(): k for k in (
+    "sso_tor",
+    "sso_tunnel_operator",
+    "sso_tunnel_success",
+    "sso_first_asn_user",
+    "sso_impossible_travel",
+    "sso_possible_imp_travel",
+    "ip_rotation_sso",
+    "sso_password_spray",
+)}
 
 # Threat -> the Cortex analytic it is built to trigger (offered on demand via
 # modules/threat_catalog.py). Names are verbatim from Cortex "Alerts by data source: Duo".
@@ -1382,6 +1299,7 @@ def _get_threat_interval(threat_level, config):
 def _generate_threat(config, sc, forced=None):
     if forced:
         key = forced if forced in _THREAT_FUNCS else forced.lower()
+        key = _RENAMED_THREATS.get(key.upper(), key)
         fn = _THREAT_FUNCS.get(key)
         if not fn:
             return None
