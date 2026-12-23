@@ -129,7 +129,9 @@ EXCLUDED = {
         # stories that start with the account taken over from outside, or other actors
         "hybrid_onprem_cloud", "bec_campaign",
         "aitm_token_theft", "spray_compromise_persist",
-        "mfa_tamper_takeover", "impossible_travel_risky",
+        "impossible_travel_risky",
+        # 2026-12-23 rebuild: both now open with an outside takeover sign-in
+        "privesc_global_admin", "golden_saml_federation",
     },
     "Infoblox NIOS": {
         "DHCP_STARVATION",                                                 # not a user action

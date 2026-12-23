@@ -1,7 +1,7 @@
 """Live cross-feed campaign coordinator.
 
-The multi-stage identity campaigns in `azuread_threat_sequences` (BEC, ransomware, OAuth app
-abuse, stale-account reactivation, hybrid on-prem->cloud, RT->PRT) span several datasets and two
+The multi-stage identity campaigns in `azuread_threat_sequences` (seven chains: BEC, AiTM to
+OAuth persistence, spray, admin takeover, federation/tenant trust, impossible travel, hybrid) span several datasets and two
 transports (Cribl for cloud, WEC for on-prem Windows), so they can't ride a single module's
 return->dispatch path. This module makes them fire during a LIVE run instead of only via the
 validation harness: on each tick its ThreatGate decides (Poisson, wall-clock) whether to launch a
@@ -24,8 +24,8 @@ from modules import azuread_threat_sequences as seqs
 from modules import threat_events
 
 NAME = "Identity Threat Campaigns"
-DESCRIPTION = ("Fires multi-stage cross-feed identity campaigns (BEC, ransomware, OAuth abuse, "
-               "hybrid on-prem/cloud, RT->PRT) during a live run, self-sending via cribl_direct + WEC.")
+DESCRIPTION = ("Fires multi-stage cross-feed identity campaigns (BEC, AiTM/OAuth, spray, admin "
+               "takeover, federation trust, impossible travel, hybrid on-prem/cloud) during a live run, self-sending via cribl_direct + WEC.")
 CONFIG_KEY = "azuread_campaigns_config"
 NATIVE_TRANSPORT = "cribl"   # self-sends; each record carries its own feed's route
 
@@ -45,20 +45,13 @@ THREAT_ROTATION = False
 
 # Dashboard titles, in the order the campaigns are listed there.
 CAMPAIGN_TITLES = {
-    "hybrid_onprem_cloud":              "Hybrid On-Prem → Cloud (workstation logon → Kerberos → AiTM sign-in → MFA persistence → mail exfil)",
-    "bec_campaign":                     "Business Email Compromise (TOR takeover → MFA added → inbox hiding rule → mail forwarding)",
-    "oauth_app_abuse":                  "OAuth App Abuse (never-seen app consent → SP credential → app sign-in → mailbox access)",
-    "aitm_token_theft":                 "AiTM Token Theft (TOR sign-in → attacker MFA registration → token reset)",
-    "spray_compromise_persist":         "Password Spray → Compromise → MFA Persistence",
-    "golden_saml_federation":           "Golden SAML Federation Backdoor (admin → set federation → add domain)",
-    "privesc_global_admin":             "Privilege Escalation to Global Admin (role grant → PIM MFA requirement removed)",
-    "mfa_tamper_takeover":              "MFA Tamper Takeover (MFA disabled → password reset → sign-in as victim)",
-    "backdoor_user":                    "Backdoor User (admin creates a user → privileged role → it signs in)",
-    "impossible_travel_risky":          "Impossible Travel + Risky Sign-in (US success → high-risk success abroad)",
-    "rogue_tenant_cross_tenant_sync":   "Rogue Tenant Trust (cross-tenant access + inbound sync from an attacker tenant)",
-    "delegated_admin_partner_takeover": "Delegated Admin Partner Takeover (external partner added and promoted)",
-    "multitenant_org_join":             "Multi-Tenant Org Join (tenant folded into an attacker-run org)",
-    "cross_tenant_sync_outbound":       "Outbound Cross-Tenant Sync (users synced to a rogue tenant)",
+    "hybrid_onprem_cloud":      "Hybrid On-Prem → Cloud (Kerberoast → DCSync → TOR sign-in → MFA added → mail rules)",
+    "bec_campaign":             "Business Email Compromise (TOR takeover → MFA added → hiding/forwarding rules → wire-fraud mail)",
+    "aitm_token_theft":         "AiTM Token Theft → OAuth Persistence (TOR takeover → MFA added → rogue app consent → API over TOR → mail rule)",
+    "spray_compromise_persist": "Password Spray → Foothold (spray → TOR sign-in → MFA added → guest invite → mail rule)",
+    "privesc_global_admin":     "Admin Takeover + Backdoor (TOR admin sign-in → PIM/CA weakened → backdoor Global Admin → MFA disabled on a user)",
+    "golden_saml_federation":   "Federation Backdoor + Rogue Tenant Trust (unverified domain → federation → tenant trust → privileged guest)",
+    "impossible_travel_risky":  "Impossible Travel → Mailbox Takeover (home → Singapore sign-in → MFA added → mail forwarding)",
 }
 
 
@@ -102,6 +95,7 @@ def generate_log(config=None, threat_level="Realistic", benign_only=False,
     # On-demand (menu / harness-style): launch a named campaign.
     if scenario_event:
         name = scenario_event if scenario_event in seqs.SEQUENCES else scenario_event.lower()
+        name = seqs.MERGED_INTO.get(name, name)   # names of campaigns merged on 2026-12-23
         if name in seqs.SEQUENCES:
             _fire(name, config, context)
         return None

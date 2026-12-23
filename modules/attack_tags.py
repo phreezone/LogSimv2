@@ -531,14 +531,13 @@ RULES: list[tuple[str, list[str]]] = [
 OVERRIDES: dict[str, dict[str, list[str]]] = {
     # Multi-stage identity campaigns: the stage that defines each one comes first.
     "azuread_campaigns": {
-        "hybrid_onprem_cloud": ["T1556.007", "T1078.004"],
+        "hybrid_onprem_cloud": ["T1558.003", "T1003.006", "T1078.004"],
         "bec_campaign": ["T1566.002", "T1114.003"],
-        "oauth_app_abuse": ["T1528"],
-        "spray_compromise_persist": ["T1110.003", "T1098"],
+        "aitm_token_theft": ["T1557", "T1528", "T1098.005"],
+        "spray_compromise_persist": ["T1110.003", "T1098.005"],
         "golden_saml_federation": ["T1606.002", "T1484.002"],
-        "privesc_global_admin": ["T1098.003"],
-        "mfa_tamper_takeover": ["T1556.006"],
-        "backdoor_user": ["T1136.003"],
+        "privesc_global_admin": ["T1098.003", "T1136.003", "T1556.006"],
+        "impossible_travel_risky": ["T1078.004", "T1114.003"],
     },
     "okta_sso": {
         "impersonation": ["T1550.004"],       # Okta session impersonation: a hijacked session
