@@ -250,7 +250,6 @@ Which firewall analytics each vendor's logs can reach, and why the rest cannot, 
 | SSO Brute Force | Okta: `brute_force`, `sso_brute_force` |
 | SSO Password Spray | Okta: `password_spray`, `sso_password_spray` |
 | SSO with abnormal user agent | Okta: `sso_abnormal_ua` |
-| Suspicious access of the System Management Container | Windows: `wip_sccm_container_recon` |
 | Suspicious activity indicating a potential abuse of a cloud-native email service | Entra ID sign-ins: `cloud_email_service_abuse`<br>AWS CloudTrail: `SES_PHISHING_CHAIN` |
 | Suspicious API call from a Tor exit node | Entra ID sign-ins: `api_call_from_tor`<br>AWS CloudTrail: `TOR_LOGIN`, `API_CALL_FROM_TOR`<br>Google Cloud: `TOR_API_ACCESS` |
 | Suspicious Azure enumeration activity | Entra ID sign-ins: `wip_graph_enumeration_exact` |

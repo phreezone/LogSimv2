@@ -31,13 +31,13 @@ Events cover IDs 1102, 1644, 4624, 4625, 4634, 4647, 4648, 4656, 4662, 4663, 467
 
 ## Threats
 
-The 36 threats you can fire on demand, and the detection each one triggers, are in
+The 35 threats you can fire on demand, and the detection each one triggers, are in
 [Detections](../detections.md#identity). What some of them need before they fire is in
 [Detections: Windows](../detections.md#windows).
 
 These run only in long-running sessions and are not offered on demand: `rogue_forest_trust`,
 `existing_trust_sid_filter_downgrade`, `dcshadow`, `golden_ticket`, `malicious_gpo`,
-`wip_irregular_service_tgs`, `lsass_handle_access`, `account_access_removal`,
+`lsass_handle_access`, `account_access_removal`,
 `psexec_lateral`, `remote_scheduled_task`, `share_enumeration`, `malicious_service_install`.
 
 Attack scenarios also use these scenario events:

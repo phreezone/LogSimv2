@@ -5152,8 +5152,7 @@ def _benign_dc_ldap_search(config, session_context):
     expensive/inefficient thresholds (the lab DC wrote ~2k a day). Most come from users'
     and services' lookups against the domain root, the schema poll, and the SCCM site
     server reading its own System Management publication. That last row is the normal
-    accessor of the container, so a user enumerating it (sccm_container_recon) stands
-    out against a WEC baseline instead of being the only 1644 the DC ever sent.
+    accessor of the container.
     """
     base_dn = _domain_dn(config)
     dns = _get_dns_domain(config)
@@ -6849,7 +6848,7 @@ def _threat_adminsdholder_acl_modification(config, session_context):
 
 
 # Irregular Kerberos service targets — one entry per DISTINCT service principal.
-# Used by _threat_irregular_service_tgs, which drives the XSIAM Identity Analytics
+# Used by _threat_irregular_tgt_burst, which drives the XSIAM Identity Analytics
 # detector "A user sent multiple TGT requests to irregular service"
 # ("A user sent multiple TGT requests to services other than KRBTGT and KADMIN").
 # Each tuple is (ServiceName as the KDC logs it, SPN named in the request).  The
@@ -6912,11 +6911,9 @@ def _threat_irregular_tgt_burst(config, session_context):
     """Excessive TGT requests to services other than KRBTGT/KADMIN — rule for
     "A user sent multiple TGT requests to irregular service".
 
-    A SEPARATE generator from _threat_irregular_service_tgs, deliberately. That one pairs
-    every 4768 with a weak-encryption 4769, and the 4769 burst reliably raises "Abnormal
-    issuance of weakly encrypted service tickets to a user" — an alert already owned by
-    _threat_multiple_service_tickets — which is all it has ever produced. Rather than
-    weaken a working signal, this variant isolates the other half:
+    It sends 4768s only. Pairing each with a weak-encryption 4769 would raise "Abnormal
+    issuance of weakly encrypted service tickets to a user", an alert that
+    _threat_multiple_service_tickets already owns, so this generator keeps to the TGT half:
 
       * 4768 ONLY, no paired 4769 -> nothing to trigger the weak-encryption sibling
       * ServiceName is an irregular service principal, never krbtgt/kadmin
@@ -6977,137 +6974,6 @@ def _threat_irregular_tgt_burst(config, session_context):
 
     events.append(json.dumps(_build_4689(u, config, process_name=tool[0],
                                          logon_id=logon_id, ts=t)))
-    return events
-
-
-def _threat_irregular_service_tgs(config, session_context):
-    """A user requests Kerberos tickets for services they never normally touch.
-
-    XSIAM detector: "A user sent multiple TGT requests to irregular service"
-      variations: "A user sent an excessive number of TGT requests to irregular
-                   services" (Medium) and "A user sent a TGT request to irregular
-                   service" (Informational)
-      module: Identity Analytics · source: Windows Event Collector
-      test period: 10 minutes · deduplication: 1 day (per user)
-      description: "A user sent multiple TGT requests to services other than
-                    KRBTGT and KADMIN."
-
-    A *TGT* request is event 4768, and its ServiceName is normally "krbtgt".
-    The attack modelled here is Kerberoasting performed inside the AS-REQ: the
-    tool sets the request's sname to the target SPN instead of krbtgt, so the DC
-    logs 4768 events whose ServiceName is an ordinary service principal.  On 4769
-    "a service other than KRBTGT" is true of every event ever logged, so the
-    detector cannot be reading TGS events.
-
-    We emit both shapes: the 4768 burst is the key trigger for this detector, and
-    a matching 4769 for each target keeps the Kerberos exchange internally
-    consistent (a real AS-REQ-roast is still followed by ticket use).
-
-    Sequence:
-      1. Attacker authenticates → 4768 TGT (normal, krbtgt, AES)
-      2. 4624 interactive logon + 4672 elevated privileges
-      3. 4688 Rubeus / LDAP recon tool process creation
-      4. Burst of 25-36 4768 requests whose ServiceName is an irregular service
-         principal, each paired with the corresponding 4769 — KEY TRIGGER
-      5. 4689 process exit + 4634 logoff
-    """
-    u = _pick_windows_user(session_context)
-    if not u:
-        return None
-
-    dc_host = _get_dc_hostname(config)
-    dc_short = _get_dc_short(config)
-    dns_domain = _get_dns_domain(config)
-    src_ip = u.get("ip") or "10.0.0.1"
-
-    resolved = [
-        (name.format(dc_short=dc_short),
-         spn.format(dc_host=dc_host, dns_domain=dns_domain))
-        for name, spn in _IRREGULAR_TGT_TARGETS
-    ]
-
-    num_targets = random.randint(25, min(36, len(resolved)))
-    targets = random.sample(resolved, k=num_targets)
-
-    events = []
-    t = time.time() - len(targets) * 3
-
-    logon_id = _new_logon_id()
-    logon_guid = _new_logon_guid()
-
-    events.append(json.dumps(_build_4768(u, config, ip_override=src_ip, ts=t)))
-    t += 1.0
-    events.append(json.dumps(_dc_logon_event(u, config, ip_override=src_ip,
-                                             logon_id=logon_id, ts=t)))
-    t += 1.2
-    events.append(json.dumps(_build_4624(u, config, logon_type=2,
-                                         auth_pkg=_NEG_PACKAGE,
-                                         target_logon_id=logon_id,
-                                         logon_guid=logon_guid,
-                                         ip_override=src_ip,
-                                         elevated=True, ts=t)))
-    t += 0.05
-    events.append(json.dumps(_build_4672(u, config, logon_id=logon_id,
-                                         is_admin=True, ts=t)))
-    t += random.uniform(2.0, 5.0)
-
-    tool = random.choice([
-        ("C:\\Users\\Public\\Rubeus.exe",
-         "C:\\Users\\Public\\Rubeus.exe kerberoast /rc4opsec /nowrap"),
-        ("C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
-         "powershell.exe -ep bypass -c \"[adsisearcher]'(&(servicePrincipalName=*))'"
-         ".FindAll() | ForEach { $_.Properties.serviceprincipalname }\""),
-        ("C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
-         "powershell.exe -ep bypass -c \"Get-ADObject -Filter {servicePrincipalName -like '*'}"
-         " -Properties servicePrincipalName\""),
-    ])
-    events.append(json.dumps(_build_4688(u, config, process_name=tool[0],
-                                         command_line=tool[1],
-                                         logon_id=logon_id, ts=t)))
-    t += random.uniform(0.5, 1.5)
-
-    for idx, (svc_name, spn) in enumerate(targets):
-        # KEY TRIGGER — a TGT (AS-REQ) naming a service other than krbtgt/kadmin.
-        # _build_4768 hardcodes ServiceName="krbtgt", so override it here, the
-        # same way _threat_as_rep_roasting overrides PreAuthType/TicketOptions.
-        # TWO REPRESENTATIONS of "the service this TGT names", alternating per target.
-        # Kerberos allows the AS-REQ sname to be either the service account's
-        # sAMAccountName or its SPN, and the detector's own wording ("services other than
-        # KRBTGT and KADMIN") does not say which form it reads. The account-name form
-        # alone was tested and produced nothing, so emitting both gives the detector a
-        # match under either interpretation instead of re-guessing one at a time.
-        # ServiceSid stays keyed to the ACCOUNT in both cases — that is the principal the
-        # ticket is actually for, regardless of how the name is rendered.
-        svc_label = spn if (idx % 2 == 0) else svc_name
-        tgt = _build_4768(u, config, ip_override=src_ip,
-                          encryption="0x17", ts=t)
-        tgt["event_data"]["ServiceName"] = svc_label
-        tgt["event_data"]["ServiceSid"] = _stable_user_sid(svc_name)
-        tgt["event_data"]["TicketOptions"] = "0x40810010"
-        events.append(json.dumps(tgt))
-        t += random.uniform(0.2, 0.5)
-
-        # RC4 (0x17) is deliberate and must stay. XSIAM detects Kerberoasting (T1558.003)
-        # under SEVERAL alert names, and triggering all of them is the goal — not one
-        # each. These RC4 4769s legitimately feed "A user received multiple weakly
-        # encrypted service tickets" while the 4768 burst above feeds "A user sent
-        # multiple TGT requests to irregular service". One generator raising both is the
-        # desired outcome; do not "fix" the overlap by weakening a signal.
-        tgs = _build_4769(u, config, service_spn=spn, encryption="0x17",
-                          ip_override=src_ip, ts=t)
-        tgs["event_data"]["ServiceName"] = svc_name
-        tgs["event_data"]["ServiceSid"] = _stable_user_sid(svc_name)
-        tgs["event_data"]["LogonGuid"] = logon_guid
-        events.append(json.dumps(tgs))
-        t += random.uniform(0.3, 0.8)
-
-    events.append(json.dumps(_build_4689(u, config, process_name=tool[0],
-                                         logon_id=logon_id, ts=t)))
-    t += random.uniform(60, 300)
-    session = _pop_open_session(u["hostname"], u["username"])
-    if session:
-        events.append(json.dumps(_build_4634(session, config, ts=t)))
-
     return events
 
 
@@ -7318,198 +7184,6 @@ def _threat_sms_admins_add_remove(config, session_context):
     t += random.uniform(0.5, 1.0)
 
     events.append(json.dumps(_build_4689(u, config, process_name=removal_tool[0],
-                                         logon_id=logon_id, ts=t)))
-    return events
-
-
-# The System Management container is objectClass "container". Its schemaIDGUID is
-# bf967a8b-... (MS-ADSC); bf967a86-... — used previously — is the Computer class. Real
-# 4662 ObjectType values carry a '%' prefix, as the DCSync generator already does.
-_SCCM_CONTAINER_OBJECT_TYPE = f"%{_GUID_CLASS_CONTAINER}"
-
-# SCCM's mSSMSSite / mSSMSManagementPoint / mSSMSServerLocatorPoint classes are schema
-# extensions whose schemaIDGUIDs are generated per forest at extadsch time, so there is no
-# canonical value to hard-code. The child reads are reported against the container class;
-# detection content keys on ObjectName, not ObjectType.
-_SCCM_CHILD_OBJECT_TYPE = f"%{_GUID_CLASS_CONTAINER}"
-
-_SCCM_READ_PROPERTY = "0x10"   # ACTRL_DS_READ_PROP -> AccessList %%7684
-_SCCM_LIST_CHILDREN = "0x4"    # ACTRL_DS_LIST      -> AccessList %%7682
-
-
-def _ds_object_name(dn):
-    """4662 ObjectName for a directory object: its objectGUID as %{guid}. The GUID is the
-    stable uuid5 of the DN that every LogSim event uses for that object."""
-    return "%{" + str(uuid.uuid5(uuid.NAMESPACE_DNS, dn)) + "}"
-
-
-def _threat_sccm_container_recon(config, session_context):
-    """Suspicious access of the System Management container — SCCM site
-    server reconnaissance.
-
-    The System Management container in AD (CN=System Management,CN=System)
-    stores SCCM site server registration objects.  Enumerating this container
-    reveals all SCCM site servers in the domain, their roles, and boundaries.
-    Normal users have no reason to read this container — access indicates
-    an attacker mapping the SCCM infrastructure for lateral movement.
-
-    Sequence:
-      1. Attacker authenticates → DC-side 4624 + endpoint 4624 + 4672
-      2. 4688 PowerShell / ldapsearch / ADFind process creation (LDAP recon)
-      3. 4662 Directory Service Access on CN=System Management,CN=System
-         with READ_PROPERTY access from a non-service account
-      4. 4662 second read on child objects (site server objects)
-      5. 4689 process exit
-
-    Detection keys:
-      - 4662 with ObjectName containing CN=System Management,CN=System
-        from a regular user account (not SCCM service account or SYSTEM)
-      - AccessMask indicating read/list operations (0x10, 0x4)
-      - Non-standard process performing LDAP queries
-    """
-    u = _pick_windows_user(session_context)
-    if not u:
-        return None
-
-    dns_domain = _get_dns_domain(config)
-    domain = _get_domain(config)
-    dc_parts = dns_domain.split(".")
-    base_dn = ",".join(f"DC={p}" for p in dc_parts)
-    sysm_container_dn = f"CN=System Management,CN=System,{base_dn}"
-
-    # SCCM publishes site/role objects under the System Management container as
-    # CN=SMS-Site-<SITECODE>, CN=SMS-MP-<SITECODE>-<SERVER>, CN=SMS-SLP-<SITECODE>-<SERVER>
-    # — short server names, no FQDN.
-    #
-    # BREADTH, not just correctness. The previous version enumerated three objects against
-    # one hardcoded site/server. A real recon (SharpSCCM, `adfind -b "CN=System
-    # Management,..."`) walks the whole container, and the two generators that started
-    # firing today did so after their distinct-target count was raised (9 -> 56 for
-    # kerberoasting). Four 4662 events is almost certainly under any breadth threshold, so
-    # this enumerates 25-34 distinct child objects across several sites and servers.
-    #
-    # Site codes and server names vary per fire; the schema GUIDs and %% access codes do
-    # NOT vary and must not — they are universal AD/msobjs.dll constants, and randomising
-    # them is what made the old ObjectType wrong (it used the Computer class GUID).
-    site_codes = random.sample(["XS1", "PS1", "CAS", "PR1", "SEC", "TS1"],
-                               k=random.randint(2, 4))
-    # >=5 servers keeps the floor at 27 child objects even with only 2 sites.
-    sccm_servers = random.sample(
-        ["SCCM01", "SCCM02", "SCCM03", "MP01", "MP02", "DP01", "DP02",
-         "SUP01", "FSP01", "MECM01"], k=random.randint(5, 7))
-
-    sccm_site_objects = []
-    for sc in site_codes:
-        sccm_site_objects.append(
-            f"CN=SMS-Site-{sc},CN=System Management,CN=System,{base_dn}")
-        for srv in sccm_servers:
-            sccm_site_objects.append(
-                f"CN=SMS-MP-{sc}-{srv},CN=System Management,CN=System,{base_dn}")
-            sccm_site_objects.append(
-                f"CN=SMS-SLP-{sc}-{srv},CN=System Management,CN=System,{base_dn}")
-    # Roles that live under the container regardless of site.
-    for srv in sccm_servers:
-        sccm_site_objects.append(
-            f"CN=SMS-DP-{srv},CN=System Management,CN=System,{base_dn}")
-    random.shuffle(sccm_site_objects)
-
-    events = []
-    t = time.time()
-
-    logon_id = _new_logon_id()
-
-    events.append(json.dumps(_dc_logon_event(u, config, ip_override=u.get("ip"),
-                                             logon_id=logon_id, ts=t)))
-    t += 1.0
-    events.append(json.dumps(_build_4624(u, config, logon_type=2,
-                                         auth_pkg=_NEG_PACKAGE,
-                                         target_logon_id=logon_id,
-                                         elevated=True, ts=t)))
-    t += 0.05
-    events.append(json.dumps(_build_4672(u, config, logon_id=logon_id,
-                                         is_admin=True, ts=t)))
-    t += random.uniform(2.0, 5.0)
-
-    tool = random.choice([
-        ("C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
-         f'powershell.exe -ep bypass -c "Get-ADObject -SearchBase '
-         f"'CN=System Management,CN=System,{base_dn}' "
-         f'-Filter * -Properties *"'),
-        ("C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
-         f'powershell.exe -ep bypass -c "[adsi]\'LDAP://{sysm_container_dn}\' | '
-         f'ForEach {{ $_.psbase.Children }}"'),
-        ("C:\\Users\\Public\\ADFind.exe",
-         f'adfind.exe -b "CN=System Management,CN=System,{base_dn}" -f "(objectClass=*)"'),
-    ])
-    events.append(json.dumps(_build_4688(u, config, process_name=tool[0],
-                                         command_line=tool[1],
-                                         logon_id=logon_id, ts=t)))
-    t += random.uniform(0.5, 1.5)
-
-    # 1644 on the DC: the LDAP search itself. The 4662s below say which objects were
-    # touched, but only 1644 names the search base, and the published investigative
-    # action for this analytic is literally "look for the suspicious LDAP query".
-    # The tenant has 185k real 1644s (all agent-collected on ExampleCorp-DC1), and
-    # none of them has ever had CN=System Management as the starting node.
-    events.append(json.dumps(_build_1644(
-        u, config,
-        search_base=sysm_container_dn,
-        ldap_filter="(objectClass=*)",
-        scope="subtree",
-        attributes="*",
-        visited=len(sccm_site_objects) + 1,
-        returned=len(sccm_site_objects) + 1,
-        ts=t)))
-    t += random.uniform(0.2, 0.5)
-
-    # %%7684 = Read Property, %%7682 = List Contents (msobjs.dll). The old values were
-    # %%1537 (DELETE) and %%1541 (SYNCHRONIZE) — the wrong bitmask family entirely, the
-    # same defect that kept the 4662-based generators silent while DCSync worked.
-    # Tab-indented as Windows writes Properties (Splunk 4662 native XML), and the object
-    # named by its objectGUID, not its DN: a DS 4662 renders ObjectName as %{<objectGUID>}
-    # (SpecterOps Misconfiguration-Manager DETECT-2 sample: Object Name
-    # %{fa360eb8-...} for System Management, Access Mask 0x4 List Contents).
-    read_props = f"%%7684\n\t{_GUID_CLASS_CONTAINER}\n"
-    list_props = f"%%7682\n\t{_GUID_CLASS_CONTAINER}\n"
-    events.append(json.dumps(_build_4662(
-        u, config,
-        object_type=_SCCM_CONTAINER_OBJECT_TYPE,
-        object_name=_ds_object_name(sysm_container_dn),
-        access_mask=_SCCM_READ_PROPERTY,
-        properties=read_props,
-        operation_type="Object Access",
-        logon_id=logon_id, ts=t)))
-    t += random.uniform(0.2, 0.5)
-
-    # A real LDAP search (`adfind -b <container>`, `Get-ADObject -SearchBase`) both
-    # lists the container's children and reads the container's own attributes, so it
-    # produces a List Contents 4662 on the container as well as the Read Property one
-    # above. The published analytic only says "a user accessed the System Management
-    # container"; which of the two ACEs it keys on is not documented, so emit both
-    # rather than betting on Read Property alone.
-    events.append(json.dumps(_build_4662(
-        u, config,
-        object_type=_SCCM_CONTAINER_OBJECT_TYPE,
-        object_name=_ds_object_name(sysm_container_dn),
-        access_mask=_SCCM_LIST_CHILDREN,
-        properties=list_props,
-        operation_type="Object Access",
-        logon_id=logon_id, ts=t)))
-    t += random.uniform(0.2, 0.5)
-
-    for site_obj in sccm_site_objects:
-        events.append(json.dumps(_build_4662(
-            u, config,
-            object_type=_SCCM_CHILD_OBJECT_TYPE,
-            object_name=_ds_object_name(site_obj),
-            access_mask=_SCCM_LIST_CHILDREN,
-            properties=list_props,
-            operation_type="Object Access",
-            logon_id=logon_id, ts=t)))
-        t += random.uniform(0.1, 0.3)
-
-    t += random.uniform(0.5, 1.0)
-    events.append(json.dumps(_build_4689(u, config, process_name=tool[0],
                                          logon_id=logon_id, ts=t)))
     return events
 
@@ -9475,11 +9149,19 @@ _PS_CHANNEL  = "Microsoft-Windows-PowerShell/Operational"
 _EXCHANGE_HOSTS = ["EXCH-01", "EXCH-02", "EXCH-MBX-01"]
 
 
-def _build_ps_4104(user, config, script, action, ts=None):
-    """One PowerShell/Operational 4104 ScriptBlock-logging event (dict)."""
+def _build_ps_4104(user, config, script, action, ts=None, *, host=None, security_sid=None,
+                   process_path=None):
+    """One PowerShell/Operational 4104 ScriptBlock-logging event (dict).
+
+    By default it is written on the user's own host under the user's SID. Exchange's
+    remote runspace runs inside w3wp.exe as LocalSystem, so a record it writes passes the
+    Exchange host, S-1-5-18 and the w3wp path (the real ProxyShell 4104 carries
+    Security UserID S-1-5-18).
+    """
     ts = ts if ts is not None else time.time()
     sb_id = str(uuid.uuid4())
-    host = (user.get("hostname") or "WORKSTATION")
+    host = host or user.get("hostname") or "WORKSTATION"
+    process_path = process_path or r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
     return {
         "event_id": "4104", "provider_name": _PS_PROVIDER, "provider_guid": _PS_GUID,
         "channel": _PS_CHANNEL, "computer_name": host, "host_name": host,
@@ -9494,10 +9176,10 @@ def _build_ps_4104(user, config, script, action, ts=None):
         "activity_id": "{" + str(uuid.uuid4()).upper() + "}",
         "process_pid": str(random.randint(2000, 30000)),
         "process_thread_id": str(random.randint(2000, 30000)),
-        "process_name": "powershell.exe",
-        "process_path": r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
+        "process_name": process_path.rsplit("\\", 1)[-1],
+        "process_path": process_path,
         # Running user's domain SID, matching that user's Security-channel events.
-        "security_user_id": _stable_user_sid(user["username"]),
+        "security_user_id": security_sid or _stable_user_sid(user["username"]),
         "event_data": {"MessageNumber": "1", "MessageTotal": "1",
                        "ScriptBlockText": script, "ScriptBlockId": sb_id, "Path": ""},
     }
@@ -9522,41 +9204,70 @@ def _ps_parameter_bindings(cmdlet_line):
     return out
 
 
-def _build_ps_4103(user, config, cmdlet_line, ts=None):
+_SYSTEM_SID = "S-1-5-18"
+_W3WP_PATH = r"C:\Windows\System32\inetsrv\w3wp.exe"
+_PS_EXE_PATH = r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
+# Exchange Management Shell shortcut: a local console that opens a remote runspace.
+_EMS_HOST_APP = (_PS_EXE_PATH + " -noexit -command \". 'C:\\Program Files\\Microsoft\\"
+                 "Exchange Server\\V15\\bin\\RemoteExchange.ps1'; Connect-ExchangeServer "
+                 "-auto -ClientApplication:ManagementShell \"")
+
+
+def _build_ps_4103(user, config, cmdlet_line, ts=None, *, side="server", host=None,
+                   host_app=None):
     """PowerShell/Operational 4103 module-logging record for an Exchange cmdlet.
 
-    Exchange Management Shell runs every cmdlet in a remote runspace inside the
-    MSExchangePowerShellAppPool w3wp.exe on the Exchange server. With module logging
-    on, that runspace writes 4103 (Task 106 "Executing Pipeline", Level 4) with Host
-    Name ServerRemoteHost, the CommandInvocation line and one ParameterBinding line
-    per parameter in Payload, and the Context block in ContextInfo.
+    Layout from a real 4103 (Windows PowerShell 5.1, module logging on): Payload is the
+    CommandInvocation line and one ParameterBinding line per bound parameter; the message
+    appends "Context:" with every field indented eight spaces, then "User Data:".
+
+    side="server": the Exchange host's remote runspace inside the
+    MSExchangePowerShellAppPool w3wp.exe, which runs as LocalSystem. Host Name
+    ServerRemoteHost, Command Type Cmdlet, Shell ID Microsoft.Exchange; User is
+    NT AUTHORITY\\SYSTEM and Connected User is the admin who opened the session; the
+    record's security user is S-1-5-18.
+
+    side="client": the admin's own console (Exchange Management Shell, or an implicit-
+    remoting session on a workstation). Host Name ConsoleHost, Command Type Function (the
+    proxy function implicit remoting creates), Shell ID Microsoft.PowerShell; User is the
+    admin, Connected User is empty, and the record carries the admin's SID.
     """
     ts = ts if ts is not None else time.time()
-    host = (user.get("hostname") or "WORKSTATION")
+    host = host or user.get("hostname") or "WORKSTATION"
     cmd = cmdlet_line.split(" ", 1)[0]
+    admin = f"{_get_domain(config)}\\{user['username']}"
     payload = "\r\n".join(
         [f'CommandInvocation({cmd}): "{cmd}"']
         + [f'ParameterBinding({cmd}): name="{n}"; value="{v}"'
            for n, v in _ps_parameter_bindings(cmdlet_line)])
-    runspace = str(uuid.uuid4())
-    ctx = "\r\n".join([
-        "        Severity = Informational",
-        "        Host Name = ServerRemoteHost",
-        "        Host Version = 1.0.0.0",
-        f"        Host ID = {uuid.uuid4()}",
-        "        Host Application = " + _EXCH_PS_HOST_APP.format(pipe=uuid.uuid4()),
-        "        Engine Version = 5.1.17763.1",
-        f"        Runspace ID = {runspace}",
-        f"        Pipeline ID = {random.randint(2, 60)}",
-        f"        Command Name = {cmd}",
-        "        Command Type = Cmdlet",
-        "        Script Name = ",
-        "        Command Path = ",
-        f"        Sequence Number = {random.randint(15, 400)}",
-        f"        User = {_get_domain(config)}\\{user['username']}",
-        f"        Connected User = {_get_domain(config)}\\{user['username']}",
-        "        Shell ID = Microsoft.Exchange",
-        ""])
+    server = side == "server"
+    # Windows PowerShell 5.1 reports the OS build: Server 2019 on the Exchange hosts,
+    # Windows 10 22H2 on workstations (the real workstation 4103 shows 5.1.19041.6456).
+    if host.split(".")[0].upper() in _EXCHANGE_HOSTS:
+        engine = "5.1.17763." + str(random.choice([4974, 5458, 6054, 6189]))
+    else:
+        engine = "5.1.19041." + str(random.choice([5007, 5737, 6216, 6456]))
+    fields = [
+        ("Severity", "Informational"),
+        ("Host Name", "ServerRemoteHost" if server else "ConsoleHost"),
+        ("Host Version", "1.0.0.0" if server else engine),
+        ("Host ID", str(uuid.uuid4())),
+        ("Host Application", _EXCH_PS_HOST_APP.format(pipe=uuid.uuid4()) if server
+         else (host_app or _PS_EXE_PATH)),
+        ("Engine Version", engine),
+        ("Runspace ID", str(uuid.uuid4())),
+        ("Pipeline ID", str(random.randint(2, 60))),
+        ("Command Name", cmd),
+        ("Command Type", "Cmdlet" if server else "Function"),
+        ("Script Name", ""),
+        ("Command Path", ""),
+        ("Sequence Number", str(random.randint(15, 400))),
+        ("User", "NT AUTHORITY\\SYSTEM" if server else admin),
+        ("Connected User", admin if server else ""),
+        ("Shell ID", "Microsoft.Exchange" if server else "Microsoft.PowerShell"),
+    ]
+    ctx = "\r\n".join(f"        {k} = {v}" for k, v in fields) + "\r\n"
+    proc = _W3WP_PATH if server else _PS_EXE_PATH
     return {
         "event_id": "4103", "provider_name": _PS_PROVIDER, "provider_guid": _PS_GUID,
         "channel": _PS_CHANNEL, "computer_name": host, "host_name": host,
@@ -9571,9 +9282,9 @@ def _build_ps_4103(user, config, cmdlet_line, ts=None):
         "activity_id": "{" + str(uuid.uuid4()).upper() + "}",
         "process_pid": str(random.randint(2000, 30000)),
         "process_thread_id": str(random.randint(2000, 30000)),
-        "process_name": "w3wp.exe",
-        "process_path": r"C:\Windows\System32\inetsrv\w3wp.exe",
-        "security_user_id": _stable_user_sid(user["username"]),
+        "process_name": proc.rsplit("\\", 1)[-1],
+        "process_path": proc,
+        "security_user_id": _SYSTEM_SID if server else _stable_user_sid(user["username"]),
         "event_data": {"ContextInfo": ctx, "UserData": "", "Payload": payload},
     }
 
@@ -9613,21 +9324,43 @@ def _build_exch_mgmt_1(host, cmdlet_line, ts=None):
 
 
 def _mailbox_ps_threat(session_context, config, script, action):
-    """Operator logs on to an Exchange host and runs one Exchange cmdlet (4104)."""
+    """An admin runs one Exchange cmdlet; the PowerShell and Exchange logs it leaves.
+
+    Exchange cmdlets always execute in a remote runspace on the Exchange server, whether
+    the admin RDPs to that server and opens Exchange Management Shell, or connects from
+    their workstation with implicit remoting. So each fire writes:
+      - client side, where the admin types (the Exchange host after RDP, else their own
+        workstation): 4104 and 4103 under the admin's SID, Host Name ConsoleHost;
+      - server side, on the Exchange host: 4104 and 4103 from the w3wp.exe runspace as
+        LocalSystem (Connected User = the admin), and MSExchange Management event 1.
+    """
     op = _pick_windows_user(session_context)
     if not op:
         return None
     tgt = _pick_windows_user(session_context) or op
     exch = random.choice(_EXCHANGE_HOSTS) + ".examplecorp.local"
-    operator = {**op, "hostname": exch}          # the cmdlet runs ON the Exchange box
-    t = time.time()
-    logs = [json.dumps(_build_4624(operator, config, logon_type=10, ip_override=op.get("ip"),
-                                   elevated=True, ts=t))]      # RDP to the Exchange server
-    t += random.uniform(3, 20)
     line = script(tgt)
-    logs.append(json.dumps(_build_ps_4104(operator, config, line, action, ts=t)))
-    t += random.uniform(0.3, 1.5)
-    logs.append(json.dumps(_build_ps_4103(operator, config, line, ts=t)))
+    t = time.time()
+    logs = []
+    if random.random() < 0.5:
+        # RDP to the Exchange server, then the Exchange Management Shell shortcut.
+        client_host, host_app = exch, _EMS_HOST_APP
+        logs.append(json.dumps(_build_4624({**op, "hostname": exch}, config, logon_type=10,
+                                           ip_override=op.get("ip"), elevated=True, ts=t)))
+        t += random.uniform(3, 20)
+    else:
+        # Implicit remoting from the admin's workstation (New-PSSession + Import-PSSession).
+        client_host = op.get("hostname") or "WORKSTATION"
+        host_app = _PS_EXE_PATH
+    logs.append(json.dumps(_build_ps_4104(op, config, line, action, ts=t, host=client_host)))
+    t += random.uniform(0.05, 0.3)
+    logs.append(json.dumps(_build_ps_4103(op, config, line, ts=t, side="client",
+                                          host=client_host, host_app=host_app)))
+    t += random.uniform(0.2, 1.0)
+    logs.append(json.dumps(_build_ps_4104(op, config, line, action, ts=t, host=exch,
+                                          security_sid=_SYSTEM_SID, process_path=_W3WP_PATH)))
+    t += random.uniform(0.02, 0.2)
+    logs.append(json.dumps(_build_ps_4103(op, config, line, ts=t, side="server", host=exch)))
     t += random.uniform(0.05, 0.4)
     logs.append(json.dumps(_build_exch_mgmt_1(exch, line, ts=t)))
     return logs
@@ -10998,11 +10731,9 @@ _THREAT_WEIGHTS = {
     "priv_group_addition":         5,
     "machine_account_to_domain_admins": 3,
     "wip_adminsdholder_acl_modification": 3,
-    "wip_irregular_service_tgs":   6,
     "irregular_tgt_burst":         4,
     "sms_admins_addition":         3,
     "sms_admins_add_remove":       3,
-    "wip_sccm_container_recon":    3,
     "esc4_template_modification":  3,
     "dnshostname_spoofing":        3,
     "samaccountname_spoofing":     3,
@@ -11052,11 +10783,9 @@ _THREAT_GENERATORS = {
     "priv_group_addition":              _threat_priv_group_addition,
     "machine_account_to_domain_admins": _threat_machine_account_to_domain_admins,
     "wip_adminsdholder_acl_modification": _threat_adminsdholder_acl_modification,
-    "wip_irregular_service_tgs":        _threat_irregular_service_tgs,
     "irregular_tgt_burst":              _threat_irregular_tgt_burst,
     "sms_admins_addition":              _threat_sms_admins_addition,
     "sms_admins_add_remove":            _threat_sms_admins_add_remove,
-    "wip_sccm_container_recon":         _threat_sccm_container_recon,
     "esc4_template_modification":       _threat_esc4_template_modification,
     "dnshostname_spoofing":             _threat_dnshostname_spoofing,
     "samaccountname_spoofing":          _threat_samaccountname_spoofing,
@@ -11097,9 +10826,7 @@ _THREAT_GENERATORS = {k: _ending_by_now(v) for k, v in _THREAT_GENERATORS.items(
 # mapped against the Cortex "Windows Event Collector" analytics list.
 ANALYTIC_ALERTS = {
     # Unmapped (background only): lsass_handle_access and account_access_removal (no
-    # Windows Event Collector analytic; LSASS access is an XDR-agent detection), and
-    # wip_irregular_service_tgs -- it only ever raises the weak-encryption alert that
-    # multiple_service_tickets owns; irregular_tgt_burst covers its intended target.
+    # Windows Event Collector analytic; LSASS access is an XDR-agent detection).
     # Also unmapped: psexec_lateral, remote_scheduled_task, share_enumeration and
     # malicious_service_install -- no WEC analytic reads 4698/7045/5140/5145.
     "as_rep_roasting":             "An excessive number of TGT requests were sent for users that do not require Kerberos pre-authentication",
@@ -11113,7 +10840,6 @@ ANALYTIC_ALERTS = {
     "irregular_tgt_burst":         "A user sent an excessive number of TGT requests to irregular services",
     "sms_admins_addition":         "User added to the SMS Admins local group",
     "sms_admins_add_remove":       "User added to the SMS Admins group and removed",
-    "wip_sccm_container_recon":    "Suspicious access of the System Management Container",
     "esc4_template_modification":  "Certificate template was updated with a misconfiguration configuration",
     "dnshostname_spoofing":        "Suspicious dNSHostName attribute change to DC name",
     "samaccountname_spoofing":     "Service ticket request with a spoofed sAMAccountName",
@@ -11371,11 +11097,9 @@ def _generate_scenario_event(scenario_event, config, context):
         "PRIV_GROUP_ADDITION":              _threat_priv_group_addition,
         "MACHINE_ACCOUNT_TO_DOMAIN_ADMINS": _threat_machine_account_to_domain_admins,
         "WIP_ADMINSDHOLDER_ACL_MODIFICATION": _threat_adminsdholder_acl_modification,
-        "WIP_IRREGULAR_SERVICE_TGS":        _threat_irregular_service_tgs,
         "IRREGULAR_TGT_BURST":              _threat_irregular_tgt_burst,
         "SMS_ADMINS_ADDITION":              _threat_sms_admins_addition,
         "SMS_ADMINS_ADD_REMOVE":            _threat_sms_admins_add_remove,
-        "WIP_SCCM_CONTAINER_RECON":         _threat_sccm_container_recon,
         "ESC4_TEMPLATE_MODIFICATION":       _threat_esc4_template_modification,
         "WIP_ESC4_TEMPLATE_MODIFICATION":   _threat_esc4_template_modification,
         "DNSHOSTNAME_SPOOFING":             _threat_dnshostname_spoofing,
