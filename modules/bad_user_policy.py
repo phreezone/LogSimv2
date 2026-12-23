@@ -214,7 +214,7 @@ EXCLUDED = {
         "promiscuous_mode", "snmp_external_target",
     },
     "Windows Event Log": {
-        "kerberos_relay",                                                  # relayed machine auth
+        "wip_kerberos_relay",                                                # relayed machine auth
     },
     "Zscaler Web Gateway": {
         "brute_force", "vpn_brute_force", "vpn_impossible_travel", "vpn_tor_login",

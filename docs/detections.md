@@ -149,7 +149,7 @@ Which firewall analytics each vendor's logs can reach, and why the rest cannot, 
 | A cloud identity executed an API call from an unusual country | Entra ID sign-ins: `wip_unusual_country_api`, `wip_cloud_identity_unusual_country`<br>AWS CloudTrail: `UNUSUAL_COUNTRY_API` |
 | A disabled user attempted to authenticate via SSO | Entra ID sign-ins: `wip_disabled_user_sso` |
 | A new Azure email domain verification was requested | Entra ID audit: `wip_azure_domain_verification` |
-| A new machine attempted Kerberos delegation | Windows: `wip_new_machine_delegation` |
+| A new machine attempted Kerberos delegation | Windows: `new_machine_delegation` |
 | A sensitive account was modified to password never expires | Windows: `password_never_expires` |
 | A Service Principal was created in Azure | Entra ID audit: `wip_service_principal_created` |
 | A Service Principal was removed from Azure | Entra ID audit: `wip_service_principal_removed` |
@@ -213,7 +213,7 @@ Which firewall analytics each vendor's logs can reach, and why the rest cannot, 
 | Intense SSO failures | Okta: `intense_sso_failures` |
 | IP Rotation Pattern in SSO Spray | Okta: `ip_rotation_sso` |
 | Machine account was added to a domain admins group | Windows: `machine_account_to_domain_admins` |
-| Mailbox Client Access Setting (CAS) changed | Windows: `mailbox_cas_change` |
+| Mailbox Client Access Setting (CAS) changed | Windows: `wip_mailbox_cas_change` |
 | Mailbox enumeration activity by Azure application | Entra ID sign-ins: `wip_mailbox_enumeration`<br>Exchange Online: `mailbox_enumeration` |
 | Multiple failed logins from a single IP | Entra ID sign-ins: `wip_multiple_failed_logins`<br>AWS CloudTrail: `CONSOLE_LOGIN_BRUTE_FORCE` |
 | Multiple Okta MFA requests sent to a user with unusual characteristics | Okta: `mfa_bombing` |
@@ -229,11 +229,11 @@ Which firewall analytics each vendor's logs can reach, and why the rest cannot, 
 | PIM privilege member removal | Entra ID audit: `wip_pim_member_removal` |
 | Possible DCSync by an unusual user | Windows: `dcsync` |
 | Possible Impossible Travel Pattern - SSO | Okta: `sso_possible_imp_travel` |
-| Possible Kerberos relay attack | Windows: `kerberos_relay` |
+| Possible Kerberos relay attack | Windows: `wip_kerberos_relay` |
 | Possible Privilege Escalation using Delegated MSA account attempt | Windows: `dmsa_privesc` |
 | Possible shadow credentials addition | Windows: `shadow_credentials` |
-| PowerShell used to export mailbox contents | Windows: `mailbox_export` |
-| PowerShell used to remove mailbox export request logs | Windows: `mailbox_export_log_removal` |
+| PowerShell used to export mailbox contents | Windows: `wip_mailbox_export` |
+| PowerShell used to remove mailbox export request logs | Windows: `wip_mailbox_export_log_removal` |
 | Privileged role used by Azure application | Entra ID sign-ins: `wip_graph_privileged_app` |
 | Rare privileged group addition and removal | Windows: `priv_group_add_remove` |
 | Rare successful guest invitation in the organization | Entra ID audit: `unusual_guest_invitation` |

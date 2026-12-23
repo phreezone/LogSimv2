@@ -271,7 +271,11 @@ _EVENT_META = {
            "provider_name": "Microsoft-Windows-ActiveDirectory_DomainService",
            "provider_guid": "{0E8478C5-3605-4E8C-8497-1E730C959516}",
            "channel": "Directory Service",
-           "keywords": "0x8000000000000000"},
+           "keywords": "0x8000000000000000",
+           # Rendered as a classic Directory Service event, not a Security audit:
+           # RenderingInfo names the DS provider and the keyword bit 0x80.. is "Classic".
+           "rendering_provider": "Microsoft-Windows-ActiveDirectory_DomainService",
+           "rendering_keyword": "Classic"},
 }
 
 def _format_message(event_id: int, ed: dict) -> str:
@@ -780,6 +784,11 @@ def _msg_4663(d):
     )
 
 
+def _pct_text(v):
+    """Render the message-table tokens 4741/4742 store for unset values."""
+    return {"%%1793": "<value not set>", "%%1794": "<never>"}.get(v, v)
+
+
 def _msg_4741(d):
     uac_flags = d.get('UserAccountControl', '%%2080')
     return (
@@ -813,7 +822,7 @@ def _msg_4741(d):
         f"\tSID History:\t\t{d.get('SidHistory','-')}\r\n"
         f"\tLogon Hours:\t\t{d.get('LogonHours','%%1793')}\r\n"
         f"\tDNS Host Name:\t\t{d.get('DnsHostName','')}\r\n"
-        f"\tService Principal Names:\t{d.get('ServicePrincipalNames','-')}\r\n\r\n"
+        f"\tService Principal Names:\t{_pct_text(d.get('ServicePrincipalNames','-'))}\r\n\r\n"
         "Additional Information:\r\n"
         f"\tPrivileges:\t\t{d.get('PrivilegeList','-')}"
     )
@@ -851,7 +860,7 @@ def _msg_4742(d):
         f"\tSID History:\t\t{d.get('SidHistory','-')}\r\n"
         f"\tLogon Hours:\t\t{d.get('LogonHours','-')}\r\n"
         f"\tDNS Host Name:\t\t{d.get('DnsHostName','')}\r\n"
-        f"\tService Principal Names:\t{d.get('ServicePrincipalNames','-')}\r\n\r\n"
+        f"\tService Principal Names:\t{_pct_text(d.get('ServicePrincipalNames','-'))}\r\n\r\n"
         "Additional Information:\r\n"
         f"\tPrivileges:\t\t{d.get('PrivilegeList','-')}"
     )
@@ -2513,6 +2522,9 @@ def _build_event(event_id: int, computer: str, event_data: dict,
         "time_created":      ts_str,
         "message":           message,
         "keywords":          meta.get("keywords", kw),
+        **({"rendering_provider": meta["rendering_provider"],
+            "rendering_keyword": meta["rendering_keyword"]}
+           if "rendering_provider" in meta else {}),
         "log_level":         "Information",
         "event_result":      "success" if success else "failure",
         "event_action":      meta["category"],
@@ -2583,7 +2595,9 @@ def _render_event_xml(event: dict) -> str:
 
     provider = SE(system, "Provider")
     provider.set("Name", event.get("provider_name", ""))
-    provider.set("Guid", event.get("provider_guid", ""))
+    # Classic (message-file) sources such as MSExchange CmdletLogs carry no provider GUID.
+    if event.get("provider_guid", "") or "provider_guid" not in event:
+        provider.set("Guid", event.get("provider_guid", ""))
 
     eid_el = SE(system, "EventID")
     eid_el.text = str(event.get("event_id", "0"))
@@ -2631,9 +2645,13 @@ def _render_event_xml(event: dict) -> str:
     ed = event.get("event_data", {})
     if ed:
         event_data_el = SE(root, "EventData")
-        for name, value in ed.items():
+        # Classic (message-file) sources such as MSExchange CmdletLogs write positional
+        # <Data> elements with no Name; a record carries those as a list.
+        items = ((None, v) for v in ed) if isinstance(ed, list) else ed.items()
+        for name, value in items:
             data_el = SE(event_data_el, "Data")
-            data_el.set("Name", name)
+            if name is not None:
+                data_el.set("Name", name)
             data_el.text = str(value) if value is not None else ""
 
     # -- <RenderingInfo> --
@@ -2676,7 +2694,13 @@ def _render_event_xml(event: dict) -> str:
             SE(kw_el, "Keyword").text = kw_text
 
     xml_str = _etree.tostring(root, encoding="unicode", xml_declaration=False)
-    xml_str = re.sub(r'="([^"]*)"', lambda m: "='" + m.group(1) + "'", xml_str)
+    # Windows writes single-quoted attributes. Rewrite quotes inside tags only: lxml
+    # escapes < and > in text, so a tag is always a clean <...> span, while event text
+    # (a 4103 ParameterBinding name="x", a command line /p:x="y") keeps its own quotes.
+    xml_str = re.sub(r'<[^<>]*>',
+                     lambda t: re.sub(r'="([^"]*)"', lambda m: "='" + m.group(1) + "'",
+                                      t.group(0)),
+                     xml_str)
     return xml_str
 
 
@@ -3547,6 +3571,13 @@ def _build_4663(user_info, config, *, object_type, object_name,
         "ResourceAttributes": "-",
     }
     return _build_event(4663, computer, event_data, success=True, ts=ts)
+
+
+def _machine_default_spns(short_name, fqdn):
+    """The four SPNs AD writes on a computer joined or created through
+    MachineAccountQuota, in the order 4741 lists them (one per line)."""
+    return "\n\t\t".join([f"HOST/{fqdn}", f"RestrictedKrbHost/{fqdn}",
+                           f"HOST/{short_name.upper()}", f"RestrictedKrbHost/{short_name.upper()}"])
 
 
 def _build_4741(user_info, config, *, target_computer_name, target_sid,
@@ -4461,7 +4492,8 @@ def _dc_logon_event(user_info, config, *, logon_type=3, auth_pkg=_KRB_PACKAGE,
 
 def _build_4768(user_info, config, *, ip_override=None, encryption=None,
                 status="0x0", cert_issuer="", cert_serial="", cert_thumbprint="",
-                preauth_type="2", preauth_encryption="N/A", ts=None) -> dict:
+                preauth_type="2", preauth_encryption="N/A", ticket_options="0x40810010",
+                ts=None) -> dict:
     """4768 – Kerberos TGT request (DC event, success=Status 0x0).
 
     `preauth_type` is the Windows numeric pre-authentication type. The default
@@ -4489,7 +4521,7 @@ def _build_4768(user_info, config, *, ip_override=None, encryption=None,
         "TargetSid":                        _stable_user_sid(user_info["username"]) if success else _SID_ANON,
         "ServiceName":                      svc_name,
         "ServiceSid":                       f"{_SYNTH_DOMAIN_SID}-502" if success else _SID_ANON,
-        "TicketOptions":                    "0x40810010",
+        "TicketOptions":                    ticket_options,
         "Status":                           status,
         "TicketEncryptionType":             enc,
         "PreAuthType":                      preauth_type,
@@ -5113,6 +5145,58 @@ def _benign_ldap_query(config, session_context):
     return json.dumps(_build_4769(u, config, service_spn=spn, encryption="0x12"))
 
 
+def _benign_dc_ldap_search(config, session_context):
+    """1644 baseline: the ordinary expensive LDAP searches a DC logs all day.
+
+    With Field Engineering diagnostics on, a DC writes 1644 for every search over the
+    expensive/inefficient thresholds (the lab DC wrote ~2k a day). Most come from users'
+    and services' lookups against the domain root, the schema poll, and the SCCM site
+    server reading its own System Management publication. That last row is the normal
+    accessor of the container, so a user enumerating it (sccm_container_recon) stands
+    out against a WEC baseline instead of being the only 1644 the DC ever sent.
+    """
+    base_dn = _domain_dn(config)
+    dns = _get_dns_domain(config)
+    roll = random.random()
+    if roll < 0.08:                      # SCCM site server reads its site publication
+        who = {"username": "SCCM01$", "ip": _sccm_site_server_ip(config)}
+        return json.dumps(_build_1644(
+            who, config, search_base=f"CN=System Management,CN=System,{base_dn}",
+            ldap_filter="(objectClass=mSSMSManagementPoint)", scope="onelevel",
+            attributes="mSSMSMPName,mSSMSSiteCode,dNSHostName,mSSMSCapabilities",
+            visited=random.randint(4, 9), returned=random.randint(2, 4),
+            used_indexes="idx_objectClass:9:N;"))
+    if roll < 0.20:                      # schema/config poll by a managed service account
+        who = {"username": "gMSA_sync$", "ip": _sccm_site_server_ip(config)}
+        return json.dumps(_build_1644(
+            who, config, search_base=f"CN=Schema,CN=Configuration,{base_dn}",
+            ldap_filter="(objectClass=*)", scope="onelevel",
+            attributes="objectClass,lDAPDisplayName,attributeID",
+            visited=random.randint(1400, 1900), returned=random.randint(1400, 1900),
+            used_indexes="PDNT_index:1700:N;"))
+    u = _pick_windows_user(session_context)
+    if not u:
+        return None
+    flt, attrs = random.choice([
+        (f"(&(objectCategory=person)(objectClass=user)(sAMAccountName={u['username']}))",
+         "memberOf,displayName,mail,userAccountControl"),
+        ("(&(objectCategory=group)(member:1.2.840.113556.1.4.1941:=*))", "cn,member"),
+        (f"(|(mail=*@{dns})(proxyAddresses=smtp:*@{dns}))", "mail,displayName"),
+        ("(&(objectClass=computer)(operatingSystem=Windows*))", "dNSHostName,operatingSystem"),
+    ])
+    n = random.randint(800, 6000)
+    return json.dumps(_build_1644(
+        u, config, search_base=base_dn, ldap_filter=flt, scope="subtree",
+        attributes=attrs, visited=n, returned=random.randint(1, min(n, 400)),
+        used_indexes=random.choice(["idx_objectCategory:%d:N;" % n,
+                                    "idx_sAMAccountName:1:N;", "DNT_index:%d:N;" % n])))
+
+
+def _sccm_site_server_ip(config):
+    """SCCM01's address on the server subnet: stable per run, like a real server."""
+    return _cf(config).get("sccm_site_server_ip", "10.10.20.31")
+
+
 def _benign_ntlm_validation(config, session_context):
     """DC validates an NTLM credential request (LogonType 3-ish but from 4776 side)."""
     u = _pick_windows_user(session_context)
@@ -5609,6 +5693,7 @@ _BENIGN_GENERATORS = {
     "sql_access":           _benign_sql_access,
     "web_app_access":       _benign_web_app_access,
     "ldap_query":           _benign_ldap_query,
+    "dc_ldap_search":       _benign_dc_ldap_search,
     "ntlm_validation":      _benign_ntlm_validation,
     "explicit_cred_runas":  _benign_explicit_cred_runas,
     "password_typo":        _benign_password_typo,
@@ -7252,6 +7337,12 @@ _SCCM_READ_PROPERTY = "0x10"   # ACTRL_DS_READ_PROP -> AccessList %%7684
 _SCCM_LIST_CHILDREN = "0x4"    # ACTRL_DS_LIST      -> AccessList %%7682
 
 
+def _ds_object_name(dn):
+    """4662 ObjectName for a directory object: its objectGUID as %{guid}. The GUID is the
+    stable uuid5 of the DN that every LogSim event uses for that object."""
+    return "%{" + str(uuid.uuid5(uuid.NAMESPACE_DNS, dn)) + "}"
+
+
 def _threat_sccm_container_recon(config, session_context):
     """Suspicious access of the System Management container — SCCM site
     server reconnaissance.
@@ -7374,18 +7465,16 @@ def _threat_sccm_container_recon(config, session_context):
     # %%7684 = Read Property, %%7682 = List Contents (msobjs.dll). The old values were
     # %%1537 (DELETE) and %%1541 (SYNCHRONIZE) — the wrong bitmask family entirely, the
     # same defect that kept the 4662-based generators silent while DCSync worked.
-    read_props = (
-        "%%7684\n    "
-        f"{_GUID_CLASS_CONTAINER}\n"
-    )
-    list_props = (
-        "%%7682\n    "
-        f"{_GUID_CLASS_CONTAINER}\n"
-    )
+    # Tab-indented as Windows writes Properties (Splunk 4662 native XML), and the object
+    # named by its objectGUID, not its DN: a DS 4662 renders ObjectName as %{<objectGUID>}
+    # (SpecterOps Misconfiguration-Manager DETECT-2 sample: Object Name
+    # %{fa360eb8-...} for System Management, Access Mask 0x4 List Contents).
+    read_props = f"%%7684\n\t{_GUID_CLASS_CONTAINER}\n"
+    list_props = f"%%7682\n\t{_GUID_CLASS_CONTAINER}\n"
     events.append(json.dumps(_build_4662(
         u, config,
         object_type=_SCCM_CONTAINER_OBJECT_TYPE,
-        object_name=sysm_container_dn,
+        object_name=_ds_object_name(sysm_container_dn),
         access_mask=_SCCM_READ_PROPERTY,
         properties=read_props,
         operation_type="Object Access",
@@ -7401,7 +7490,7 @@ def _threat_sccm_container_recon(config, session_context):
     events.append(json.dumps(_build_4662(
         u, config,
         object_type=_SCCM_CONTAINER_OBJECT_TYPE,
-        object_name=sysm_container_dn,
+        object_name=_ds_object_name(sysm_container_dn),
         access_mask=_SCCM_LIST_CHILDREN,
         properties=list_props,
         operation_type="Object Access",
@@ -7412,7 +7501,7 @@ def _threat_sccm_container_recon(config, session_context):
         events.append(json.dumps(_build_4662(
             u, config,
             object_type=_SCCM_CHILD_OBJECT_TYPE,
-            object_name=site_obj,
+            object_name=_ds_object_name(site_obj),
             access_mask=_SCCM_LIST_CHILDREN,
             properties=list_props,
             operation_type="Object Access",
@@ -8056,152 +8145,141 @@ _DELEGATION_TARGETS_KRBTGT = [
 ]
 
 
+def _patched(rec, **fields):
+    """Copy of a built record with EventData fields replaced and the message rebuilt."""
+    ed = dict(rec["event_data"]); ed.update(fields)
+    out = dict(rec); out["event_data"] = ed
+    out["message"] = _format_message(int(rec["event_id"]), ed)
+    return out
+
+
+def _rbcd_s4u_chain(config, actor, *, target_short, writer, writer_sid, attacker_ip,
+                    logon_id, t):
+    """Resource-based constrained delegation from a brand-new machine account.
+
+    The KrbRelayUp / PowerMad + Rubeus s4u / impacket addcomputer + rbcd + getST
+    sequence, field values from Splunk attack_data (krbrelayup, samaccountname_spoofing)
+    and the swolfsec / artefacts.help RBCD write-ups:
+
+      4741  NEW$ created by `actor` through MachineAccountQuota: NewUacValue 0x80, the
+            four HOST / RestrictedKrbHost SPNs, PrivilegeList SeMachineAccountPrivilege
+      5136  msDS-AllowedToActOnBehalfOfOtherIdentity written on the TARGET computer by
+            `writer` (the relayed TARGET$ in KrbRelayUp, a user with write rights
+            otherwise): syntax 2.5.5.15, SDDL granting NEW$ full control
+      4768  TGT for NEW$ from the tool: TicketOptions 0x40800010, lowercase supplied realm
+      4769  S4U2Self: NEW$ asks for a ticket to itself, TicketOptions 0x40800018
+      4769  S4U2Proxy: NEW$ asks for cifs/TARGET, TicketOptions 0x40820010 (constrained
+            delegation bit), TransmittedServices NEW$@REALM
+
+    Returns (events, t, new_machine_sam).
+    """
+    dns = _get_dns_domain(config)
+    realm = dns.upper()
+    base_dn = _domain_dn(config)
+    new_short = random.choice(["DESKTOP-", "PC-", "WIN-"]) + "".join(
+        random.choices("ABCDEFGHJKLMNPQRSTUVWXYZ0123456789", k=7))
+    new_sam = f"{new_short}$"
+    new_sid = _stable_user_sid(new_sam)
+    new_fqdn = f"{new_short}.{dns}"
+    target_fqdn = _fqdn(target_short, config)
+    target_dn = f"CN={target_short},CN=Computers,{base_dn}"
+    target_guid = "{" + str(uuid.uuid5(uuid.NAMESPACE_DNS, target_dn)) + "}"
+    events = []
+
+    rec = _build_4741(actor, config, target_computer_name=new_sam, target_sid=new_sid,
+                      sam_account_name=new_sam, dns_host_name=new_fqdn,
+                      spns="\n\t\t" + _machine_default_spns(new_short, new_fqdn),
+                      logon_id=logon_id, ts=t)
+    events.append(_patched(rec, PrivilegeList="SeMachineAccountPrivilege"))
+    t += random.uniform(5.0, 30.0)
+
+    events.append(_build_5136(
+        {**writer, "sid": writer_sid}, config, object_dn=target_dn, object_class="computer",
+        object_guid=target_guid,
+        attribute_name="msDS-AllowedToActOnBehalfOfOtherIdentity",
+        attribute_value=f"O:BAD:(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;{new_sid})",
+        attribute_syntax_oid="2.5.5.15", operation_type="%%14674",
+        op_correlation_id=_new_logon_guid(), logon_id=logon_id, ts=t))
+    t += random.uniform(2.0, 20.0)
+
+    new_acct = {"username": new_sam, "ip": attacker_ip}
+    events.append(_patched(_build_4768(new_acct, config, ip_override=attacker_ip,
+                                       encryption="0x12", ts=t),
+                           TargetDomainName=dns, TicketOptions="0x40800010"))
+    t += random.uniform(0.1, 0.5)
+    events.append(_patched(_build_4769(new_acct, config, encryption="0x12",
+                                       ip_override=attacker_ip, ts=t),
+                           TargetUserName=f"{new_sam}@{realm}", ServiceName=new_sam,
+                           ServiceSid=new_sid, TicketOptions="0x40800018"))
+    t += random.uniform(0.1, 0.5)
+    events.append(_patched(_build_4769(new_acct, config, service_spn=f"cifs/{target_fqdn}",
+                                       encryption="0x12", ip_override=attacker_ip, ts=t),
+                           TargetUserName=f"{new_sam}@{realm}",
+                           TicketOptions="0x40820010",
+                           TransmittedServices=f"{new_sam}@{realm}"))
+    t += random.uniform(0.2, 1.0)
+    return events, t, new_sam
+
+
 def _threat_new_machine_delegation(config, session_context):
-    """A NEWLY CREATED machine account is configured for Kerberos delegation.
+    """A just-created machine account performs Kerberos delegation (RBCD + S4U).
 
-    The two halves are independently proven on this tenant, and have simply never been
-    combined: three generators create machine accounts via 4741, and _threat_delegation_change
-    fires "User account delegation to KRBTGT" from a delegation change. That generator
-    operates only on USER accounts (Set-ADUser), so this is genuinely new coverage rather
-    than a variant of it.
+    Fires "A new machine attempted Kerberos delegation" (Medium, batch analytic).
 
-    Which event carries the signal matters. delegation_change corroborates with 5136
-    (msDS-AllowedToDelegateTo, userAccountControl) but the event XSIAM actually consumes is
-    the 4738 that carries AllowedToDelegateTo. 5136 is not in XSIAM's Windows analytics
-    intake, so a 5136-only sequence is invisible — that is exactly why dmsa_privesc sat
-    silent until a 4662 was added. For a machine the 4738 equivalent is 4742, which has its
-    own AllowedToDelegateTo field, so the delegation is expressed there.
+    Attack: any authenticated user may create up to ten computer objects (the AD default
+    ms-DS-MachineAccountQuota = 10), so an ordinary user adds a machine (PowerMad /
+    StandIn), writes resource-based constrained delegation for it onto a server they can
+    modify, and Rubeus runs S4U2Self + S4U2Proxy as the new machine to get a service
+    ticket to that server as Administrator.
 
-    Attack: an attacker with machine-account-creation rights (the AD default
-    ms-DS-MachineAccountQuota = 10 allows any authenticated user to create up to ten)
-    creates a computer object and immediately grants it constrained delegation to a DC
-    service. The new machine can then impersonate users to that service.
+    The new machine itself requests the delegated tickets (its own TGT, then S4U2Self
+    and S4U2Proxy); setting AllowedToDelegateTo on it (4742) alone is not the attack.
 
-    Sequence:
-      1. Attacker authenticates -> DC 4624 + endpoint 4624 + 4672
-      2. 4688 PowerShell New-ADComputer / Set-ADComputer
-      3. 4741 computer account CREATED (the "new machine")
-      4. 5136 msDS-AllowedToDelegateTo added   (corroboration)
-      5. 5136 userAccountControl -> TRUSTED_TO_AUTH_FOR_DELEGATION (corroboration)
-      6. 4742 computer account CHANGED, AllowedToDelegateTo = DC SPN  (KEY TRIGGER)
+    Sequence (the chain is _rbcd_s4u_chain):
+      1. DC 4624 + endpoint 4624 for the user (no 4672: the quota needs no privilege)
+      2. 4688 Rubeus s4u naming the new machine
+      3. 4741 the new machine, created by the user
+      4. 5136 msDS-AllowedToActOnBehalfOfOtherIdentity on the target server
+      5. 4768 TGT for the new machine
+      6. 4769 S4U2Self, then 4769 S4U2Proxy to the target server
       7. 4689 process exit
-
-    STATUS (2026-11-18): WIP. Three deliveries, zero alerts, all events verified
-    ingested in xdr_data:
-
-      attempt 1 05:17Z  config-only 4741 + clean 4742(AllowedToDelegateTo) + 5136;
-                        bare S4U2Self + S4U2Proxy (TransmittedServices = the new
-                        machine); and a new machine TGT + TGS to FS01
-      attempt 2 05:41Z  full RBCD chain on FS01 (5136 + 4662 with
-                        3f78c3e5-...); constrained delegation enabled at creation
-                        (4741 NewUacValue 0x1001000); unconstrained at creation
-                        (4741 NewUacValue 0x81000)
-      attempt 3 06:14Z  the same three chains, each preceded by a DC-side machine
-                        4624 (logon type 3, Kerberos, TargetUserName = <machine>$)
-                        and the machine's own TGT, so the identity graph has a
-                        machine node to attach the delegation to
-
-    A separate diagnostic explains why: a fresh 4741 by a user who had never
-    created a machine did NOT raise "Rare machine account creation" (a
-    single-event Identity Analytics detection), even though the 4741 was
-    ingested. 4741 is therefore not what feeds machine-creation analytics in
-    this tenant, so the detector cannot establish that the machine is "new".
-    The vendor page also declares a 12-hour Test Period, so a late alert cannot
-    be ruled out entirely. Re-probe only if a real 4741 ever drives a
-    machine-creation alert here.
     """
     u = _pick_windows_user(session_context)
     if not u:
         return None
 
-    dns_domain = _get_dns_domain(config)
-    domain = _get_domain(config)
-    dc_host = _get_dc_hostname(config)
-    base_dn = ",".join(f"DC={p}" for p in dns_domain.split("."))
-
-    # A brand-new machine account, named the way the default quota abuse tools do.
-    machine_short = f"DESKTOP-{random.randint(1000, 9999)}"
-    machine_sam = f"{machine_short}$"
-    machine_dn = f"CN={machine_short},CN=Computers,{base_dn}"
-    machine_sid = _stable_user_sid(machine_sam)
-    machine_guid = "{" + str(uuid.uuid4()) + "}"
-
-    target_spn = random.choice(_DELEGATION_TARGETS_DC).format(
-        dc_host=dc_host, dns_domain=dns_domain)
-
     events = []
     t = time.time() - random.uniform(60.0, 180.0)
     logon_id = _new_logon_id()
-    op_corr_id = _new_logon_guid()
 
     events.append(json.dumps(_dc_logon_event(u, config, ip_override=u.get("ip"),
                                              logon_id=logon_id, ts=t)))
     t += 1.0
+    # An ordinary user: MachineAccountQuota needs no privilege, so no 4672 and no
+    # elevated token.
     events.append(json.dumps(_build_4624(u, config, logon_type=2,
                                          auth_pkg=_NEG_PACKAGE,
                                          target_logon_id=logon_id,
-                                         elevated=True, ts=t)))
-    t += 0.05
-    events.append(json.dumps(_build_4672(u, config, logon_id=logon_id,
-                                         is_admin=True, ts=t)))
+                                         elevated=False, ts=t)))
     t += random.uniform(2.0, 5.0)
 
-    tool = ("C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
-            f'powershell.exe -ep bypass -c "New-ADComputer -Name {machine_short} '
-            f'-SAMAccountName {machine_sam} -ServicePrincipalNames \'HOST/{machine_short}\'; '
-            f'Set-ADComputer {machine_short} -Add @{{\'msDS-AllowedToDelegateTo\'='
-            f'\'{target_spn}\'}} -TrustedToAuthForDelegation $true"')
+    # The attack tool runs from the user's workstation: PowerMad/StandIn add the machine,
+    # write RBCD on a server the user can modify, and Rubeus performs the S4U exchange.
+    # The chain is built first so the command line names the machine it creates.
+    target_short = random.choice(["FS01", "FS02", "SQL01", "APP01"])
+    t_tool = t
+    chain, t, machine_sam = _rbcd_s4u_chain(
+        config, u, target_short=target_short, writer=u,
+        writer_sid=_stable_user_sid(u["username"]),
+        attacker_ip=u.get("ip") or "-", logon_id=logon_id,
+        t=t_tool + random.uniform(0.5, 1.5))
+    tool = ("C:\\Users\\Public\\Rubeus.exe",
+            f"Rubeus.exe s4u /user:{machine_sam} /rc4:<hash> "
+            f"/impersonateuser:Administrator /msdsspn:cifs/{_fqdn(target_short, config)} /ptt")
     events.append(json.dumps(_build_4688(u, config, process_name=tool[0],
                                          command_line=tool[1],
-                                         logon_id=logon_id, ts=t)))
-    t += random.uniform(0.5, 1.5)
-
-    # 4741 — the machine is CREATED. This is what makes it a "new" machine.
-    events.append(json.dumps(_build_4741(u, config,
-                                         target_computer_name=machine_sam,
-                                         target_sid=machine_sid,
-                                         sam_account_name=machine_sam,
-                                         dns_host_name=f"{machine_short.lower()}.{dns_domain}",
-                                         logon_id=logon_id, ts=t)))
-    t += random.uniform(1.0, 4.0)
-
-    # 5136 corroboration — the delegation attribute and the UAC flag.
-    events.append(json.dumps(_build_5136(
-        u, config, object_dn=machine_dn, object_class="computer",
-        object_guid=machine_guid,
-        attribute_name="msDS-AllowedToDelegateTo",
-        attribute_value=target_spn,
-        attribute_syntax_oid="2.5.5.12",
-        operation_type="%%14674",
-        op_correlation_id=op_corr_id,
-        logon_id=logon_id, ts=t)))
-    t += 0.001
-    events.append(json.dumps(_build_5136(
-        u, config, object_dn=machine_dn, object_class="computer",
-        object_guid=machine_guid,
-        attribute_name="userAccountControl",
-        attribute_value="0x1080000",   # WORKSTATION_TRUST | TRUSTED_TO_AUTH_FOR_DELEGATION
-        attribute_syntax_oid="2.5.5.9",
-        operation_type="%%14674",
-        op_correlation_id=op_corr_id,
-        logon_id=logon_id, ts=t)))
-    t += random.uniform(0.2, 0.6)
-
-    # 4742 — KEY TRIGGER. The machine-account equivalent of the 4738 that carries
-    # delegation_change's signal; this is the consumed event.
-    events.append(json.dumps(_build_4742(
-        u, config,
-        target_computer_name=machine_sam,
-        target_sid=machine_sid,
-        sam_account_name=machine_sam,
-        dns_host_name=f"{machine_short.lower()}.{dns_domain}",
-        spns=f"HOST/{machine_short}",
-        old_uac_value="0x80000",
-        new_uac_value="0x1080000",
-        uac_control="%%2093",          # TRUSTED_TO_AUTH_FOR_DELEGATION - Enabled
-        allowed_to_delegate=target_spn,
-        logon_id=logon_id, ts=t)))
-    t += random.uniform(0.5, 1.0)
+                                         logon_id=logon_id, ts=t_tool)))
+    events.extend(json.dumps(e) for e in chain)
 
     events.append(json.dumps(_build_4689(u, config, process_name=tool[0],
                                          logon_id=logon_id, ts=t)))
@@ -9377,6 +9455,14 @@ _RENAMED_THREATS = {
     "WIP_PASSWORD_NEVER_EXPIRES":   "PASSWORD_NEVER_EXPIRES",
     "WIP_PRIV_CERT_REQUEST":        "PRIV_CERT_REQUEST",
     "WIP_ESC4_TEMPLATE_MODIFICATION": "ESC4_TEMPLATE_MODIFICATION",
+    "WIP_PKINIT_AUTH":              "PKINIT_AUTH",
+    "WIP_SPN_CLEARED":              "SPN_CLEARED",
+    "WIP_NEW_MACHINE_DELEGATION":   "NEW_MACHINE_DELEGATION",
+    # Marked wip_ on 2026-12-22, pending validation.
+    "KERBEROS_RELAY": "WIP_KERBEROS_RELAY",
+    "MAILBOX_EXPORT": "WIP_MAILBOX_EXPORT",
+    "MAILBOX_EXPORT_LOG_REMOVAL": "WIP_MAILBOX_EXPORT_LOG_REMOVAL",
+    "MAILBOX_CAS_CHANGE": "WIP_MAILBOX_CAS_CHANGE",
 }
 
 # ── Exchange mailbox abuse via PowerShell (4104 ScriptBlock) ──────────────────
@@ -9417,6 +9503,115 @@ def _build_ps_4104(user, config, script, action, ts=None):
     }
 
 
+_EXCH_PS_HOST_APP = (
+    'C:\\Windows\\system32\\inetsrv\\w3wp.exe -ap "MSExchangePowerShellAppPool" -v "v4.0" '
+    '-c "C:\\Program Files\\Microsoft\\Exchange Server\\V15\\bin\\'
+    'GenericAppPoolConfigWithGCServerEnabledFalse.config" -a \\\\.\\pipe\\iisipm{pipe} '
+    '-h "C:\\inetpub\\temp\\apppools\\MSExchangePowerShellAppPool\\'
+    'MSExchangePowerShellAppPool.config" -w "" -m 0')
+
+
+def _ps_parameter_bindings(cmdlet_line):
+    """[(name, value)] from `Verb-Noun -Name value -Switch:$x ...`."""
+    out = []
+    for m in re.finditer(r'-(\w+)(?::(\S+)|\s+("[^"]*"|\$\w+|[^\s-][^\s]*))?', cmdlet_line.split(" ", 1)[1]
+                         if " " in cmdlet_line else ""):
+        val = m.group(2) or m.group(3) or "True"
+        val = {"$true": "True", "$false": "False"}.get(val.lower(), val).strip('"')
+        out.append((m.group(1), val))
+    return out
+
+
+def _build_ps_4103(user, config, cmdlet_line, ts=None):
+    """PowerShell/Operational 4103 module-logging record for an Exchange cmdlet.
+
+    Exchange Management Shell runs every cmdlet in a remote runspace inside the
+    MSExchangePowerShellAppPool w3wp.exe on the Exchange server. With module logging
+    on, that runspace writes 4103 (Task 106 "Executing Pipeline", Level 4) with Host
+    Name ServerRemoteHost, the CommandInvocation line and one ParameterBinding line
+    per parameter in Payload, and the Context block in ContextInfo.
+    """
+    ts = ts if ts is not None else time.time()
+    host = (user.get("hostname") or "WORKSTATION")
+    cmd = cmdlet_line.split(" ", 1)[0]
+    payload = "\r\n".join(
+        [f'CommandInvocation({cmd}): "{cmd}"']
+        + [f'ParameterBinding({cmd}): name="{n}"; value="{v}"'
+           for n, v in _ps_parameter_bindings(cmdlet_line)])
+    runspace = str(uuid.uuid4())
+    ctx = "\r\n".join([
+        "        Severity = Informational",
+        "        Host Name = ServerRemoteHost",
+        "        Host Version = 1.0.0.0",
+        f"        Host ID = {uuid.uuid4()}",
+        "        Host Application = " + _EXCH_PS_HOST_APP.format(pipe=uuid.uuid4()),
+        "        Engine Version = 5.1.17763.1",
+        f"        Runspace ID = {runspace}",
+        f"        Pipeline ID = {random.randint(2, 60)}",
+        f"        Command Name = {cmd}",
+        "        Command Type = Cmdlet",
+        "        Script Name = ",
+        "        Command Path = ",
+        f"        Sequence Number = {random.randint(15, 400)}",
+        f"        User = {_get_domain(config)}\\{user['username']}",
+        f"        Connected User = {_get_domain(config)}\\{user['username']}",
+        "        Shell ID = Microsoft.Exchange",
+        ""])
+    return {
+        "event_id": "4103", "provider_name": _PS_PROVIDER, "provider_guid": _PS_GUID,
+        "channel": _PS_CHANNEL, "computer_name": host, "host_name": host,
+        "time_created": _iso_ts(ts),
+        "message": f"{payload}\r\n\r\n\r\nContext:\r\n{ctx}\r\n\r\nUser Data:\r\n\r\n",
+        "keywords": "0x0", "level_num": "4", "log_level": "Information",
+        "rendering_provider": _PS_PROVIDER, "rendering_keyword": None,
+        "event_result": "success", "event_action": "Executing Pipeline",
+        "task": "106", "opcode": "To be used when operation is just executing a method",
+        "op_code": "20", "version": "1",
+        "record_id": str(_next_record_number(host)),
+        "activity_id": "{" + str(uuid.uuid4()).upper() + "}",
+        "process_pid": str(random.randint(2000, 30000)),
+        "process_thread_id": str(random.randint(2000, 30000)),
+        "process_name": "w3wp.exe",
+        "process_path": r"C:\Windows\System32\inetsrv\w3wp.exe",
+        "security_user_id": _stable_user_sid(user["username"]),
+        "event_data": {"ContextInfo": ctx, "UserData": "", "Payload": payload},
+    }
+
+
+def _build_exch_mgmt_1(host, cmdlet_line, ts=None):
+    """MSExchange Management event 1: Exchange's own cmdlet log on the server.
+
+    Rendered text from the real Exchange 2016/2019 record in Splunk attack_data
+    (T1059.001/exchange, analytic 396de86f): source "MSExchange CmdletLogs", Keywords
+    Classic, Task General, and the message "Cmdlet suceeded. Cmdlet <name>, parameters
+    -P "v" ...." with the product's own misspelling, every value double-quoted and
+    switches as "True"/"False". The XML layout was never published; the message template
+    has two inserts, so the record carries the cmdlet name and the parameter string as
+    two positional <Data> elements.
+    """
+    ts = ts if ts is not None else time.time()
+    cmd = cmdlet_line.split(" ", 1)[0]
+    params = " ".join(f'-{n} "{v}"' for n, v in _ps_parameter_bindings(cmdlet_line))
+    return {
+        "event_id": "1",
+        "provider_name": "MSExchange CmdletLogs", "provider_guid": "",
+        "channel": "MSExchange Management", "computer_name": host, "host_name": host,
+        "time_created": _iso_ts(ts),
+        "message": f"Cmdlet suceeded. Cmdlet {cmd}, parameters {params}.",
+        "keywords": "0x80000000000000", "level_num": "4", "log_level": "Information",
+        "rendering_provider": "MSExchange CmdletLogs", "rendering_keyword": "Classic",
+        "event_result": "success", "event_action": "General",
+        "task": "1", "opcode": "Info", "op_code": "0", "version": "0",
+        "record_id": str(_next_record_number(host + "|MSExchange Management")),
+        "activity_id": "",
+        "process_pid": str(random.randint(2000, 30000)),
+        "process_thread_id": str(random.randint(2000, 30000)),
+        "process_name": "w3wp.exe",
+        "process_path": r"C:\Windows\System32\inetsrv\w3wp.exe",
+        "event_data": [cmd, params],
+    }
+
+
 def _mailbox_ps_threat(session_context, config, script, action):
     """Operator logs on to an Exchange host and runs one Exchange cmdlet (4104)."""
     op = _pick_windows_user(session_context)
@@ -9429,8 +9624,12 @@ def _mailbox_ps_threat(session_context, config, script, action):
     logs = [json.dumps(_build_4624(operator, config, logon_type=10, ip_override=op.get("ip"),
                                    elevated=True, ts=t))]      # RDP to the Exchange server
     t += random.uniform(3, 20)
-    logs.append(json.dumps(_build_ps_4104(operator, config,
-                                          script(tgt), action, ts=t)))
+    line = script(tgt)
+    logs.append(json.dumps(_build_ps_4104(operator, config, line, action, ts=t)))
+    t += random.uniform(0.3, 1.5)
+    logs.append(json.dumps(_build_ps_4103(operator, config, line, ts=t)))
+    t += random.uniform(0.05, 0.4)
+    logs.append(json.dumps(_build_exch_mgmt_1(exch, line, ts=t)))
     return logs
 
 
@@ -10054,30 +10253,35 @@ _GUID_ATTR_SERVICE_PRINCIPAL  = "{f3a64788-5306-11d1-a9c5-0000f80367c1}"
 _GUID_ATTR_SAM_ACCOUNT_NAME   = "{3e0abfd0-126a-11d0-a060-00aa006c33ed}"
 _GUID_ATTR_THUMBNAIL_PHOTO    = "{8d3bca50-1d7e-11d0-a081-00aa006c33ed}"
 
-# 4768 PreAuthType for smart-card / PKINIT logons. Microsoft's documented 4768
-# sample with CertIssuerName/Serial/Thumbprint populated uses 15 (PA-PK-AS-REP_OLD,
-# "used for Smart Card logon authentication"); 16 is PA-PK-AS-REQ and 17 is
-# PA-PK-AS-REP. The generator emits 15; the probe harness exercised all three.
-_PREAUTH_PKINIT = "15"
+# 4768 PreAuthType for PKINIT logons. Microsoft's 4768 sample shows 15
+# (PA-PK-AS-REP_OLD), but certificate logons on Server 2016+ DCs record 16
+# (PA-PK-AS-REQ): Elastic's PKINIT rules key on PreAuthType 16 with Status 0x0.
+_PREAUTH_PKINIT = "16"
+# TicketOptions of a PKINIT AS-REQ from Rubeus / Certipy / Impacket: forwardable,
+# renewable, renewable-ok, and no name-canonicalize (0x00010000), which Windows' own
+# client always sets (Securelist, "Anomaly detection in certificate-based TGT requests").
+_TICKET_OPTIONS_ATTACK_TOOL = "0x40800010"
 
 
-def _pkinit_cert_fields(config, *, rogue=False):
+def _pkinit_cert_fields(config, *, rogue=False, username=None):
     """(CertIssuerName, CertSerialNumber, CertThumbprint) for a PKINIT 4768.
 
-    Field names are the published 4768 EventData names. The issuer is either the
-    simulated enterprise CA or, for the suspicious variant, an issuer outside
-    the organisation's PKI. The shape is built from the published field names, not a
-    captured PKINIT 4768; diff against a genuine event if the detector stays silent.
+    A certificate from the enterprise CA names the CA's common name,
+    "<DOMAIN>-<CAHOST>-CA" (the lab CA is "lab-DC1-CA"), not a DN. A key-trust
+    logon with a key an attacker wrote to msDS-KeyCredentialLink (Whisker, pyWhisker)
+    presents a self-signed certificate whose issuer is the target's own account
+    name, which Securelist found only on Whisker use. Hex is uppercase with no
+    separators, as in the real Rubeus `asktgt /certificate` 4768 in Splunk attack_data
+    (T1187/petitpotam): a Microsoft CA serial is 38 digits (request-id suffix), the
+    thumbprint 40.
     """
-    base = _domain_dn(config)
-    if rogue:
-        issuer = f"CN=ROGUE-CA,{base}"
-    else:
-        ca_short = _get_ca_hostname(config).split(".")[0].upper()
-        issuer = f"CN={ca_short}-Enterprise-CA,{base}"
-    return (issuer,
-            "%032X" % random.getrandbits(128),
-            "%040X" % random.getrandbits(160))
+    thumb = "%040X" % random.getrandbits(160)
+    if rogue and username:
+        return username.lower(), "%032X" % random.getrandbits(128), thumb
+    ca_short = _get_ca_hostname(config).split(".")[0].upper()
+    serial = "%02X%024X%012X" % (random.randint(0x10, 0x7F), random.getrandbits(96),
+                                 random.randint(2, 4000))
+    return f"{_get_domain(config)}-{ca_short}-CA", serial, thumb
 
 
 def _pick_other_windows_user(session_context, actor):
@@ -10213,13 +10417,14 @@ def _threat_shadow_credentials(config, session_context):
         logon_id=logon_id, ts=t)))
     t += random.uniform(1.0, 3.0)
 
-    issuer, serial, thumb = _pkinit_cert_fields(config)
     pkinit_user = {**target, "ip": actor.get("ip")}
+    issuer, serial, thumb = _pkinit_cert_fields(config, rogue=True,
+                                                username=pkinit_user["username"])
     events.append(json.dumps(_build_4768(
         pkinit_user, config, ip_override=actor.get("ip"), encryption="0x12",
         preauth_type=_PREAUTH_PKINIT, preauth_encryption="0x12",
-        cert_issuer=issuer, cert_serial=serial,
-        cert_thumbprint=thumb, ts=t)))
+        cert_issuer=issuer, cert_serial=serial, cert_thumbprint=thumb,
+        ticket_options=_TICKET_OPTIONS_ATTACK_TOOL, ts=t)))
     t += random.uniform(0.5, 1.5)
     events.append(json.dumps(_build_4769(
         pkinit_user, config, service_spn=f"ldap/{_get_dc_hostname(config)}",
@@ -10239,30 +10444,29 @@ def _threat_pkinit_auth(config, session_context):
     PKINIT TGT authentication request" (Low) variations.
 
     Single-event detector: the only documented discriminator is that the TGT was
-    obtained with PKINIT. Windows records that on 4768 as PreAuthType=15
-    (PA-PK-AS-REP_OLD — the value in Microsoft's own smart-card 4768 sample)
-    with CertIssuerName / CertSerialNumber / CertThumbprint populated and
-    PreAuthEncryptionType set to the pre-auth flow etype (0x12). Those field
-    names are the published 4768 EventData names. The shape is built from those
-    names, not a captured PKINIT 4768; if this fires nothing, diff a real event
-    before changing anything else.
+    obtained with PKINIT. A Server 2016+ DC records that on 4768 as PreAuthType=16
+    (PA-PK-AS-REQ) with CertIssuerName / CertSerialNumber / CertThumbprint populated.
+    Every fire is an ESC1-style certificate from the enterprise CA (issuer
+    "<DOMAIN>-<CAHOST>-CA", 38-digit uppercase serial), requested by an attack tool, so
+    TicketOptions lacks name-canonicalize.
 
-    A rogue (non-enterprise) issuer is used half the time to exercise the
-    certificate-anomaly path that the "Suspicious" variation likely keys on;
-    the rest use the simulated enterprise CA.
+    A key-trust certificate (issuer = the account, as Whisker writes it) is left to
+    shadow_credentials, which emits that form.
 
     Sequence:
       1. 4768 PKINIT TGT for the user
       2. DC-side 4624 + endpoint 4624 (Kerberos, type 2)
       3. 4672 when the account is elevated
-      4. 4769 TGS for a service
+      4. 4769 U2U ticket to the account itself (UnPAC-the-hash)
+      5. 4769 TGS for a service
     """
     u = _pick_windows_user(session_context)
     if not u:
         return None
 
-    rogue = random.random() < 0.5
-    issuer, serial, thumb = _pkinit_cert_fields(config, rogue=rogue)
+    # An ESC1-style certificate from the enterprise CA; shadow_credentials emits the
+    # key-trust form.
+    issuer, serial, thumb = _pkinit_cert_fields(config, rogue=False, username=u["username"])
     src_ip = u.get("ip")
 
     events = []
@@ -10272,8 +10476,8 @@ def _threat_pkinit_auth(config, session_context):
     events.append(json.dumps(_build_4768(
         u, config, ip_override=src_ip, encryption="0x12",
         preauth_type=_PREAUTH_PKINIT, preauth_encryption="0x12",
-        cert_issuer=issuer, cert_serial=serial,
-        cert_thumbprint=thumb, ts=t)))
+        cert_issuer=issuer, cert_serial=serial, cert_thumbprint=thumb,
+        ticket_options=_TICKET_OPTIONS_ATTACK_TOOL, ts=t)))
     t += random.uniform(0.2, 0.8)
     events.append(json.dumps(_dc_logon_event(u, config, ip_override=src_ip,
                                              logon_id=logon_id, ts=t)))
@@ -10287,12 +10491,34 @@ def _threat_pkinit_auth(config, session_context):
                                          is_admin=True, ts=t)))
     t += random.uniform(1.0, 3.0)
 
+    # UnPAC-the-hash: Certipy `auth` / Rubeus `asktgt /getcredentials` follow the PKINIT
+    # TGT with a user-to-user service ticket to the same account to read its NT hash
+    # from the PAC: 4769 ServiceName = the account itself, enc-tkt-in-skey (0x8) set.
+    # This PKINIT -> same-principal U2U pair is Elastic's "PKINIT Followed by
+    # Same-Principal U2U Service Ticket".
+    t += random.uniform(0.1, 0.6)
+    events.append(json.dumps(_u2u_self_4769(u, config, src_ip, ts=t)))
+    t += random.uniform(1.0, 3.0)
+
     spn = random.choice([s for s in _SERVICE_ACCOUNT_SPNS
                          if s.lower().startswith(("cifs/", "ldap/", "http/"))])
     events.append(json.dumps(_build_4769(u, config, service_spn=spn,
                                          encryption="0x12",
                                          ip_override=src_ip, ts=t)))
     return events
+
+
+def _u2u_self_4769(user, config, ip, ts=None):
+    """4769 user-to-user service ticket the account requests for itself."""
+    rec = _build_4769(user, config, encryption="0x12", ip_override=ip, ts=ts)
+    ed = dict(rec["event_data"])
+    ed.update({"ServiceName": user["username"],
+               "ServiceSid": _stable_user_sid(user["username"]),
+               "TicketOptions": "0x40800018"})
+    rec = dict(rec)
+    rec["event_data"] = ed
+    rec["message"] = _format_message(4769, ed)
+    return rec
 
 
 def _threat_sid_history_injection(config, session_context):
@@ -10492,60 +10718,51 @@ def _threat_kerberos_relay(config, session_context):
     if not u:
         return None
 
-    # Never target a DC: both published rules exclude domain-controller logons.
-    target_short = random.choice(["FS01", "FS02", "SQL01", "APP01"])
-    target_fqdn = _fqdn(target_short, config)
-    target_domain = target_short.upper()
-    machine_user = {**u, "username": f"{target_short}$", "hostname": target_fqdn}
-    local_admin = {**u, "username": "Administrator", "hostname": target_fqdn}
-    local_admin_sid = _local_admin_sid(target_short)
-    attacker_ip = u.get("ip") or "-"
+    # KrbRelayUp is a LOCAL privilege escalation: an ordinary user on their own
+    # domain-joined workstation relays the machine's Kerberos auth to LDAP, writes RBCD
+    # on that machine for a new machine account, then uses S4U to get a service ticket
+    # as the domain Administrator to the workstation itself and starts a SYSTEM service
+    # through the local SCM over Kerberos. Field values from Splunk attack_data
+    # (T1558/krbrelayup, windows_kerberos_local_successful_logon, T1543.003 KrbSCM).
+    host_fqdn = u.get("hostname") or _fqdn("WKS-001", config)
+    host_short = host_fqdn.split(".")[0].upper()
+    host_ip = u.get("ip") or "-"
+    realm = _get_dns_domain(config).upper()
+    admin_sid = f"{_SYNTH_DOMAIN_SID}-500"
+    machine = {**u, "username": f"{host_short}$", "hostname": host_fqdn}
 
     events = []
-    t = time.time()
+    t = time.time() - random.uniform(120.0, 240.0)
     logon_id = _new_logon_id()
 
-    events.append(json.dumps(_build_4768(machine_user, config,
-                                         ip_override=attacker_ip,
-                                         encryption="0x12", ts=t)))
-    t += random.uniform(0.2, 0.6)
-    events.append(json.dumps(_dc_logon_event(machine_user, config,
-                                             ip_override=attacker_ip,
-                                             logon_id=logon_id, ts=t)))
-    t += random.uniform(0.3, 0.8)
-    events.append(json.dumps(_build_4769(
-        machine_user, config, service_spn=f"cifs/{target_fqdn}",
-        encryption="0x12", ip_override=attacker_ip, ts=t)))
-    t += random.uniform(0.3, 0.8)
+    chain, t, _ = _rbcd_s4u_chain(config, u, target_short=host_short, writer=machine,
+                                  writer_sid=_stable_user_sid(machine["username"]),
+                                  attacker_ip=host_ip, logon_id=logon_id, t=t)
+    events.extend(chain)
 
-    events.append(json.dumps(_build_4624(
-        local_admin, config, logon_type=3, auth_pkg=_KRB_PACKAGE,
-        workstation_override=target_fqdn, ip_override="127.0.0.1",
-        target_logon_id=logon_id, elevated=True,
-        domain_override=target_domain,
-        target_sid_override=local_admin_sid, ts=t)))
-    t += 0.05
-    events.append(json.dumps(_build_4672(local_admin, config,
-                                         logon_id=logon_id, is_admin=True,
-                                         sid_override=local_admin_sid,
-                                         domain_override=target_domain, ts=t)))
-    t += random.uniform(0.5, 1.5)
-
-    proc = "C:\\Windows\\System32\\cmd.exe"
-    events.append(json.dumps(_build_4688(local_admin, config,
-                                         process_name=proc,
-                                         command_line="cmd.exe /c whoami /priv",
-                                         logon_id=logon_id,
-                                         sid_override=local_admin_sid,
-                                         domain_override=target_domain, ts=t)))
-    t += random.uniform(0.5, 1.0)
-    events.append(json.dumps(_build_4689(local_admin, config,
-                                         process_name=proc,
-                                         logon_id=logon_id,
-                                         sid_override=local_admin_sid,
-                                         domain_override=target_domain, ts=t)))
-    return events
-
+    # The S4U ticket used against the local SCM: a Kerberos network logon from
+    # loopback as the domain Administrator. No process is named (0x0 / "-"), the
+    # domain is the realm FQDN, the token is elevated.
+    admin = {**u, "username": "Administrator", "hostname": host_fqdn}
+    admin_logon = _new_logon_id()
+    rec = _build_4624(admin, config, logon_type=3, auth_pkg=_KRB_PACKAGE,
+                      ip_override="127.0.0.1", target_logon_id=admin_logon,
+                      elevated=True, domain_override=realm,
+                      target_sid_override=admin_sid, ts=t)
+    events.append(_patched(rec, ProcessId="0x0", ProcessName="-", WorkstationName="-",
+                           IpPort=str(random.randint(49152, 65535)),
+                           TargetLinkedLogonId="0x0", ElevatedToken="%%1842",
+                           TargetDomainName=realm))
+    t += 0.01
+    events.append(_build_4672(admin, config, logon_id=admin_logon, is_admin=True,
+                              sid_override=admin_sid,
+                              domain_override=_get_domain(config), ts=t))
+    t += 0.02
+    events.append(_build_7045(
+        config, computer=host_short, service_name="KrbSCM",
+        image_path=f'"C:\\Users\\{u["username"]}\\Desktop\\KrbRelayUp.exe" system 2',
+        start_type=3, account="LocalSystem", installer_sid=admin_sid, ts=t))
+    return [json.dumps(e) for e in events]
 
 def _threat_spn_cleared(config, session_context):
     """Service principal names cleared from a machine account.
@@ -10554,17 +10771,19 @@ def _threat_spn_cleared(config, session_context):
     time" (Medium) variation. This is the SPN half of noPac (CVE-2021-42278),
     separated from the sAMAccountName rename so it can be exercised on its own.
 
-    Signal coverage: 5136 servicePrincipalName Value Deleted pairs, 4662 Write
-    Property naming the servicePrincipalName schema GUID, and a 4742 whose
-    ServicePrincipalNames field is "-" (the state-carrying event).
+    Signal coverage: the 4741 that creates the machine with its four default SPNs,
+    5136 servicePrincipalName Value Deleted for each, 4662 Write Property naming the
+    servicePrincipalName schema GUID, and a 4742 whose ServicePrincipalNames is
+    "<value not set>" (the state-carrying event; "-" would mean unchanged).
 
     Sequence:
       1. Attacker authenticates -> DC 4624 + endpoint 4624 + 4672
       2. 4688 Set-ADComputer -ServicePrincipalName @{} / SetSPN -D
-      3. 5136 servicePrincipalName Value Deleted for each SPN
-      4. 4662 Write Property (servicePrincipalName schema GUID)
-      5. 4742 with ServicePrincipalNames="-"
-      6. 4689 process exit
+      3. 4741 machine created through MachineAccountQuota, default SPNs
+      4. 5136 servicePrincipalName Value Deleted for each SPN
+      5. 4662 Write Property (servicePrincipalName schema GUID)
+      6. 4742 with ServicePrincipalNames="<value not set>"
+      7. 4689 process exit
     """
     actor = _pick_windows_user(session_context)
     if not actor:
@@ -10579,7 +10798,7 @@ def _threat_spn_cleared(config, session_context):
     machine_guid = _new_logon_guid()
     machine_sid = _stable_user_sid(machine_name)
     machine_fqdn = f"{machine_name.lower()}.{dns_domain}"
-    spns = [f"HOST/{machine_fqdn}", f"RestrictedKrbHost/{machine_fqdn}"]
+    spns = _machine_default_spns(machine_name, machine_fqdn).split("\n\t\t")
 
     events = []
     t = time.time()
@@ -10611,6 +10830,15 @@ def _threat_spn_cleared(config, session_context):
                                          logon_id=logon_id, ts=t)))
     t += random.uniform(0.5, 1.5)
 
+    # noPac creates the machine with MachineAccountQuota first: the 4741 carries the
+    # four default SPNs that are about to be cleared.
+    events.append(json.dumps(_build_4741(
+        actor, config, target_computer_name=machine_sam, target_sid=machine_sid,
+        sam_account_name=machine_sam, dns_host_name=machine_fqdn,
+        spns=_machine_default_spns(machine_name, machine_fqdn),
+        logon_id=logon_id, ts=t)))
+    t += random.uniform(1.0, 4.0)
+
     for spn in spns:
         events.append(json.dumps(_build_5136(
             actor, config,
@@ -10627,10 +10855,13 @@ def _threat_spn_cleared(config, session_context):
         attr_guid=_GUID_ATTR_SERVICE_PRINCIPAL,
         logon_id=logon_id, ts=t)))
     t += 0.01
+    # A cleared SPN list renders as "<value not set>" in 4742 ("-" means unchanged), as
+    # in the Palo Alto Networks and TrustedSec noPac write-ups. EventData holds the
+    # message-table token %%1793, as 4741's LogonHours does. Only the SPN list changed.
     events.append(json.dumps(_build_4742(
         actor, config, target_computer_name=machine_sam, target_sid=machine_sid,
-        sam_account_name="-", dns_host_name="-", spns="-",
-        uac_control="%%2080", logon_id=logon_id, ts=t)))
+        sam_account_name="-", dns_host_name="-", spns="%%1793",
+        uac_control="-", logon_id=logon_id, ts=t)))
     t += random.uniform(0.5, 1.0)
 
     events.append(json.dumps(_build_4689(actor, config, process_name=tool[0],
@@ -10776,7 +11007,7 @@ _THREAT_WEIGHTS = {
     "dnshostname_spoofing":        3,
     "samaccountname_spoofing":     3,
     "delegation_change":           3,
-    "wip_new_machine_delegation":  3,
+    "new_machine_delegation":      3,
     "multiple_service_tickets":    5,
     "priv_group_add_remove":       4,
     "priv_cert_request":           3,
@@ -10790,20 +11021,20 @@ _THREAT_WEIGHTS = {
     # weighted with the other privilege-abuse threats rather than rarely.
     "lsass_handle_access":         5,
     "account_access_removal":      3,
-    "mailbox_export":              3,
-    "mailbox_export_log_removal":  3,
-    "mailbox_cas_change":          3,
+    "wip_mailbox_export":              3,
+    "wip_mailbox_export_log_removal":  3,
+    "wip_mailbox_cas_change":          3,
     "psexec_lateral":              4,
     "remote_scheduled_task":       3,
     "share_enumeration":           3,
     "malicious_service_install":   3,
     # AD CS / Kerberos / directory-attribute abuse (added 2026-11-01)
     "shadow_credentials":          3,
-    "pkinit_auth":                 3,
+    "pkinit_auth":                     3,
     "sid_history_injection":       3,
     "adfs_dkm_access":             2,
-    "kerberos_relay":              3,
-    "spn_cleared":                 3,
+    "wip_kerberos_relay":              3,
+    "spn_cleared":                     3,
     "suspicious_sam_change":       3,
 }
 
@@ -10830,7 +11061,7 @@ _THREAT_GENERATORS = {
     "dnshostname_spoofing":             _threat_dnshostname_spoofing,
     "samaccountname_spoofing":          _threat_samaccountname_spoofing,
     "delegation_change":                _threat_delegation_change,
-    "wip_new_machine_delegation":       _threat_new_machine_delegation,
+    "new_machine_delegation":           _threat_new_machine_delegation,
     "multiple_service_tickets":         _threat_multiple_service_tickets,
     "priv_group_add_remove":            _threat_priv_group_add_remove,
     "priv_cert_request":                _threat_priv_cert_request,
@@ -10842,19 +11073,19 @@ _THREAT_GENERATORS = {
     "default_account_masquerade":       _threat_default_account_masquerade,
     "lsass_handle_access":              _threat_lsass_handle_access,
     "account_access_removal":           _threat_account_access_removal,
-    "mailbox_export":                   _threat_mailbox_export,
-    "mailbox_export_log_removal":       _threat_mailbox_export_log_removal,
-    "mailbox_cas_change":               _threat_mailbox_cas_change,
+    "wip_mailbox_export":                   _threat_mailbox_export,
+    "wip_mailbox_export_log_removal":       _threat_mailbox_export_log_removal,
+    "wip_mailbox_cas_change":               _threat_mailbox_cas_change,
     "psexec_lateral":                   _threat_psexec_lateral,
     "remote_scheduled_task":            _threat_remote_scheduled_task,
     "share_enumeration":                _threat_share_enumeration,
     "malicious_service_install":        _threat_malicious_service_install,
     "shadow_credentials":               _threat_shadow_credentials,
-    "pkinit_auth":                      _threat_pkinit_auth,
+    "pkinit_auth":                          _threat_pkinit_auth,
     "sid_history_injection":            _threat_sid_history_injection,
     "adfs_dkm_access":                  _threat_adfs_dkm_access,
-    "kerberos_relay":                   _threat_kerberos_relay,
-    "spn_cleared":                      _threat_spn_cleared,
+    "wip_kerberos_relay":                   _threat_kerberos_relay,
+    "spn_cleared":                          _threat_spn_cleared,
     "suspicious_sam_change":            _threat_suspicious_sam_change,
 }
 _THREAT_GENERATORS = {k: _ending_by_now(v) for k, v in _THREAT_GENERATORS.items()}
@@ -10883,11 +11114,11 @@ ANALYTIC_ALERTS = {
     "sms_admins_addition":         "User added to the SMS Admins local group",
     "sms_admins_add_remove":       "User added to the SMS Admins group and removed",
     "wip_sccm_container_recon":    "Suspicious access of the System Management Container",
-    "esc4_template_modification":  "Suspicious certificate template modification",
+    "esc4_template_modification":  "Certificate template was updated with a misconfiguration configuration",
     "dnshostname_spoofing":        "Suspicious dNSHostName attribute change to DC name",
     "samaccountname_spoofing":     "Service ticket request with a spoofed sAMAccountName",
     "delegation_change":           "User account delegation to KRBTGT",
-    "wip_new_machine_delegation":  "A new machine attempted Kerberos delegation",
+    "new_machine_delegation":      "A new machine attempted Kerberos delegation",
     "multiple_service_tickets":    "Abnormal issuance of weakly encrypted service tickets to a user",
     "priv_group_add_remove":       "Rare privileged group addition and removal",
     "priv_cert_request":          "Suspicious privileged certificate request via certificate template",
@@ -10896,23 +11127,23 @@ ANALYTIC_ALERTS = {
     "sensitive_password_reset":    "Sensitive account password reset attempt for the first time",
     "password_never_expires":  "A sensitive account was modified to password never expires",
     "default_account_enabled":     "A user enabled the Windows DefaultAccount",
-    "default_account_masquerade":  "A user created a new local account with the name of a default local account",
+    "default_account_masquerade":  "Masquerading as a default local account",
     # WIP (2026-11-10): the three mailbox detectors ingest on 4104, 4688 and the
     # native MSExchange Management channel but raised no alert after 3 probe
     # batches each. See docs/modules/windows.md "Live verification".
-    "mailbox_export":              "PowerShell used to export mailbox contents",  # WIP
-    "mailbox_export_log_removal":  "PowerShell used to remove mailbox export request logs",  # WIP
-    "mailbox_cas_change":          "Mailbox Client Access Setting (CAS) changed",  # WIP
+    "wip_mailbox_export":              "PowerShell used to export mailbox contents",  # WIP
+    "wip_mailbox_export_log_removal":  "PowerShell used to remove mailbox export request logs",  # WIP
+    "wip_mailbox_cas_change":          "Mailbox Client Access Setting (CAS) changed",  # WIP
     # AD CS / Kerberos / directory-attribute abuse (added 2026-11-01).
     # The primary name is the Low+ variation the generator is built to raise;
     # the base Informational name and any sibling variation are in SECONDARY.
     "shadow_credentials":          "Possible shadow credentials addition",
-    "pkinit_auth":                 "Suspicious PKINIT TGT authentication request",  # WIP
+    "pkinit_auth":                     "Suspicious PKINIT TGT authentication request",
     "sid_history_injection":       "Suspicious SID History Addition",
     "adfs_dkm_access":             "ADFS DKM Key Access",
-    "kerberos_relay":              "Possible Kerberos relay attack",  # WIP
-    "spn_cleared":                 "SPNs cleared from a machine account for the first time",  # WIP
-    "suspicious_sam_change":       "Suspicious sAMAccountName change to DC hostname",
+    "wip_kerberos_relay":              "Possible Kerberos relay attack",  # WIP
+    "spn_cleared":                     "SPNs cleared from a machine account for the first time",
+    "suspicious_sam_change":       "Suspicious sAMAccountName change",
 }
 
 # Further analytics a threat's events are built to satisfy, beyond its ANALYTIC_ALERTS
@@ -10960,6 +11191,10 @@ ANALYTIC_ALERTS_SECONDARY = {
     ],
     "suspicious_sam_change": [
         "Suspicious sAMAccountName change",
+    ],
+    # The KrbRelayUp chain's RBCD step is a new machine performing S4U2Proxy.
+    "wip_kerberos_relay": [
+        "A new machine attempted Kerberos delegation",
     ],
 }
 
@@ -11147,7 +11382,6 @@ def _generate_scenario_event(scenario_event, config, context):
         "SAMACCOUNTNAME_SPOOFING":          _threat_samaccountname_spoofing,
         "DELEGATION_CHANGE":                _threat_delegation_change,
         "NEW_MACHINE_DELEGATION":           _threat_new_machine_delegation,
-        "WIP_NEW_MACHINE_DELEGATION":       _threat_new_machine_delegation,
         "MULTIPLE_SERVICE_TICKETS":         _threat_multiple_service_tickets,
         "PRIV_GROUP_ADD_REMOVE":            _threat_priv_group_add_remove,
         "PRIV_CERT_REQUEST":                _threat_priv_cert_request,
@@ -11159,9 +11393,9 @@ def _generate_scenario_event(scenario_event, config, context):
         "DEFAULT_ACCOUNT_MASQUERADE":       _threat_default_account_masquerade,
         "LSASS_HANDLE_ACCESS":              _threat_lsass_handle_access,
         "ACCOUNT_ACCESS_REMOVAL":           _threat_account_access_removal,
-        "MAILBOX_EXPORT":                   _threat_mailbox_export,
-        "MAILBOX_EXPORT_LOG_REMOVAL":       _threat_mailbox_export_log_removal,
-        "MAILBOX_CAS_CHANGE":               _threat_mailbox_cas_change,
+        "WIP_MAILBOX_EXPORT":                   _threat_mailbox_export,
+        "WIP_MAILBOX_EXPORT_LOG_REMOVAL":       _threat_mailbox_export_log_removal,
+        "WIP_MAILBOX_CAS_CHANGE":               _threat_mailbox_cas_change,
         "PSEXEC_LATERAL":                   _threat_psexec_lateral,
         "REMOTE_SCHEDULED_TASK":            _threat_remote_scheduled_task,
         "SHARE_ENUMERATION":                _threat_share_enumeration,
@@ -11170,7 +11404,7 @@ def _generate_scenario_event(scenario_event, config, context):
         "PKINIT_AUTH":                      _threat_pkinit_auth,
         "SID_HISTORY_INJECTION":            _threat_sid_history_injection,
         "ADFS_DKM_ACCESS":                  _threat_adfs_dkm_access,
-        "KERBEROS_RELAY":                   _threat_kerberos_relay,
+        "WIP_KERBEROS_RELAY":                   _threat_kerberos_relay,
         "SPN_CLEARED":                      _threat_spn_cleared,
         "SUSPICIOUS_SAM_CHANGE":            _threat_suspicious_sam_change,
     }
@@ -11278,6 +11512,8 @@ _DC_BENIGN_GENS = {
     "dc_directory_service":  8,
     "dc_service_activity":  10,
     "dc_self_logon":         8,
+    # 1644 LDAP search diagnostics: ~1 in 46 DC draws, about the lab DC's real 2k/day.
+    "dc_ldap_search":        1,
     # 4767 / 4725 are DC-emitted account-administration events.
     "account_unlock":        3,
     "account_disable":       1,
