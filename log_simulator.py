@@ -4546,8 +4546,8 @@ def _run_headless():
         print("\nNo console input and no dashboard running. Exiting.")
         return
     port = int(os.getenv("DASHBOARD_PORT", "5000"))
-    print(f"\nNo console input: running headless. Control LogSim from the dashboard "
-          f"on port {port}.", flush=True)
+    print(f"\nNo console input: running headless. Control LogSim from the dashboard: "
+          f"browse to http://localhost:{port}", flush=True)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     try:
         _dashboard_proc.wait()
@@ -4599,7 +4599,8 @@ def _start_dashboard():
 
         time.sleep(2)  # Give Flask time to bind
         if proc.poll() is None:
-            print(f"--- Dashboard started -> http://localhost:{port} ---\n")
+            print(f"--- Dashboard started: browse to http://localhost:{port} ---\n",
+                  flush=True)
         else:
             print(f"WARNING: Dashboard process exited early (code {proc.returncode})")
     except Exception as e:

@@ -3,7 +3,10 @@ services:
     build: .
     env_file: .env                          # credentials/endpoints — never committed
     ports:
-      - "5000:5000"                         # dashboard / API (set LOGSIM_API_KEY in .env)
+      # dashboard / API (set LOGSIM_API_KEY in .env). The port follows DASHBOARD_PORT in
+      # .env (default 5000), so the "browse to http://localhost:<port>" line LogSim
+      # prints at startup matches the published port.
+      - "${DASHBOARD_PORT:-5000}:${DASHBOARD_PORT:-5000}"
     # Keep a console so `docker attach` reaches the interactive menu. Without one,
     # LogSim runs headless and is controlled from the dashboard.
     stdin_open: true
