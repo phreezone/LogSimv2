@@ -43,6 +43,17 @@ export function useSample(id: string | null, lastSeen: number | null | undefined
   });
 }
 
+/** The newest XSIAM alert for a technique that has fired. */
+export function useAlert(id: string | null, lastSeen: number | null | undefined) {
+  return useQuery({
+    queryKey: ['technique-alert', id],
+    queryFn: () => api.techniqueAlert(id as string),
+    enabled: !!id && lastSeen != null,
+    refetchInterval: 15_000,
+    retry: false,
+  });
+}
+
 export function useFire(onDone: (r: FireResult) => void, onError: (msg: string) => void) {
   const qc = useQueryClient();
   return useMutation({

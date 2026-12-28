@@ -21,6 +21,7 @@
 #   Probationtime,CorrelationID,Dhcid,VendorClass(Hex),VendorClass(ASCII),UserClass(Hex),
 #   UserClass(ASCII),RelayAgentInformation,DnsRegError
 
+from integrations.org import ORG
 import random
 import time
 import hashlib
@@ -85,7 +86,7 @@ def _conf(config):
 
 
 def _domain(config):
-    return _conf(config).get("domain") or "examplecorp.local"
+    return _conf(config).get("domain") or f"{ORG}.local"
 
 
 def _now():

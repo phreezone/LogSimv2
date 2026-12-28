@@ -47,6 +47,7 @@ the main SaaS SSO, so the two IdPs do not double up on one sign-in.
 Threat keys carry the wip_ prefix until each one has been seen to alert in the tenant.
 """
 
+from integrations.org import ORG
 import hashlib
 import json
 import random
@@ -213,7 +214,7 @@ def _unix_server_fqdn(config, user=None, host=None):
         if not hosts:
             return None
         host = hosts[_h("duounix:" + ((user or {}).get("username") or "")) % len(hosts)]
-    dom = ((config or {}).get("windows_events_config") or {}).get("dns_domain") or "examplecorp.local"
+    dom = ((config or {}).get("windows_events_config") or {}).get("dns_domain") or f"{ORG}.local"
     return f"{str(host).lower()}.{dom}"
 
 
@@ -253,7 +254,7 @@ def _user_from(sc, username, config=None):
     prof = (sc or {}).get(username) or ((config or {}).get("user_profiles") or {}).get(username) or {}
     info = dict(info or {})
     info.setdefault("username", username)
-    info["email"] = info.get("email") or prof.get("email") or f"{username}@examplecorp.com"
+    info["email"] = info.get("email") or prof.get("email") or f"{username}@{ORG}.com"
     info["display_name"] = info.get("display_name") or prof.get("display_name") or username
     info["department"] = info.get("department") or prof.get("department") or "Unknown"
     if not info.get("os_type"):
@@ -610,7 +611,7 @@ def _auth(config, user, app, dt, *, loc, result, reason, factor=None, sc=None,
         "auth_device": _auth_device(user, factor, phone_loc or loc) if user else
                        {"ip": None, "key": None, "location": _location(None), "name": None,
                         "serial": None, "type": None},
-        "email": email if email is not None else (user or {}).get("email", f"{un}@examplecorp.com"),
+        "email": email if email is not None else (user or {}).get("email", f"{un}@{ORG}.com"),
         "event_type": event_type,
         "eventtype": "authentication",
         "factor": factor,
@@ -1185,7 +1186,7 @@ def _t_honey(config, sc):
     app = random.choice(_web_apps(config))
     return [_auth(config, None, app, datetime.now(timezone.utc), loc=loc, result="denied",
                   reason="credential_denied", factor="Duo Directory Password", username=un,
-                  email=f"{un}@examplecorp.com", groups=["Duo Users"])]
+                  email=f"{un}@{ORG}.com", groups=["Duo Users"])]
 
 
 def _t_machine_account(config, sc):

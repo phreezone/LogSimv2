@@ -33,6 +33,7 @@ const EVENTS: EventsResponse = {
 let calls: { url: string; method: string; body: unknown }[] = [];
 function respond(url: string): [number, unknown] {
   if (url.includes('/techniques/fire')) return [200, { fired: true, module: 'Okta SSO', event: 'password_spray', alert: 'SSO Password Spray', log_count: 1 }];
+  if (url.includes('/alert')) return [200, { configured: true, url: 'https://t.example/issue-view/9', name: 'SSO Password Spray', t: now - 4, by: 'technique' }];
   if (url.includes('/sample')) return [200, { t: now - 5, module: 'Okta SSO', threat: 'password_spray', techniques: ['T1110.003'], text: '{"eventType":"user.session.start"}' }];
   if (url.includes('/techniques')) return [200, TECH];
   if (url.includes('/events')) return [200, EVENTS];
@@ -82,6 +83,9 @@ describe('Storyboard screen', () => {
     const detail = screen.getByRole('region', { name: 'Selected technique' });
     expect(within(detail).getByText('Okta SSO, Cisco Duo')).toBeInTheDocument();
     expect(await within(detail).findByText(/user\.session\.start/)).toBeInTheDocument();
+    const link = await within(detail).findByRole('link', { name: /Last alert in XSIAM/ });
+    expect(link).toHaveAttribute('href', 'https://t.example/issue-view/9');
+    expect(within(detail).getByText(/matched by technique T1110\.003 only/)).toBeInTheDocument();
     fireEvent.click(within(detail).getByRole('button', { name: 'Fire this technique now' }));
     await waitFor(() =>
       expect(calls.find((c) => c.url.includes('/techniques/fire'))?.body).toEqual({ technique: 'T1110.003' }),

@@ -86,7 +86,7 @@ export function JobSheet({ modules, levels, onClose, onAdded }: Props) {
           <span className="field-label">Scenario</span>
           <select value={d.scenario} onChange={(e) => set({ scenario: e.target.value })}>
             <option value="">{scenarios.isPending ? 'Loading…' : 'Choose a scenario'}</option>
-            {(scenarios.data ?? []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            {(scenarios.data ?? []).map((s) => <option key={s.id} value={s.id} disabled={!!s.blocked} title={s.blocked}>{s.name}</option>)}
           </select>
         </label>
       )}

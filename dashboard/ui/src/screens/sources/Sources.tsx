@@ -46,6 +46,7 @@ export function Sources() {
   const modules = data.per_module;
   const running = modules.filter(isRunning);
   const attention = modules.filter((m) => m.status === 'error');
+  const paused = running.filter((m) => m.paused_at).length;
   const q = filter.trim().toLowerCase();
   const shown = modules.filter(
     (m) =>
@@ -58,6 +59,8 @@ export function Sources() {
     rows: shown.filter((m) => groupOf(m.name) === g).sort((a, b) => a.name.localeCompare(b.name)),
   })).filter((g) => g.rows.length);
   const picked = modules.filter((m) => selected.has(m.name));
+  // A blocked source cannot be started, so the start sheet leaves it out.
+  const startable = picked.filter((m) => !m.blocked || isRunning(m));
 
   const toggle = (names: string[], on: boolean) =>
     setSelected((cur) => {
@@ -73,11 +76,31 @@ export function Sources() {
     <div className="stack sources">
       <div className="row">
         <span className="muted">
-          {running.length} running · {formatRate(data.total_rate_per_sec)} events/s
+          {running.length} running{paused > 0 && ` (${paused} paused)`} · {formatRate(data.total_rate_per_sec)} events/s
           {attention.length > 0 && <span className="warn-text"> · {attention.length} need attention</span>}
         </span>
         <span className="grow" />
         <DocHint path="using/2-run-modules.md">How starting and pacing works</DocHint>
+        {running.length > paused && (
+          <button
+            type="button"
+            className="btn"
+            disabled={control.batch.isPending}
+            onClick={() => control.batch.mutate({ names: running.filter((m) => !m.paused_at).map((m) => m.name), action: 'pause' })}
+          >
+            Pause all
+          </button>
+        )}
+        {paused > 0 && (
+          <button
+            type="button"
+            className="btn"
+            disabled={control.batch.isPending}
+            onClick={() => control.batch.mutate({ names: running.filter((m) => m.paused_at).map((m) => m.name), action: 'resume' })}
+          >
+            Resume all
+          </button>
+        )}
         {confirmStopAll ? (
           <span className="confirm" role="group" aria-label="Confirm stop all">
             Stop all {running.length} running?
@@ -220,9 +243,9 @@ export function Sources() {
 
       <RunLog control={control} />
 
-      {sheetOpen && picked.length > 0 && (
+      {sheetOpen && startable.length > 0 && (
         <StartSheet
-          modules={picked}
+          modules={startable}
           levels={levels}
           perDay={perDay}
           busy={control.batch.isPending}
@@ -285,8 +308,9 @@ function SourceRow({ m, levels, perDay, checked, onCheck, control, job }: RowPro
         <input type="checkbox" aria-label={`Select ${name}`} checked={checked} onChange={(e) => onCheck(e.target.checked)} />
       </td>
       <th scope="row">
-        <span className={`status-dot status-${pending ? 'pending' : m.status}`} aria-hidden="true" />
+        <span className={`status-dot status-${pending ? 'pending' : m.paused_at ? 'paused' : m.status}`} aria-hidden="true" />
         {name}
+        {m.blocked && <div className="warn-text small">{m.blocked}</div>}
         {m.status === 'error' && (
           <div className="row-error">
             <span className="warn-text small">{m.error || 'Error'}</span>{' '}
@@ -303,6 +327,7 @@ function SourceRow({ m, levels, perDay, checked, onCheck, control, job }: RowPro
           <Switch
             checked={on}
             label={`${on ? 'Stop' : 'Start'} ${name}`}
+            disabled={!on && !!m.blocked}
             onChange={(next) => control.batch.mutate({ names: [m.name], action: next ? 'start' : 'stop' })}
           />
         )}
@@ -328,7 +353,7 @@ function SourceRow({ m, levels, perDay, checked, onCheck, control, job }: RowPro
           label={`Rate for ${name}`}
           onCommit={(r) => update({ event_interval: 1 / r })}
         />
-        {on && <div className="muted small">now {formatRate(m.rate_per_sec)}/s</div>}
+        {on && <div className="muted small">{m.paused_at ? 'Paused' : `now ${formatRate(m.rate_per_sec)}/s`}</div>}
       </td>
       <td>
         <RunsFor m={m} job={job} control={control} />
@@ -343,15 +368,17 @@ function SourceRow({ m, levels, perDay, checked, onCheck, control, job }: RowPro
 function RunsFor({ m, job, control }: { m: ModuleMetrics; job: ScheduleJob | undefined; control: RunControl }) {
   const [now, setNow] = useState(() => Date.now() / 1000);
   useEffect(() => {
-    if (!m.stop_at) return;
+    if (!m.stop_at || m.paused_at) return;
     const t = window.setInterval(() => setNow(Date.now() / 1000), 1000);
     return () => window.clearInterval(t);
-  }, [m.stop_at]);
+  }, [m.stop_at, m.paused_at]);
 
   if (isRunning(m) && m.stop_at) {
     return (
       <span className="runs-for">
-        <span title={`Stops at ${formatClock(m.stop_at)}`}>{formatLeft(m.stop_at - now)}</span>
+        <span title={m.paused_at ? 'The countdown is held while paused' : `Stops at ${formatClock(m.stop_at)}`}>
+          {formatLeft(m.stop_at - (m.paused_at ?? now))}
+        </span>
         <button
           type="button"
           className="link-btn small"

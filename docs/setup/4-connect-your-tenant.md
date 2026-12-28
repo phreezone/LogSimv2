@@ -11,6 +11,7 @@ using the sections further down.
 - [Windows events](#windows-events)
 - [AWS](#aws)
 - [Google Cloud](#google-cloud)
+- [Import the correlation rules](#import-the-correlation-rules) — do this once data is arriving
 
 ---
 
@@ -38,6 +39,7 @@ a Cribl Stream instance or a Microsoft tenant.
 
 6. [Install the content packs](#install-the-content-packs) for the modules you run.
 7. Restart LogSim, then go to [Step 5](5-check-data-is-flowing.md).
+8. Once data is arriving, [import the correlation rules](#import-the-correlation-rules).
 
 ---
 
@@ -77,7 +79,8 @@ Palo Alto NGFW needs no pack; XSIAM parses it natively.
 ## Syslog sources
 
 Covers Cisco ASA, Cisco Firepower, Check Point, Fortinet FortiGate, Palo Alto NGFW,
-Zscaler, Apache httpd, Infoblox, VMware ESXi and Linux Auth. These need an XSIAM **Broker VM**.
+Zscaler, Apache httpd, Infoblox, VMware ESXi, Linux Auth, Microsoft DHCP and Microsoft DNS.
+These need an XSIAM **Broker VM**.
 
 1. In XSIAM, go to **Settings → Data Sources → Add Data Source → Syslog**.
 2. Pick your Broker VM and add one listener for each row below.
@@ -90,6 +93,12 @@ Zscaler, Apache httpd, Infoblox, VMware ESXi and Linux Auth. These need an XSIAM
    | 1516 | TCP | RAW | infoblox | infoblox | Infoblox |
    | 1518 | TCP | RAW | VMware | ESXi | VMware ESXi |
    | 1520 | TCP | RAW | linux | linux | Linux Auth |
+   | 1521 | TCP | RAW | microsoft | dhcp | Microsoft DHCP |
+   | 1522 | TCP | RAW | microsoft | dns | Microsoft DNS |
+
+   Microsoft DHCP and Microsoft DNS use the Cribl receiver by default, even when
+   `SYSLOG_HOST` is set. To send them to ports 1521 and 1522, set `"transport": "tcp"` in
+   `microsoft_dhcp_config` and `microsoft_dns_config` in `config.json`.
 
    ![TODO: screenshot — Syslog applet with the listeners added](../images/xsiam-syslog-applet.png)
 
@@ -355,5 +364,55 @@ them anywhere else. To remove everything, run `terraform destroy` in the same fo
 
 To build the same resources without Terraform, see
 [Google Cloud Pub/Sub without Terraform](../configuration.md#google-cloud-pubsub-without-terraform).
+
+---
+
+## Import the correlation rules
+
+Content packs parse the logs; they don't add LogSim's detections. Many threats raise an
+alert only when LogSim's own correlation rules are in your tenant. The rules are the JSON
+files in `XSIAM imports/`, and `integrations/correlation_rules_create.py` adds the ones your
+tenant doesn't have yet.
+
+It only adds. It never deletes or changes a rule you already have (matched by name), and the
+tenant gives each new rule a new ID.
+
+**Before you start**
+
+- Put `XSIAM_API_BASE`, `XSIAM_API_KEY_ID` and `XSIAM_API_KEY` in `.env`, then restart LogSim.
+  The key's role must be allowed to read and create correlation rules.
+- Get data arriving first. A rule that reads a dataset your tenant doesn't have yet can be
+  rejected.
+- Rules that are switched on start raising alerts straight away, visible to everyone using
+  the tenant.
+
+**Steps** (with Docker; for a Python install, drop `docker compose exec logsim`)
+
+1. Load the address-to-user lookup, `logsim_ip_identity`, which some rules join:
+
+   ```bash
+   docker compose exec logsim python integrations/ip_identity_lookup.py
+   ```
+
+2. Do a dry run. It lists what would be created and which datasets are missing, and changes
+   nothing:
+
+   ```bash
+   docker compose exec logsim python integrations/correlation_rules_create.py
+   ```
+
+3. Create the rules. `--disabled` creates them switched off, so you can turn them on in XSIAM
+   a few at a time. Leave it out to keep each rule's own setting.
+
+   ```bash
+   docker compose exec logsim python integrations/correlation_rules_create.py --apply --disabled
+   ```
+
+   To add a single rule, put its exact name at the end:
+   `... correlation_rules_create.py --apply "AWS — CloudTrail Logging Disabled"`.
+
+4. Read the summary. A rule that fails is listed with the tenant's reason; fix the cause, for
+   example by sending data for a missing dataset, and run the command again. Rules already
+   created are skipped.
 
 **Next:** [Step 5 — Check data is flowing](5-check-data-is-flowing.md)

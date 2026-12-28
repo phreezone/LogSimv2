@@ -36,6 +36,14 @@ export function formatClock(unixSeconds: number, now: Date = new Date()): string
     : `${d.toLocaleDateString('en-GB', { weekday: 'short' })} ${hm}`;
 }
 
+/** "(UTC + 0800)": the browser's offset from UTC at that moment. */
+export function formatUtcOffset(unixSeconds: number): string {
+  const east = -new Date(unixSeconds * 1000).getTimezoneOffset();   // minutes
+  const abs = Math.abs(east);
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `(UTC ${east < 0 ? '-' : '+'} ${two(Math.floor(abs / 60))}${two(abs % 60)})`;
+}
+
 /** "1h 12m left", "45s left" */
 export function formatLeft(seconds: number): string {
   return `${formatDuration(Math.max(0, seconds))} left`;

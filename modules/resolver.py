@@ -38,6 +38,7 @@ back to the configured CIDR per domain and stays internally consistent, so the
 DNS/firewall join still holds -- only the addresses are synthetic rather than real.
 """
 
+from integrations.org import ORG
 import ipaddress
 import json
 import os
@@ -145,7 +146,7 @@ def _internal_zone(config):
     ib = config.get("infoblox_config", {}) or {}
     ad_domain = (ib.get("ad_domain")
                  or config.get("ad_domain")
-                 or "examplecorp.local")
+                 or f"{ORG}.local")
     servers = list(config.get("internal_servers") or [])
     dcs = list(ib.get("domain_controllers") or config.get("domain_controllers") or [])
     if not dcs:
@@ -487,4 +488,4 @@ def internal_domain(config=None):
     if RESOLVER_STATE.get("ad_domain"):
         return RESOLVER_STATE["ad_domain"]
     ib = (config or {}).get("infoblox_config", {}) or {}
-    return ib.get("ad_domain") or (config or {}).get("ad_domain") or "examplecorp.local"
+    return ib.get("ad_domain") or (config or {}).get("ad_domain") or f"{ORG}.local"

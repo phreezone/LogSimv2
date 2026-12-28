@@ -1,3 +1,4 @@
+from integrations.org import ORG
 import json
 import datetime
 import random
@@ -10620,7 +10621,7 @@ def _generate_ses_activity(config, context=None):
     entity creation").
     """
     user_identity, ip_address, region, account_id = _gap_ctx(config, context)
-    domain = random.choice(["examplecorp.com", "mail.examplecorp.com"])
+    domain = random.choice([f"{ORG}.com", f"mail.{ORG}.com"])
     config_set = f"cs-{_rand_hex(4)}"
     events = []
     ev = _get_base_event(config, user_identity, ip_address, region,
@@ -10665,7 +10666,7 @@ def _generate_ses_production_request(config, context=None):
     event.update({
         "requestParameters": {
             "mailType": "MARKETING",
-            "websiteURL": "https://examplecorp.com",
+            "websiteURL": f"https://{ORG}.com",
             "contactLanguage": "EN",
             "useCaseDescription": "Bulk customer notifications and marketing campaigns.",
             "productionAccessEnabled": True,

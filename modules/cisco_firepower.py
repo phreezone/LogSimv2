@@ -50,6 +50,7 @@
 #   XIF maps: xdm.source.interface = deviceOutboundInterface
 #             xdm.target.interface = deviceInboundInterface
 
+from integrations.org import ORG, ORG_UPPER
 import random
 import hashlib
 import time
@@ -464,10 +465,10 @@ _DEST_DOMAINS = {
     "Zoom": "zoom.us",                              "Slack": "app.slack.com",
     "Palo Alto Networks Updates": "updates.paloaltonetworks.com",
     "Windows Update": "download.windowsupdate.com", "Apple Updates": "swscan.apple.com",
-    "Google APIs": "www.googleapis.com",            "Okta": "examplecorp.okta.com",
-    "ServiceNow": "examplecorp.service-now.com",    "Zendesk": "examplecorp.zendesk.com",
-    "Atlassian (Jira/Confluence)": "examplecorp.atlassian.net",
-    "DocuSign": "account.docusign.com",             "Workday": "examplecorp.myworkday.com",
+    "Google APIs": "www.googleapis.com",            "Okta": f"{ORG}.okta.com",
+    "ServiceNow": f"{ORG}.service-now.com",    "Zendesk": f"{ORG}.zendesk.com",
+    "Atlassian (Jira/Confluence)": f"{ORG}.atlassian.net",
+    "DocuSign": "account.docusign.com",             "Workday": f"{ORG}.myworkday.com",
     "Twilio": "api.twilio.com",                     "Stripe": "api.stripe.com",
     "FedEx API": "apis.fedex.com",                  "UPS API": "onlinetools.ups.com",
     "NTP Pool Servers": "pool.ntp.org",             "Ubuntu Package Repos": "archive.ubuntu.com",
@@ -789,7 +790,7 @@ def _format_firepower_cef(config, fields, cef_name):
         for _ufield in ("suser", "duser"):
             _uval = fields.get(_ufield)
             if _uval and _uval != "Unknown" and "\\" not in _uval and "@" not in _uval:
-                fields[_ufield] = f"EXAMPLECORP\\{_uval}"
+                fields[_ufield] = f"{ORG_UPPER}\\{_uval}"
     for _k in [k for k in fields if k.startswith("_")]:
         fields.pop(_k)
 

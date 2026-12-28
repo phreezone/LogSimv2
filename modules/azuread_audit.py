@@ -16,6 +16,7 @@ its own; admin actions are pinned to IT/admin role pools and follow business hou
 "unusual admin / unusual time" reads true. This is the widest new source of event types for
 the Azure AD side.
 """
+from integrations.org import ORG
 import datetime
 import json
 import math
@@ -1054,7 +1055,7 @@ def scenario_application_uri_modification(config=None):
     app = "Internal Automation App"
     return [audit("Update application", "ApplicationManagement", "Core Directory", "Update",
                   by_user(admin), [t_obj("Application", app,
-                  [mp("AppAddress.ReplyUrl", "https://app.examplecorp.com/auth",
+                  [mp("AppAddress.ReplyUrl", f"https://app.{ORG}.com/auth",
                       "https://attacker-collect.example/oauth/callback")])],
                   [_ua(admin), {"key": "AppId", "value": ac.app_id(app)}])]
 
@@ -1169,7 +1170,7 @@ def scenario_user_account_created(config=None):
     'Azure account creation by a non-standard account' (rogue account persistence)."""
     actor = ac.pick_nonstandard_actor(config)
     newu = f"svc_{random.randint(1000,9999)}"
-    upn = f"{newu}@examplecorp.com"
+    upn = f"{newu}@{ORG}.com"
     return [audit("Add user", "UserManagement", "Core Directory", "Add", by_user(actor),
                   [t_user({"username": newu, "upn": upn, "display_name": "Service Account"},
                           _add_user_mods(upn, "Service Account"))], [_ua(actor)])]
@@ -1188,7 +1189,7 @@ def scenario_short_lived_account(config=None):
     operation, then cleaned up) -> 'Short-lived Azure AD user account'."""
     actor = ac.pick_by_role(config, ADMIN_ROLES, ("IT",))
     burner = f"tmp_{random.randint(1000,9999)}"
-    u = {"username": burner, "upn": f"{burner}@examplecorp.com", "display_name": "Temp Account"}
+    u = {"username": burner, "upn": f"{burner}@{ORG}.com", "display_name": "Temp Account"}
     add = audit("Add user", "UserManagement", "Core Directory", "Add", by_user(actor),
                 [t_user(u, _add_user_mods(u["upn"], u["display_name"]))], [_ua(actor)])
     rem = audit("Delete user", "UserManagement", "Core Directory", "Delete", by_user(actor),

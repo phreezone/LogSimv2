@@ -13,6 +13,7 @@ on-demand via fire()/fire_all() (the way named threats run).
 Mapped to the highest-severity identity detectors / ATT&CK techniques on the Analytics
 pages (TOR sign-in High; federation/consent/credential/role persistence; account takeover).
 """
+from integrations.org import ORG
 import collections
 import contextlib
 import inspect
@@ -555,16 +556,22 @@ def _with_eventhub(steps, config):
     return out
 
 
-def _send_windows(win_events, source_host="logsim.examplecorp.local", sender=None):
+def _send_windows(win_events, source_host=f"logsim.{ORG}.local", sender=None, config=None):
     """Deliver on-prem Windows event dicts via the WEC transport (mirrors the harness on-prem path).
     When WEC isn't configured or fails, they go to the Cribl receiver under the Windows Event
     Logs UUID (integrations/transport.py) and the Cribl (code, text, n) is returned; with
     neither, a skip marker."""
     import os
     from integrations import transport
+    # Disabled for missing WEC settings: send nothing, Cribl included.
+    if transport.send_blocked(winev, config):
+        return ("__wec__", f"skipped: {transport.blocked_reason(winev, config)}", 0)
     broker = os.getenv("WEC_BROKER_URL"); pfx = os.getenv("WEC_PFX_PATH"); pw = os.getenv("WEC_PFX_PASSWORD")
     xmls = [winev._render_event_xml(e) for e in win_events]
     why = "WEC_BROKER_URL/WEC_PFX_PATH not set"
+    from integrations import live_log
+    if (broker and pfx) or transport.cribl_configured():
+        live_log.record(winev.NAME, xmls, malicious=True, module=winev)
     if broker and pfx:
         try:
             from modules.wec_transport import WecClient
@@ -584,6 +591,7 @@ def _send_windows(win_events, source_host="logsim.examplecorp.local", sender=Non
 def fire(name, config=None, sender=None, context=None):
     """Send one sequence: cloud records via cribl_direct (grouped per source), on-prem Windows
     records via the WEC transport."""
+    from integrations import live_log
     from integrations.cribl_direct import CriblDirectSender, split_routes
     groups = {}
     win_events = []
@@ -598,9 +606,11 @@ def fire(name, config=None, sender=None, context=None):
     if groups:
         sender = sender or CriblDirectSender()
         for (src, integ), recs in groups.items():
+            live_log.record(f"Identity campaign: {name}", recs, malicious=True,
+                            dataset=live_log.dataset_for_source(src))
             results.append((name, sender.send(recs, src, integ)))
     if win_events:
-        results.append((name, _send_windows(win_events, sender=sender)))
+        results.append((name, _send_windows(win_events, sender=sender, config=config)))
     return results
 
 

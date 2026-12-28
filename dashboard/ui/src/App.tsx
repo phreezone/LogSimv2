@@ -9,6 +9,7 @@ import { Storyboard } from './screens/storyboard/Storyboard';
 import { BadUser } from './screens/baduser/BadUser';
 import { Health } from './screens/health/Health';
 import { Scenarios } from './screens/scenarios/Scenarios';
+import { LogViewer } from './screens/LogViewer';
 import { XdrAttack } from './screens/xdr/XdrAttack';
 import { Alerts } from './shell/Alerts';
 import { BadUserBanner } from './shell/BadUserBanner';
@@ -36,6 +37,7 @@ export function App() {
         <main className="content">
           <Routes>
             <Route path="/" element={<Overview />} />
+            <Route path="/log-viewer" element={<LogViewer />} />
             <Route path="/sources" element={<Sources />} />
             <Route path="/storyboard" element={<Storyboard />} />
             <Route path="/plans" element={<Plans />} />

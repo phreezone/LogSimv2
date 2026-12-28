@@ -22,6 +22,7 @@ appear in benign traffic; the threat scenarios emit them. Callers are the Azure-
 of the shared identity model, correlated with the activity bus; automation runs as service
 principals and managed identities around the clock. Human activity follows business hours.
 """
+from integrations.org import ORG
 import datetime
 import json
 import random
@@ -767,8 +768,8 @@ def _adfs_health_server_added(config=None):
     """
     sub = ae.pick_sub()
     caller = ae.pick_admin(config, _TEAM_ROLES["cloud"])
-    service = "AdFederationService-sts.examplecorp.com"
-    member = f"adfs-{random.randint(2, 9):02d}.examplecorp.com"
+    service = f"AdFederationService-sts.{ORG}.com"
+    member = f"adfs-{random.randint(2, 9):02d}.{ORG}.com"
     resource_id = (f"/subscriptions/{sub['id']}/providers/Microsoft.ADHybridHealthService/"
                    f"services/{service}/servicemembers/{member}")
     return operation("Microsoft.ADHybridHealthService/services/servicemembers/action",

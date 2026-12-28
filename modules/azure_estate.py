@@ -11,6 +11,7 @@ reads the user from it; a record carrying only upn/name/appid is attributed to t
 callers carry the full claim set of Microsoft's documented event-hub sample (objectidentifier,
 xmlsoap name and upn, puid, tenantid, scope, ...).
 """
+from integrations.org import ORG
 import hashlib
 import random
 import time
@@ -35,14 +36,14 @@ def hex32(seed):
 # ── subscriptions and resource groups ─────────────────────────────────────────────────
 # The prod subscription id is fixed, so its resources stay part of the same estate.
 SUBSCRIPTIONS = [
-    {"name": "examplecorp-prod", "id": "7d1f0a4e-2b6c-4c8e-9a51-3e0f6b2d9c14", "env": "prod",
-     "mgs": ("mg-examplecorp", "mg-landingzones", "mg-prod"), "regions": ("eastus", "eastus2")},
-    {"name": "examplecorp-nonprod", "id": guid("sub:nonprod"), "env": "dev",
-     "mgs": ("mg-examplecorp", "mg-landingzones", "mg-nonprod"), "regions": ("eastus", "centralus")},
-    {"name": "examplecorp-shared-services", "id": guid("sub:shared"), "env": "shared",
-     "mgs": ("mg-examplecorp", "mg-platform"), "regions": ("eastus", "westus2")},
-    {"name": "examplecorp-data", "id": guid("sub:data"), "env": "dp",
-     "mgs": ("mg-examplecorp", "mg-landingzones", "mg-prod"), "regions": ("eastus2",)},
+    {"name": f"{ORG}-prod", "id": "7d1f0a4e-2b6c-4c8e-9a51-3e0f6b2d9c14", "env": "prod",
+     "mgs": (f"mg-{ORG}", "mg-landingzones", "mg-prod"), "regions": ("eastus", "eastus2")},
+    {"name": f"{ORG}-nonprod", "id": guid("sub:nonprod"), "env": "dev",
+     "mgs": (f"mg-{ORG}", "mg-landingzones", "mg-nonprod"), "regions": ("eastus", "centralus")},
+    {"name": f"{ORG}-shared-services", "id": guid("sub:shared"), "env": "shared",
+     "mgs": (f"mg-{ORG}", "mg-platform"), "regions": ("eastus", "westus2")},
+    {"name": f"{ORG}-data", "id": guid("sub:data"), "env": "dp",
+     "mgs": (f"mg-{ORG}", "mg-landingzones", "mg-prod"), "regions": ("eastus2",)},
 ]
 PROD = SUBSCRIPTIONS[0]
 SUB_WEIGHTS = (5, 3, 2, 2)    # prod is the busiest

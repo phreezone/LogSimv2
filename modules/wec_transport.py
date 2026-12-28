@@ -13,6 +13,7 @@
 #
 # Requires: requests-pkcs12, lxml, cryptography
 
+from integrations.org import ORG
 import logging
 import threading
 import time
@@ -189,7 +190,7 @@ class WecClient:
     """
 
     def __init__(self, broker_url, pfx_path, pfx_password,
-                 machine_id="logsim.examplecorp.local",
+                 machine_id=f"logsim.{ORG}.local",
                  verify_ssl=False):
         if not broker_url:
             raise WecTransportError("WEC_BROKER_URL is required")

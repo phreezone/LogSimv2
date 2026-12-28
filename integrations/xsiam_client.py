@@ -23,6 +23,7 @@ role missing just one scope is obvious rather than looking like a broken key:
     python integrations/xsiam_client.py
 """
 
+from integrations.org import ORG
 import json
 import os
 import time
@@ -61,7 +62,7 @@ ANALYTICS_SOURCES = ("XDR Analytics", "XDR Analytics BIOC", "Correlation")
 # synthetic events are in examplecorp.local. Every ingest check and alert attribution
 # MUST scope to the LogSim domain, or real DC activity will be misread as a passing test.
 # The real hosts on that feed come from XSIAM_FOREIGN_HOSTS (comma-separated) in .env.
-LOGSIM_DOMAIN = "examplecorp.local"
+LOGSIM_DOMAIN = f"{ORG}.local"
 FOREIGN_HOSTS = tuple(h.strip() for h in os.environ.get("XSIAM_FOREIGN_HOSTS", "").split(",") if h.strip())
 
 # Alerts carry a `tags` list describing provenance, e.g. for a Windows identity detection:

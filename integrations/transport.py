@@ -25,7 +25,7 @@ Cribl routes. A module with a dedicated catalog UUID sets SOURCE_IDENTIFIER to i
 integrations.cribl_direct.CATALOG). A module with none sets SOURCE_IDENTIFIER to
 cribl_direct.GENERIC_UUID and XSIAM_VENDOR/XSIAM_PRODUCT; a CEF line's own header vendor
 and product take precedence, so each CEF product lands where the Syslog Collector would
-put it. A module may define cribl_record(payload) to reshape one payload for Cribl (the
+put it, unless the module sets CEF_HEADER_NAMES_DATASET = False (Infoblox). A module may define cribl_record(payload) to reshape one payload for Cribl (the
 Windows module renders its event as the XML a Cribl WEF source carries).
 """
 import gzip
@@ -135,10 +135,12 @@ def native_ready(transport: str, module, config) -> Tuple[bool, str]:
         cid, url, auth, key = http_settings(module, config)
         if not cid:
             return False, "no collector_id"
+        cc = ((config or {}).get("http_collectors") or {}).get(cid) or {}
         if not url:
-            return False, f"no URL for HTTP collector '{cid}'"
+            names = " / ".join(filter(None, (cc.get("url_env_var"), "HTTP_COLLECTOR_URL")))
+            return False, f"{names} not set"
         if auth != "none" and not key:
-            return False, f"no key for HTTP collector '{cid}'"
+            return False, f"{cc.get('api_key_env_var') or 'collector key'} not set"
         return True, ""
     if transport == "s3":
         bucket, creds = s3_settings(module, config)
@@ -158,7 +160,9 @@ def native_ready(transport: str, module, config) -> Tuple[bool, str]:
         return True, ""
     if transport == "wec":
         broker, pfx = wec_settings(config)
-        return (True, "") if broker and pfx else (False, "WEC_BROKER_URL / WEC_PFX_PATH not set")
+        if not (broker and pfx):
+            return False, "WEC_BROKER_URL / WEC_PFX_PATH not set"
+        return (True, "") if os.path.isfile(pfx) else (False, "WEC_PFX_PATH file not found")
     if transport == CRIBL:
         return (True, "") if cribl_configured() else (False, "CRIBL_COLLECTOR_URL / CRIBL_TOKEN not set")
     return False, f"unknown transport '{transport}'"
@@ -328,6 +332,53 @@ def _recovered(module, pref):
     _log(f"{name}: {pref} is back -> sending natively again")
 
 
+# ── Send gate ────────────────────────────────────────────────────────────────
+# A source whose configuration is missing may not be started and sends nothing, on any
+# pipe. The Cribl fallback does not stand in for a native pipe's missing settings.
+# Okta and Proofpoint need all of these; per-collector URL overrides do not count.
+_GATED_MODULES = ("okta_config", "proofpoint_config")
+_GATE_VARS = ("HTTP_COLLECTOR_URL", "OKTA_KEY", "PROOFPOINT_KEY")
+
+
+def blocked_reason(module, config) -> str:
+    """Why *module* may not start or send, or "" when it may."""
+    if getattr(module, "CONFIG_KEY", None) in _GATED_MODULES:
+        missing = [v for v in _GATE_VARS if not (os.getenv(v) or "").strip()]
+        if missing:
+            return f"Set {', '.join(missing)} in .env"
+    pref = preferred(module, config)
+    ok, why = native_ready(pref, module, config)
+    return "" if ok else why
+
+
+def send_blocked(module, config) -> bool:
+    """True when blocked_reason() applies; logs it once."""
+    why = blocked_reason(module, config)
+    if not why:
+        return False
+    name = getattr(module, "NAME", "?")
+    with _down_lock:
+        first = _announced.get((name, "gate")) != why
+        _announced[(name, "gate")] = why
+    if first:
+        _log(f"{name}: not sending. {why}")
+    return True
+
+
+def health_check(modules, config) -> Dict[str, str]:
+    """{source name: reason} for every module that is disabled; logs the result."""
+    blocked = {}
+    for m in modules:
+        why = blocked_reason(m, config)
+        if why:
+            blocked[getattr(m, "NAME", "?")] = why
+    _log(f"Startup health check: {len(modules) - len(blocked)} of {len(modules)} sources "
+         f"ready, {len(blocked)} disabled.")
+    for name, why in sorted(blocked.items()):
+        _log(f"  disabled: {name} ({why})")
+    return blocked
+
+
 def describe(module, config) -> Dict[str, Any]:
     """Routing summary for health checks and the dashboard."""
     pref = preferred(module, config)
@@ -383,6 +434,14 @@ def cef_vendor_product(line: str) -> Optional[Tuple[str, str]]:
     if not m:
         return None
     return m.group(1).replace("\\|", "|"), m.group(2).replace("\\|", "|")
+
+
+def cef_route(line: str, module) -> Optional[Tuple[str, str]]:
+    """The (vendor, product) a CEF header routes *line* to, else None: no header, or a
+    module that sets CEF_HEADER_NAMES_DATASET = False and so keeps its own."""
+    if not getattr(module, "CEF_HEADER_NAMES_DATASET", True):
+        return None
+    return cef_vendor_product(line)
 
 
 def _s3_records(blob: bytes) -> List[Any]:
@@ -448,6 +507,6 @@ def group_records(records, module) -> Dict[GroupKey, List[Any]]:
         if isinstance(r, dict):
             continue
         r = str(r)
-        v, p = (cef_vendor_product(r) or (vendor, product)) if generic else (None, None)
+        v, p = (cef_route(r, module) or (vendor, product)) if generic else (None, None)
         groups.setdefault((src, integ, v, p), []).append(r)
     return groups

@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { BadUserAlerts } from './BadUserAlerts';
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../../api/client';
 import type { BadUserCandidate, BadUserStatus } from '../../api/types';
@@ -17,7 +18,17 @@ export function BadUser() {
   const status = useBadUserStatus();
   if (status.isPending) return <p className="muted">Loading…</p>;
   if (status.isError) return <p className="error-text">Could not reach the dashboard API: {status.error.message}</p>;
-  return status.data.active ? <ActiveRun data={status.data} /> : <SetupForm />;
+  return (
+    <div className="stack">
+      {status.data.active ? <ActiveRun data={status.data} /> : <SetupForm />}
+      <BadUserAlerts />
+    </div>
+  );
+}
+
+/** "Windows · AWS · GCP": the user's computer and cloud accounts, for the picker. */
+function userLabels(u: BadUserCandidate): string {
+  return [u.primary_os || 'Unknown OS', u.has_aws && 'AWS', u.has_gcp && 'GCP'].filter(Boolean).join(' · ');
 }
 
 function SetupForm() {
@@ -38,11 +49,17 @@ function SetupForm() {
   const [level, setLevel] = useState('Extreme');
   const [rate, setRate] = useState(2);
   const [picked, setPicked] = useState<Set<string> | null>(null);
+  // Sources with missing configuration cannot be ticked.
+  const blocked = useMemo(
+    () => new Map((metrics.data?.per_module ?? []).filter((m) => m.blocked).map((m) => [m.name, m.blocked as string])),
+    [metrics.data],
+  );
+  const ready = useMemo(() => modules.filter((m) => !blocked.has(m)), [modules, blocked]);
   // Every source starts ticked, once the list arrives.
   useEffect(() => {
     if (picked === null && modules.length) setPicked(new Set(modules));
   }, [modules, picked]);
-  const selected = picked ?? new Set<string>();
+  const selected = new Set([...(picked ?? [])].filter((m) => !blocked.has(m)));
 
   const deptUsers = dept ? users.data?.[dept] ?? [] : [];
   const user: BadUserCandidate | null = deptUsers.find((u) => u.username === username) ?? null;
@@ -50,6 +67,10 @@ function SetupForm() {
   const pb = playbooks.data?.find((p) => p.key === pbKey) ?? null;
   const skips = pb ? pb.steps.map((s) => stepSkip(s, user, selected)) : [];
   const skipped = skips.filter(Boolean).length;
+  // A use case needs every source its steps use (steps this user can never have excepted).
+  const missing = [...new Set(
+    (pb?.steps ?? []).filter((s) => blocked.has(s.module) && !moduleGap(s.module, user)).map((s) => s.module),
+  )];
   const mins = Number(minutes);
   const minutesOk = Number.isFinite(mins) && mins >= 1 && mins <= 480;
 
@@ -70,7 +91,9 @@ function SetupForm() {
     ? 'Pick a department and a user.'
     : selected.size === 0
       ? 'Tick at least one source.'
-      : !minutesOk
+      : missing.length
+        ? `This use case needs sources that are not configured: ${missing.map(displayName).join(', ')}.`
+        : !minutesOk
         ? 'Duration must be 1 to 480 minutes.'
         : null;
 
@@ -116,8 +139,7 @@ function SetupForm() {
               <option value="">{dept ? 'Choose a user' : 'Choose a department first'}</option>
               {deptUsers.map((u) => (
                 <option key={u.username} value={u.username}>
-                  {u.display_name} ({u.username})
-                  {(u.primary_os || '').toLowerCase() !== 'windows' ? `, ${u.primary_os || 'non-Windows'}` : ''}
+                  {`${u.display_name} (${u.username}) — ${userLabels(u)}`}
                 </option>
               ))}
             </select>
@@ -181,7 +203,7 @@ function SetupForm() {
           <fieldset className="field">
             <legend>Sources</legend>
             <div className="row small">
-              <button type="button" className="link-btn" onClick={() => setPicked(new Set(modules))}>All</button>
+              <button type="button" className="link-btn" onClick={() => setPicked(new Set(ready))}>All</button>
               <button type="button" className="link-btn" onClick={() => setPicked(new Set())}>None</button>
               <span className="muted">{selected.size} of {modules.length} ticked</span>
             </div>
@@ -190,9 +212,10 @@ function SetupForm() {
                 const gap = moduleGap(m, user);
                 return (
                   <label key={m} className="pick">
-                    <input type="checkbox" checked={selected.has(m)} onChange={(e) => toggle(m, e.target.checked)} />
+                    <input type="checkbox" checked={selected.has(m)} disabled={blocked.has(m)} onChange={(e) => toggle(m, e.target.checked)} />
                     <span className={gap ? 'muted' : undefined}>{displayName(m)}</span>
                     {gap && <span className="warn-text small">{gap}</span>}
+                    {blocked.has(m) && <span className="warn-text small">{blocked.get(m)}</span>}
                   </label>
                 );
               })}

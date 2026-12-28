@@ -204,14 +204,17 @@ function ScenarioList() {
           const busy = last && (last.status === 'queued' || last.status === 'running');
           return (
             <li key={s.id}>
-              <span className="scenario-name">{s.name}</span>
+              <span className="scenario-name">
+                {s.name}
+                {s.blocked && <div className="warn-text small">{s.blocked}</div>}
+              </span>
               <span className="muted small scenario-last">
                 {last ? `${runStatusLabel(last)} · ${formatClock(last.created_at)}` : ''}
               </span>
               <button
                 type="button"
                 className="btn"
-                disabled={!!busy || (run.isPending && run.variables === s.id)}
+                disabled={!!s.blocked || !!busy || (run.isPending && run.variables === s.id)}
                 aria-label={`Run ${s.name}`}
                 onClick={() => run.mutate(s.id)}
               >

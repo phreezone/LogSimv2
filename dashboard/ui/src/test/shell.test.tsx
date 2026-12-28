@@ -26,7 +26,7 @@ describe('Sidebar', () => {
 
   it('lists every screen and links to the classic dashboard', () => {
     renderSidebar();
-    for (const label of ['Overview', 'Storyboard', 'Sources', 'Plans & schedule', 'Health']) {
+    for (const label of ['Overview', 'Storyboard', 'Sources', 'Plans & schedule', 'Log Viewer', 'Health']) {
       expect(screen.getByRole('link', { name: new RegExp(label) })).toBeInTheDocument();
     }
     expect(screen.getByRole('link', { name: /Classic dashboard/ })).toHaveAttribute('href', '/classic');

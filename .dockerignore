@@ -13,13 +13,16 @@ modules/__pycache__/
 docs/
 !docs/using/
 !docs/modules/
+!docs/setup/
+!docs/transports.md
 terraform/
 CloudFormation/
-XSIAM imports/
 *.docx
 *.md
 !docs/using/*.md
 !docs/modules/*.md
+!docs/setup/*.md
+!docs/transports.md
 .env.example
 
 # Git

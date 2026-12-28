@@ -8,6 +8,7 @@ CopilotLogVersion / AppIdentity). Also emits Power BI (RecordType 20) view/expor
 Benign baseline = Copilot interactions and Power BI report/dashboard views. Detection scenario:
 Power BI mass report export (data exfiltration via BI export).
 """
+from integrations.org import ORG
 import random
 import time
 import uuid
@@ -70,7 +71,7 @@ def _copilot(user, offset_s=0):
         fn = random.choice(_COPILOT_DOC_CONTEXT)
         doc_site = random.choice(["Marketing", "Finance", "Sales", "Engineering"])
         ext = fn.rsplit(".", 1)[-1]                      # "docx" / "xlsx" / "pptx"
-        site_url = f'https://examplecorp.sharepoint.com/sites/{doc_site}/Shared Documents/{fn}'
+        site_url = f'https://{ORG}.sharepoint.com/sites/{doc_site}/Shared Documents/{fn}'
         ctx_id = site_url
         resources = [{"Type": ext, "Id": f'AAAA{random.getrandbits(96):024X}{random.getrandbits(96):024X}',
                       "SiteUrl": site_url, "listItemUniqueId": ac._stable_guid("copilot:" + fn),
@@ -114,7 +115,7 @@ def _powerbi(user, operation, report=None, offset_s=0):
     r = _base(operation, user, 20, "PowerBI", offset_s)
     r.update({"WorkSpaceName": ws, "WorkspaceId": ac._stable_guid("pbiws:" + ws),
               "ResultStatus": "Succeeded", "IsSuccess": True,
-              "CapacityID": ac._stable_guid("capacity:examplecorp"),
+              "CapacityID": ac._stable_guid(f"capacity:{ORG}"),
               "CapacityName": "CF-Main Capacity"})
     if operation in ("ViewDashboard", "CreateDashboard"):
         dname = report + " Dashboard"

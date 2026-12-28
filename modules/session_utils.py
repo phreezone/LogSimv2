@@ -4,6 +4,7 @@
 # the duration of the run, then passed into every module's generate_log() via
 # context={'session_context': session_context}.
 
+from integrations.org import ORG
 import random
 import collections
 import contextvars
@@ -393,7 +394,7 @@ def build_session_context(config):
             'display_name':     profile.get('display_name', username),
             'department':       profile.get('department', 'Unknown'),
             'role':             profile.get('role', ''),
-            'email':            profile.get('email', f"{username}@examplecorp.com"),
+            'email':            profile.get('email', f"{username}@{ORG}.com"),
             'aws_iam_user':     profile.get('aws_iam_user'),
             'gcp_iam_user':     profile.get('gcp_iam_user'),
             'office':           profile.get('office'),
@@ -2124,9 +2125,9 @@ _DEFAULT_BENIGN_DOMAINS = [
     "google.com", "microsoft.com", "github.com", "office365.com",
     "slack.com", "zoom.us", "salesforce.com", "aws.amazon.com",
     "teams.microsoft.com", "linkedin.com", "stackoverflow.com",
-    "jira.atlassian.com", "confluence.atlassian.com", "examplecorp-my.sharepoint.com",
+    "jira.atlassian.com", "confluence.atlassian.com", f"{ORG}-my.sharepoint.com",
     "outlook.office.com", "portal.azure.com", "app.box.com",
-    "examplecorp.sharepoint.com", "youtube.com", "wikipedia.org", "cloudflare.com",
+    f"{ORG}.sharepoint.com", "youtube.com", "wikipedia.org", "cloudflare.com",
     "fastly.net", "akamai.com", "cdn.jsdelivr.net", "npmjs.com",
     "pypi.org", "docker.io", "grafana.com", "datadog.com", "splunk.com",
 ]

@@ -27,6 +27,7 @@ folder ops), weighted to business hours. Detection scenarios target the M365 sto
 exfiltration / external-sharing analytics: mass download, full sync download, anonymous link
 creation, and external sharing invitations.
 """
+from integrations.org import ORG
 import random
 import time
 import urllib.parse
@@ -48,8 +49,8 @@ INTEGRATION_IDENTIFIER = "logsim:o365_sharepoint"
 DATASET = "msft_o365_sharepoint_online_raw"
 EVENT_INTERVAL = 0.4   # default relative benign volume: document access/sharing is high volume
 ORG_ID = "09febfec-25f3-48fa-bd8c-9b4a44f896ec"
-SP_HOST = "examplecorp.sharepoint.com"
-OD_HOST = "examplecorp-my.sharepoint.com"       # OneDrive personal host
+SP_HOST = f"{ORG}.sharepoint.com"
+OD_HOST = f"{ORG}-my.sharepoint.com"       # OneDrive personal host
 
 ADMIN_ROLES = ("IT Administrator", "IT Director", "Systems Engineer")
 _SITES = ["Sales", "Engineering", "Finance", "HR", "Marketing", "Operations", "Legal", "IT"]
@@ -409,7 +410,7 @@ def scenario_aip_sensitive_file_access(config=None, count=15):
     u = ac.pick_user(config); site = random.choice(_SITES)
     label = ac._stable_guid("label:Highly Confidential")
     return [_sp("FileAccessed", u, site=site, doc=random.choice(_SENSITIVE_DOCS),
-                extra={"SensitivityLabelId": label, "SensitivityLabelOwnerEmail": "mip@examplecorp.com"},
+                extra={"SensitivityLabelId": label, "SensitivityLabelOwnerEmail": f"mip@{ORG}.com"},
                 offset_s=-(count - i) * 5) for i in range(count)]
 
 

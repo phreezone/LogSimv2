@@ -11,6 +11,7 @@ Research basis (Microsoft Entra sign-in / audit schema + typical tenant volume):
   far the highest volume, then interactive user sign-ins, then benign failures, then
   directory-audit activity. generate-side weighting reflects that.
 """
+from integrations.org import ORG
 import functools
 import hashlib
 import ipaddress
@@ -82,7 +83,7 @@ def publish_signin(user, loc=None):
                       department=user.get("department"), email=user.get("upn"),
                       display_name=user.get("display_name"))
 
-UPN_DOMAIN = "examplecorp.com"   # match LogSim's identity model (user emails are @examplecorp.com)
+UPN_DOMAIN = f"{ORG}.com"   # match LogSim's identity model (user emails are @examplecorp.com)
 HOME_TENANT_ID = "09febfec-25f3-48fa-bd8c-9b4a44f896ec"
 
 # Egress is geolocated by XSIAM against real IP data, so every block below is one the declared

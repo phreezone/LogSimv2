@@ -8,6 +8,7 @@ Benign baseline reflects real tenant volume: mostly silent non-interactive token
 refreshes, then interactive sign-ins, then routine benign failures (mistyped/expired
 password, MFA needed). Attack scenarios carry Microsoft's own risk signals.
 """
+from integrations.org import ORG
 import random
 import time
 import uuid
@@ -207,7 +208,7 @@ _GUEST_DOMAINS = ["partnerco.com", "contoso.com", "fabrikam.com", "vendor.io"]
 # ONLY from the on-prem AAD Connect server; a sign-in from anywhere else means its credentials
 # (which carry directory-write / password-hash-sync rights) were stolen.
 _SYNC_ACCOUNT = {"username": "sync_aadconnect01",
-                 "upn": "Sync_AADCONNECT01_7f3c2b9e@examplecorp.com",
+                 "upn": f"Sync_AADCONNECT01_7f3c2b9e@{ORG}.com",
                  "display_name": "On-Premises Directory Synchronization Service Account",
                  "department": "IT", "os_type": "Windows"}
 _HQ = ac.OFFICES[0]   # the AAD Connect server sits behind the Columbus office NAT
@@ -510,7 +511,7 @@ def scenario_multi_sso_anon_proxy(config=None, user=None):
 
 # A designated honey/decoy account that should never authenticate (requires the matching
 # honey-user designation in XSIAM ITDR for the detector to fire).
-_HONEY_ACCOUNT = {"username": "svc_backup_da", "upn": "svc_backup_da@examplecorp.com",
+_HONEY_ACCOUNT = {"username": "svc_backup_da", "upn": f"svc_backup_da@{ORG}.com",
                   "display_name": "Backup Domain Admin (service)", "department": "IT", "os_type": "Windows"}
 _SUSPICIOUS_COUNTRIES = [
     {"ip": "5.188.206.10", "city": "Moscow", "state": "", "countryOrRegion": "RU",
@@ -580,7 +581,7 @@ def scenario_machine_account_sso(config=None, user=None):
     account' (computer accounts should not interactively sign in to SaaS)."""
     u = ac.pick_user(config)
     host = ac.device_name(u).split(".")[0].upper()     # the computer account Windows logs: HOST$
-    mach = {"username": f'{host}$', "upn": f'{host}$@examplecorp.com',
+    mach = {"username": f'{host}$', "upn": f'{host}$@{ORG}.com',
             "display_name": host, "department": u.get("department", "IT"),
             "os_type": "Windows"}
     return [_signin(mach, ac.egress(u), interactive=True, user_type="member",
@@ -699,7 +700,7 @@ def scenario_service_account_sso(config=None, user=None):
     SSO by one signals credential theft."""
     u = ac.pick_user(config)
     svc = {"username": f'svc_{u["department"].lower().replace(" ", "")}' if u.get("department") else "svc_app",
-           "upn": f'svc_{random.choice(["sql","backup","iis","batch","integration"])}@examplecorp.com',
+           "upn": f'svc_{random.choice(["sql","backup","iis","batch","integration"])}@{ORG}.com',
            "display_name": "Service Account", "department": u.get("department", "IT"), "os_type": "Windows"}
     return [_signin(svc, ac.egress(u), interactive=True, user_type="member",
                     app=random.choice(ac.APPS_INTERACTIVE), risk_level="medium", risk_state="atRisk")]

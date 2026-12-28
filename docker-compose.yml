@@ -20,7 +20,7 @@ services:
       # - ./config.json:/app/config.json:ro
       # Files referenced from .env must be mounted, and the .env path set to the
       # container path, e.g. WEC_PFX_PATH=/app/secrets/wec.pfx
-      # - ./secrets:/app/secrets:ro
+      - ./secrets:/app/secrets:ro
     restart: unless-stopped
 
 volumes:

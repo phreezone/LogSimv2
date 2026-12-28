@@ -290,7 +290,8 @@
     /* ── Health tab ──────────────────────────────────────────────────────────── */
     .health-group { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; margin-bottom: 12px; overflow: hidden; }
     .health-group-header { padding: 10px 14px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13px; }
-    .health-row { display: grid; grid-template-columns: 28px 1fr auto; align-items: center; gap: 8px; padding: 7px 14px; border-bottom: 1px solid rgba(48,54,61,.5); font-size: 13px; }
+    .health-row > div { min-width: 0; overflow-wrap: anywhere; }
+    .health-row { display: grid; grid-template-columns: 28px minmax(0, 1fr) minmax(0, 1.3fr); align-items: center; gap: 8px; padding: 7px 14px; border-bottom: 1px solid rgba(48,54,61,.5); font-size: 13px; }
     .health-row:last-child { border-bottom: none; }
     .health-icon { font-size: 14px; text-align: center; }
     .health-detail { font-size: 11px; color: var(--text-muted); text-align: right; white-space: normal; overflow-wrap: anywhere; max-width: 360px; line-height: 1.4; }
@@ -722,7 +723,7 @@
     <div class="panel-title">Training Mode — Deterministic Bulk Stage / Live Stream</div>
     <p style="font-size:12px;color:var(--text-muted);margin-bottom:14px;">
       Generated once, replayed <b>per student</b> re-keyed to their own identity
-      (<code>EXAMPLECORP\student{n}</code>, own IP block) so one student's rule can't touch another's.
+      (<code>{{ org_upper }}\student{n}</code>, own IP block) so one student's rule can't touch another's.
       <b>Bulk stage</b> backfills ~4&nbsp;hours of history (now&minus;4h&nbsp;&rarr;&nbsp;now); <b>Stream now</b>
       replays the identical story live over ~4&nbsp;hours so their rules fire in real time.
       Same seed reproduces exactly any day; change the variant for a fresh block.
@@ -1210,7 +1211,7 @@
       // Always update last-threat line
       const ltEl = existing.querySelector('.last-threat');
       if (ltEl) {
-        ltEl.textContent  = m.last_threat ? `Last threat: ${m.last_threat}` : '';
+        ltEl.innerHTML    = lastThreatHtml(m);
         ltEl.style.display = m.last_threat ? 'block' : 'none';
       }
 
@@ -1262,8 +1263,18 @@
           btn.textContent = 'Start';
           btn.onclick = () => startModule(m.name);
         }
+        btn.disabled = m.status !== 'running' && !!m.blocked;
+        btn.title = btn.disabled ? m.blocked : '';
       }
     });
+  }
+
+  function lastThreatHtml(m) {
+    if (!m.last_threat) return '';
+    const name = escHtml(m.last_threat);
+    return 'Last threat: ' + (m.last_threat_url
+      ? `<a href="${escHtml(m.last_threat_url)}" target="_blank" rel="noopener noreferrer">${name}</a>`
+      : name);
   }
 
   function buildCard(m) {
@@ -1298,7 +1309,7 @@
         </div>
       </div>
 
-      <div class="last-threat" style="display:${m.last_threat ? 'block' : 'none'}">${m.last_threat ? `Last threat: ${escHtml(m.last_threat)}` : ''}</div>
+      <div class="last-threat" style="display:${m.last_threat ? 'block' : 'none'}">${lastThreatHtml(m)}</div>
 
       <div class="card-error ${m.error ? 'visible' : ''}">${escHtml(m.error || '')}</div>
 
@@ -1309,7 +1320,7 @@
         </select>
         ${m.status === 'running'
           ? `<button class="btn btn-stop btn-sm" onclick="stopModule('${escHtml(m.name)}')">Stop</button>`
-          : `<button class="btn btn-start btn-sm" onclick="startModule('${escHtml(m.name)}')">Start</button>`}
+          : `<button class="btn btn-start btn-sm" ${m.blocked ? `disabled title="${escHtml(m.blocked)}"` : ''} onclick="startModule('${escHtml(m.name)}')">Start</button>`}
       </div>
       <div class="rate-control">
         <div class="rate-header">
@@ -2124,7 +2135,7 @@
       list.innerHTML = data.map(s => `
         <div class="scenario-row">
           <span>${escHtml(s.name)}</span>
-          <button class="btn btn-ghost btn-sm" onclick="runScenario('${escHtml(s.id)}','${escHtml(s.name)}')">Run</button>
+          <button class="btn btn-ghost btn-sm" ${s.blocked ? `disabled title="${escHtml(s.blocked)}"` : ''} onclick="runScenario('${escHtml(s.id)}','${escHtml(s.name)}')">Run</button>
         </div>`).join('');
     } catch (e) {
       document.getElementById('scenarios-list').innerHTML =
@@ -2360,7 +2371,7 @@
       const data = await api('/api/health?refresh=1');
 
       const statusColor = { ok: 'var(--green)', warn: 'var(--yellow)', error: 'var(--red)', skip: 'var(--text-muted)' };
-      const statusIcon  = { ok: '✓', warn: '⚠', error: '✗', skip: '–' };
+      const statusIcon  = { ok: '✓', warn: '⚠', error: '!', skip: '–' };
 
       overallEl.style.color = statusColor[data.overall] || 'var(--text)';
       overallEl.textContent  = `${statusIcon[data.overall] || ''} Overall status: ${data.overall.toUpperCase()}`;
@@ -2380,7 +2391,7 @@
           <div class="health-row">
             <div class="health-icon" style="color:${statusColor[c.status]}">${statusIcon[c.status]}</div>
             <div style="font-size:13px;">${escHtml(c.check)}</div>
-            <div class="health-detail" title="${escHtml(c.detail)}">${escHtml(c.detail)}</div>
+            <div class="health-detail" title="${escHtml(c.detail)}">${escHtml(c.detail).replace(/not set/g, '<span style="color:var(--red);font-weight:600">not set</span>')}</div>
           </div>`).join('');
 
         const card = document.createElement('div');
@@ -2485,8 +2496,8 @@
     const users = _badUserGroups[dept];
     userSel.innerHTML = '<option value="">-- select user --</option>' +
       users.map(u => {
-        const noWin = (u.primary_os || '').toLowerCase() !== 'windows';
-        const tag = noWin ? ` — ${u.primary_os || 'non-Windows'}, no Windows events` : '';
+        const tag = ' — ' + [u.primary_os || 'Unknown OS', u.has_aws && 'AWS', u.has_gcp && 'GCP']
+          .filter(Boolean).join(' · ');
         return `<option value="${escHtml(u.username)}">${escHtml(u.display_name)} (${escHtml(u.username)})${escHtml(tag)}</option>`;
       }).join('');
     userSel.disabled = false;
@@ -2510,7 +2521,7 @@
 
     const gaps = [];
     if (!isWindows) gaps.push(`Their main computer runs ${user.primary_os || 'a non-Windows OS'}, so the case gets no Windows or Active Directory events (logons, Kerberos, process creation, group changes).`);
-    if (!hasAws) gaps.push('They have no AWS IAM user, so the case gets no AWS events.');
+    if (!hasAws) gaps.push('This user is not in AWS user list, so the case gets no AWS events.');
     const warnBox = document.getElementById('baduser-user-warn');
     warnBox.textContent = gaps.length ? '⚠ ' + gaps.join(' ') + ' Pick a Windows user for the fullest case.' : '';
     warnBox.style.display = gaps.length ? '' : 'none';
@@ -2550,7 +2561,7 @@
 
   function toggleBadUserModules(selectAll) {
     document.querySelectorAll('#baduser-modules input[type=checkbox]')
-      .forEach(cb => cb.checked = selectAll);
+      .forEach(cb => cb.checked = selectAll && !cb.disabled);
     onBadUserPlaybookChange();
   }
 
@@ -2723,7 +2734,7 @@
       const badModDiv = document.getElementById('baduser-modules');
       if (badModDiv && modules.length) {
         badModDiv.innerHTML = modules.map(m =>
-          `<label class="baduser-mod-label"><input type="checkbox" value="${escHtml(m.name)}" checked /> ${escHtml(m.name)}</label>`
+          `<label class="baduser-mod-label" title="${escHtml(m.blocked || '')}"><input type="checkbox" value="${escHtml(m.name)}" ${m.blocked ? 'disabled' : 'checked'} /> ${escHtml(m.name)}${m.blocked ? ' (not configured)' : ''}</label>`
         ).join('');
       }
       const badLevelSel = document.getElementById('baduser-level');

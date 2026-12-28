@@ -37,6 +37,7 @@
 #      to advance the frozen clock (so intra-scenario sequencing is preserved and the
 #      run finishes in seconds); in STREAM they really sleep for live pacing.
 
+from integrations.org import ORG_UPPER
 import copy
 import datetime
 import hashlib
@@ -687,7 +688,7 @@ def _profile_for(config, n):
     sp = (config.get("training_config") or {}).get("student_profiles", {})
     tmpl = sp.get("template", {})
     return {
-        "domain": tmpl.get("domain", "EXAMPLECORP"),
+        "domain": tmpl.get("domain", f"{ORG_UPPER}"),
         "username": tmpl.get("username_pattern", "student{n}").format(n=n),
         "ip_block": tmpl.get("ip_block", "10.{n}.0.0/16").format(n=n),
         "hostname_prefix": tmpl.get("hostname_prefix", "STU{n}-").format(n=n),

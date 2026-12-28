@@ -14,7 +14,9 @@ to narrow the list. A source needs attention when it could not send its logs. Ch
 ## Start and stop a source
 
 Click a source's switch under **Run**. It starts at its own threat level and rate. Click
-the switch again to stop it. **Stop all…** stops every running source after you confirm.
+the switch again to stop it. **Pause all**, next to **Stop all…**, holds every
+running source: each keeps its settings and remaining run time until you click **Resume all**.
+Lines already queued may still go out for a moment. **Stop all…** stops every running source after you confirm.
 
 ## Start several at once
 

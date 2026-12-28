@@ -12,7 +12,7 @@ export function userGaps(u: BadUserCandidate | null): string[] {
         'Active Directory events (logons, Kerberos, process creation, group changes).',
     );
   }
-  if (!u.has_aws) gaps.push('They have no AWS IAM user, so the case gets no AWS events.');
+  if (!u.has_aws) gaps.push('This user is not in AWS user list, so the case gets no AWS events.');
   return gaps;
 }
 
