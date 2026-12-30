@@ -75,7 +75,6 @@
   "Infoblox \u2014 Hostname Leased to Multiple MAC Addresses": 1695,
   "Infoblox \u2014 NXDOMAIN Storm (DGA Indicator)": 1704,
   "Infoblox \u2014 PTR Reverse-DNS Sweep": 1705,
-  "Infoblox \u2014 RPZ NXDOMAIN Block (Device C2 Attempt Blocked at DNS)": 1768,
   "Infoblox \u2014 RPZ NXDOMAIN Block (First C2 Domain Blocked at DNS)": 1763,
   "Infoblox \u2014 RPZ Threat-Intel DNS Blocks": 1706,
   "Infoblox \u2014 Third C2 Domain Resolves Successfully (New Infrastructure)": 1769,
