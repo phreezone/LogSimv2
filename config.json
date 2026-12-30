@@ -15721,6 +15721,10 @@
           "weight": 60
         },
         {
+          "event": "dns_truncated",
+          "weight": 20
+        },
+        {
           "event": "dns_mx",
           "weight": 30
         },

@@ -308,8 +308,13 @@ def _query_flags(q_type, ip_protocol="UDP"):
     return flags + ("T" if ip_protocol == "TCP" else "")
 
 
-def _response_flags(query_flags, authoritative):
+def _response_flags(query_flags, authoritative, truncated=False):
+    # Flag order follows the documented [A t E D V L] response layout. NIOS marks a
+    # truncated (TC-bit) answer with a lowercase 't', which the pack reads into
+    # xdm.network.dns.is_truncated -- note the case: 't' (truncated) is distinct from
+    # the query-side 'T' (TCP).
     return ("+" + ("A" if authoritative else "")
+            + ("t" if truncated else "")
             + ("E" if "E" in query_flags else "")
             + ("D" if "D" in query_flags else ""))
 
@@ -985,6 +990,7 @@ _DEFAULT_BENIGN_MIX = [
     ("dns_srv", 300), ("dns_ptr", 250), ("dns_ipv6", 300), ("dns_windows_probe", 250),
     ("dns_nxdomain_benign", 250), ("dns_search_suffix", 150), ("dns_txt", 60),
     ("dns_mx", 30), ("dns_refused", 20), ("dns_lame", 15), ("dns_ops", 25), ("dns_chaos", 3),
+    ("dns_truncated", 20),
     ("dhcp_renewal", 200), ("dhcp_session", 30), ("dhcp_release", 15), ("dhcp_inform", 15),
     ("dhcp_expire", 10), ("dhcp_leasequery", 10), ("dhcp_nak", 4), ("dhcp_decline", 2),
     ("dhcp_iot", 10),
@@ -1045,6 +1051,40 @@ def _generate_benign_log(config, session_context=None):
         domain = weighted_dns_domain(dns_key, benign_domains)
         return _build_dns_pair(config, client_ip, domain, "A", "NOERROR",
                                [f"{domain}. 60 IN A {_answer_for(domain)}"])
+
+    if log_type == "dns_truncated":
+        # A large answer (a 2048-bit DKIM TXT record) overruns the 512-byte UDP
+        # limit, so NIOS answers over UDP with the TC bit set -- the lowercase 't'
+        # truncated flag, empty answer section -- and the client retries the same
+        # question over TCP to collect the full record. One transaction over two
+        # transports: exercises xdm.network.dns.is_truncated and the UDP/TCP
+        # xdm.network.ip_protocol mapping on both query and response. TXT is used so
+        # the oversized answer never carries an A/AAAA address into the resolver join.
+        domain = weighted_dns_domain(dns_key, benign_domains)
+        hostname, server = _appliance(config, client_ip)
+        pid = _pid(hostname, "named")
+        p = "".join(random.choice(
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789/+")
+            for _ in range(392))
+        big_txt = f'{domain}. 300 IN TXT "v=DKIM1; k=rsa; p={p}"'
+        udp_port, tcp_port = random.randint(49152, 65535), random.randint(49152, 65535)
+        return [
+            _build_dns_query_log(config, client_ip, domain, "TXT", dns_server_ip=server,
+                                 hostname=hostname, client_port=udp_port, pid=pid,
+                                 flags=_query_flags("TXT", "UDP")),
+            _build_dns_response_log(config, client_ip, domain, "TXT", "NOERROR", [],
+                                    ip_protocol="UDP", hostname=hostname,
+                                    client_port=udp_port, pid=pid,
+                                    flags=_response_flags(_query_flags("TXT", "UDP"), False,
+                                                          truncated=True)),
+            _build_dns_query_log(config, client_ip, domain, "TXT", dns_server_ip=server,
+                                 hostname=hostname, client_port=tcp_port, pid=pid,
+                                 flags=_query_flags("TXT", "TCP")),
+            _build_dns_response_log(config, client_ip, domain, "TXT", "NOERROR", [big_txt],
+                                    ip_protocol="TCP", hostname=hostname,
+                                    client_port=tcp_port, pid=pid,
+                                    flags=_response_flags(_query_flags("TXT", "TCP"), False)),
+        ]
 
     if log_type == "dns_aaaa":
         # Windows asks AAAA alongside A. External names answer with a stable v6
