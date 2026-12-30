@@ -149736,9 +149736,15 @@
       "port": 3780,
       "devices": ["app10", "cmh-web04", "hik-cam-04", "axis-cam-01", "ups-cmh-01"]
     },
+    "tenable_server": {
+      "enabled": false,
+      "listen": "0.0.0.0",
+      "port": 8834,
+      "devices": ["app10", "cmh-web04", "hik-cam-04", "axis-cam-01", "ups-cmh-01"]
+    },
     "real_assets": {
       "enabled": true,
-      "scanners": ["rapid7", "import"],
+      "scanners": ["rapid7", "tenable", "import"],
       "max_assets": 25,
       "new_assets_per_day": 5,
       "share": 0.8,

@@ -9,7 +9,7 @@ It works in whichever tenant XSIAM_API_* points to, with nothing to list by hand
 a few a day. vulnerability_scanner_config.real_assets:
 
     enabled              default true; it still needs a simulated scanner that is switched on
-    scanners             which of them confirm: "rapid7", "import" (the import API, as Tenable)
+    scanners             which of them confirm: "rapid7", "tenable", "import" (the import API)
     max_assets           machines at most
     new_assets_per_day   how many join per day
     share                part of a machine's CVEs the second scanner finds too; always the same ones
@@ -29,9 +29,9 @@ import time
 from modules import vuln_db as db, vuln_feed as feed
 
 REFRESH_HOURS = 20
-DEFAULTS = {"enabled": True, "scanners": ["rapid7", "import"], "max_assets": 25, "new_assets_per_day": 5,
+DEFAULTS = {"enabled": True, "scanners": ["rapid7", "tenable", "import"], "max_assets": 25, "new_assets_per_day": 5,
             "share": 0.8, "max_per_asset": 150, "exclude": []}
-_PLAYED = {"import": "THIRD_PARTY_SCANNER", "rapid7": "RAPID7_INSIGHTVM"}   # finding sources that can be LogSim itself
+_PLAYED = {"import": "THIRD_PARTY_SCANNER", "rapid7": "RAPID7_INSIGHTVM", "tenable": "TENABLE"}   # finding sources that can be LogSim itself
 _STILL_SEEN_DAYS = 3        # this far behind the same scanner's newest finding on that machine: gone
 _PAGE = 900
 _lock = threading.Lock()
@@ -203,7 +203,7 @@ def refresh(config, log=print, client=None, force=False):
 
 
 def devices(config, scanner):
-    """The machines `scanner` ("rapid7" or "import") confirms, in the form of vuln_scanner.estate()."""
+    """The machines `scanner` ("rapid7", "tenable" or "import") confirms, in the form of vuln_scanner.estate()."""
     c = settings(config)
     if not c["enabled"] or scanner not in c["scanners"]:
         return []

@@ -189,7 +189,7 @@ LogSim's scanners report the same ones there. Nothing has to be listed by hand.
 | `real_assets` | |
 |---|---|
 | `enabled` | Default `true`. It has no effect until the Rapid7 server or live scans are switched on |
-| `scanners` | Which confirm them: `"rapid7"`, `"import"` |
+| `scanners` | Which confirm them: `"rapid7"`, `"tenable"`, `"import"` |
 | `max_assets`, `new_assets_per_day` | Machines at most (25), and how many join per day (5) |
 | `share` | Part of a machine's CVEs the second scanner finds too (0.8); always the same ones |
 | `max_per_asset` | Findings per machine at most (150). It lowers the share for machines with thousands |
@@ -205,6 +205,35 @@ LogSim's scanners report the same ones there. Nothing has to be listed by hand.
   Cloud instances, containers and websites are not covered.
 - Machines of one tenant are never reported to another. For a new tenant start with an empty `state/`,
   so that the record of earlier scans starts over too.
+
+## As Tenable Vulnerability Management
+
+XSIAM's own Tenable integration (Tenable Vulnerability Management, formerly Tenable.io) can collect from
+LogSim. Its Server URL is a setting; `integrations/tenable_server.py` answers there in Tenable's published
+export format, through an XSIAM engine that can reach this computer. The import API stays as it is: this is
+a second, separate way.
+
+| `tenable_server` | |
+|---|---|
+| `enabled` | Default `false` |
+| `listen`, `port` | `0.0.0.0` and 8834. In Docker, `docker-compose.yml` opens this port |
+| `devices` | The simulated devices it reports, besides the real assets above |
+
+**Setting it up**
+
+1. Set `enabled` to `true` and restart LogSim, or run `python integrations/tenable_server.py` by itself.
+2. In XSIAM add an instance of *Tenable Vulnerability Management* that runs on the engine, with
+   `http://<address of this computer>:8834` as Server URL, and the two keys from `state/tenable_login.json`.
+3. Turn on *Fetch assets and vulnerabilities*. One hour is the shortest interval.
+
+The data arrives in `tenable_io_assets_raw` and `tenable_io_vulnerabilities_raw`.
+
+- All assets come with every fetch, but the integration asks only for findings of the last 3 days. A simulated
+  device is scanned once a week, so its findings appear after its next scan. Real assets are there at once.
+- A fixed CVE is no longer in the exports; the integration does not ask for fixed ones.
+- Plugin numbers are LogSim's own, made from the CVE and above Tenable's range. One plugin covers one CVE.
+- VPR and the CVSS details are worked out from the base score and can differ from the published ones. EPSS,
+  CVSS v4 and Microsoft bulletins are not known and left out, as Tenable does with empty fields.
 
 ## As Rapid7 InsightVM
 

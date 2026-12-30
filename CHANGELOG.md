@@ -36,7 +36,9 @@ Notable changes to LogSim, newest first.
 - **Rapid7 InsightVM as a second source.** LogSim can stand in for a Rapid7 console, so XSIAM's own Rapid7
   integration collects assets and findings from it through an engine (`integrations/rapid7_server.py`,
   `rapid7_server`, off by default).
-- **Duplicate findings for Exposure Management.** Both simulated scanners report the same CVEs on the same
+- **Tenable, collected by XSIAM's own integration.** LogSim can stand in for Tenable Vulnerability Management
+  (`integrations/tenable_server.py`, `tenable_server`, off by default). The import API stays.
+- **Duplicate findings for Exposure Management.** All simulated scanners report the same CVEs on the same
   devices from one record (`state/vuln.db`), and also confirm what the connected tenant's real scanners
   report on its real machines (`integrations/real_assets.py`, `real_assets`).
 - **Every field of the import API is sent**, including FQDN, MAC address, IPv6 and evidence.

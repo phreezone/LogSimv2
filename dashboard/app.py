@@ -381,8 +381,9 @@ except Exception as _e:
 try:
     from modules import vuln_scanner
     vuln_scanner.start_feed_timer(CONFIG)
-    from integrations import rapid7_server
+    from integrations import rapid7_server, tenable_server
     rapid7_server.start(CONFIG)                     # only when rapid7_server.enabled is set
+    tenable_server.start(CONFIG)                    # the same for tenable_server.enabled
 except Exception as _e:
     print(f"[vuln-feed] daily CVE sync not started: {_e}")
 

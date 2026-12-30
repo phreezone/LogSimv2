@@ -66,12 +66,13 @@ def _write(path, text):
     tmp = f"{path}.{threading.get_ident()}.tmp"
     with open(tmp, "w", encoding="utf-8", newline="") as fh:
         fh.write(text)
-    os.replace(tmp, path)
+    with _lock:                         # Windows cannot replace a file that is being read
+        os.replace(tmp, path)
 
 
 def _read_json(name):
     try:
-        with open(_file(name), encoding="utf-8") as fh:
+        with _lock, open(_file(name), encoding="utf-8") as fh:
             return json.load(fh)
     except (OSError, ValueError):
         return {}
@@ -97,13 +98,13 @@ def _stamp(ts):
     return dt.datetime.fromtimestamp(ts, dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S.") + f"{int(ts * 1000) % 1000:03d}"
 
 
-_IMPORT_LASTS = 30 * 86400              # XSIAM drops what the import API sent after 30 days unseen
+_IMPORT_LASTS = 8 * 86400               # a weekly scan of the import API that is this late is not coming
 
 
-def _last_slot(config, now):
+def _last_slot(config, now, server="rapid7_server"):
     """{listed device: (its state at its last slot of the weekly schedule, when)}."""
     conf = scanner._conf(config)
-    wanted = {str(h).lower() for h in _conf(config).get("devices") or []}
+    wanted = {str(h).lower() for h in (scanner._conf(config).get(server) or {}).get("devices") or []}
     per_day = scanner._per_day(conf)
     week = 7 * per_day
     current = int((now - scanner._MONDAY) // (86400 / per_day))
@@ -130,15 +131,15 @@ def _last_slot(config, now):
     return out
 
 
-def last_scans(config, now=None):
+def last_scans(config, now=None, tool="rapid7"):
     """[(device, when, findings)] of each device's last scan, as every scanner reports it (vuln_db).
     A device the import API reports on too is scanned with that one's scans and only read here;
     the others are scanned here: simulated ones weekly, real ones whenever a report is made."""
     now, conf, out = time.time() if now is None else now, scanner._conf(config), []
     with _scan_lock:
-        turns = {h: (dev, when, False) for h, (dev, when) in _last_slot(config, now).items()}
+        turns = {h: (dev, when, False) for h, (dev, when) in _last_slot(config, now, f"{tool}_server").items()}
         known = {h.lower() for h in turns}
-        for dev in real_assets.devices(config, "rapid7"):
+        for dev in real_assets.devices(config, tool):
             if dev["host"].lower() not in known:
                 turns[dev["host"]] = (dev, now - 3600, True)
         for host, (dev, when, real) in turns.items():
@@ -147,8 +148,8 @@ def last_scans(config, now=None):
             if not shared and (not last or when > last["at"] + 60):
                 day = dt.datetime.fromtimestamp(when, dt.timezone.utc).date()
                 found = {f["cve"]: scanner.stored(f) for f in scanner.found(dev, conf, day)}
-                vuln_db.save_scans("live", {host: found}, when, "rapid7")
-                last = {"at": when, "by": "rapid7"}
+                vuln_db.save_scans("live", {host: found}, when, tool)
+                last = {"at": when, "by": tool}
             findings = []
             for cve, kept in sorted(vuln_db.open_findings("live", host).items()):
                 f, about = kept["detail"], feed.about(cve) or {}
@@ -181,8 +182,9 @@ def _v3(av, ac, pr, ui, scope, c, i, a):
             round(exploit, 1), round(impact, 1))
 
 
-def _cvss(f, whole_system):
-    """The CVSS columns of a finding."""
+def cvss(f, whole_system):
+    """(v3 vector, (base, exploitability, impact), v2 vector, (base, exploitability, impact)), the vectors
+    as tuples of their letters, that fit a finding."""
     if not _vectors:
         _vectors.extend((v, _v3(*v)) for v in itertools.product("NALP", "LH", "NLH", "NR", (0, 1), "HLN", "HLN", "HLN"))
     text = f["text"].lower()
@@ -196,18 +198,31 @@ def _cvss(f, whole_system):
         v, (base, _, _) = x
         return (round(abs(base - score), 1), 3 * (v[0] != av) + 2 * (v[2] != pr) + 2 * (v[3] != ui) + v[4] + (v[1] == "H")
                 + (sum(v[n] != "N" for n in (5, 6, 7) if n != only) if only else len(set(v[5:])) - 1))
-    v, (_, exploit3, impact3) = min(_vectors, key=unlike)
+    v, parts = min(_vectors, key=unlike)
     full = "C" if whole_system else "P"
-    c, i, a = (_CIA2[{"H": full, "L": "P", "N": "N"}[x]] for x in v[5:])
+    harm = [{"H": full, "L": "P", "N": "N"}[x] for x in v[5:]]
+    c, i, a = (_CIA2[x] for x in harm)
     login = "N" if v[2] == "N" else "S"
     impact = 10.41 * (1 - (1 - c) * (1 - i) * (1 - a))
     exploit = (20 * {"N": 1, "A": .646, "L": .395, "P": .395}[v[0]] * (.35 if v[1] == "H" else .61 if v[3] == "R" else .71)
                * {"N": .704, "S": .56}[login])
     base = max(0, round((.6 * impact + .4 * exploit - 1.5) * 1.176, 1)) if impact else 0
     impact, exploit = round(min(10, impact), 1), round(min(10, exploit), 1)
+    v2 = ({"P": "L"}.get(v[0], v[0]), "H" if v[1] == "H" else "M" if v[3] == "R" else "L", login, *harm)
+    return v, parts, v2, (min(10, base), exploit, impact)
+
+
+def _cvss(f, whole_system):
+    """The CVSS columns of a finding."""
+    _, (_, exploit3, _), (_, _, login, *_), (base, exploit, impact) = cvss(f, whole_system)
     return {"cvss_authentication_id": login, "cvss_exploit_score": exploit, "cvss_impact_score": impact,
-            "cvss_v2_score": min(10, base), "cvss_v2_exploit_score": exploit, "cvss_v2_impact_score": impact,
+            "cvss_v2_score": base, "cvss_v2_exploit_score": exploit, "cvss_v2_impact_score": impact,
             "cvss_v3_score": f["cvss"] or "", "cvss_v3_exploit_score": exploit3 if f["cvss"] else ""}
+
+
+def whole_system(f, dev):
+    """Whether the operating system itself is affected, not one application."""
+    return bool(f["package"] or f["software"] == "Operating system" or (f["key"] and feed.product(f["key"]).split(":")[1] == "microsoft"))
 
 
 def _scan_number(when):
@@ -284,6 +299,8 @@ def _asset_row(config, dev, when, findings):
     conf, day = scanner._conf(config), dt.datetime.fromtimestamp(when, dt.timezone.utc).date()
     tiers = scanner._tiers(dev, conf)
     signed_in = dev["group"] != "iot" and dev.get("os") not in scanner._NO_LOGIN
+    if dev["group"] == "real":          # versions can only be read after signing in
+        signed_in = any(f["version"] for f in findings)
     software, services = [], []
     for sw in scanner._software(dev):
         kind, maker, product = feed.product(sw["key"]).split(":")[:3]
@@ -375,7 +392,7 @@ def _finding_rows(dev, when, findings):
             "severity_score": max(1, round(score)) if score else 4,
             "riskscore": round(min(1000, score * 60 + (250 if f["kev"] else 90 if f["poc"] else 0)
                                    + (100 if f["ransomware"] else 0)), 2),
-            **_cvss(f, slug.startswith("msft") or f["package"] or f["software"] == "Operating system"),
+            **_cvss(f, whole_system(f, dev)),
             "denial_of_service": "true" if "denial of service" in f["text"].lower() else "false",
             "exploits": int(bool(f["poc"])) + int(bool(f["kev"])), "malware_kits": int(bool(f["ransomware"])),
             "vuln_categories": _json([{"id": _number("category", c, bits=10), "name": c}
@@ -478,6 +495,7 @@ def _remove(report, instance=None):
 
 # ── HTTP ─────────────────────────────────────────────────────────────────────
 class _Handler(BaseHTTPRequestHandler):
+    tool = "rapid7"
     protocol_version = "HTTP/1.1"
     server_version, sys_version = "Security Console", ""
     timeout = 60
@@ -495,7 +513,7 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
-        self.server.log(f"[rapid7] {self.client_address[0]} {self.command} {self.path.split('?')[0][:120]} -> {code}")
+        self.server.log(f"[{self.tool}] {self.client_address[0]} {self.command} {self.path.split('?')[0][:120]} -> {code}")
 
     def _error(self, code, message, **headers):
         self._send(code, {"status": code, "message": message, "links": []}, **headers)
@@ -583,7 +601,7 @@ class _Handler(BaseHTTPRequestHandler):
             self.close_connection = True
         except Exception as exc:
             self.close_connection = True
-            self.server.log(f"[rapid7] {self.command} failed: {type(exc).__name__}: {exc}")
+            self.server.log(f"[{self.tool}] {self.command} failed: {type(exc).__name__}: {exc}")
             self._error(500, "Internal server error")
 
     do_GET = do_POST = do_DELETE = _guarded
@@ -596,7 +614,7 @@ class _Server(ThreadingHTTPServer):
     def handle_error(self, request, client_address):
         exc = sys.exc_info()[1]
         if not isinstance(exc, (ConnectionError, TimeoutError)):    # an engine just drops idle connections
-            self.log(f"[rapid7] {client_address[0]}: {type(exc).__name__}: {exc}")
+            self.log(f"[{self.RequestHandlerClass.tool}] {client_address[0]}: {type(exc).__name__}: {exc}")
 
 
 def start(config, log=print, force=False):
