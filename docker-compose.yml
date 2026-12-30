@@ -4,6 +4,7 @@ services:
     env_file: .env                          # credentials/endpoints — never committed
     ports:
       - "5000:5000"                         # dashboard / API (set LOGSIM_API_KEY in .env)
+      - "3780:3780"                         # simulated Rapid7 console (answers only when rapid7_server is enabled in config.json)
     # Keep a console so `docker attach` reaches the interactive menu. Without one,
     # LogSim runs headless and is controlled from the dashboard.
     stdin_open: true

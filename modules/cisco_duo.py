@@ -56,9 +56,11 @@ from datetime import datetime, timedelta, timezone
 
 try:
     from modules import azure_common as ac
+    from modules import device_versions
     from modules import session_utils as su
 except ImportError:  # pragma: no cover - flat import when run from modules/
     import azure_common as ac
+    import device_versions
     import session_utils as su
 
 # Cross-feed hand-offs (session_utils.xfeed_*): absent on branches without them.
@@ -259,7 +261,8 @@ def _user_from(sc, username, config=None):
     if not info.get("os_type"):
         dev = next((d for d in prof.get("devices", []) if d.get("is_primary")), None) or {}
         info["os_type"] = dev.get("os_type") or prof.get("primary_os_type")
-        info["os_version"] = dev.get("os_version") or prof.get("primary_os_version")
+        now = su.current_browser(username) or {}
+        info["os_version"] = now.get("os_version") or dev.get("os_version") or prof.get("primary_os_version")
         info["hostname"] = info.get("hostname") or dev.get("hostname") or prof.get("primary_hostname")
     return info
 
@@ -488,7 +491,6 @@ def _parse_ua(ua):
 
 
 _OS_FROM_PROFILE = {"windows": "Windows", "macos": "Mac OS X", "ubuntu": "Linux", "linux": "Linux"}
-_CHROME_VERSIONS = ("130.0.0.0", "131.0.0.0", "132.0.0.0")
 
 
 def _access_device(user, loc, sc, *, kind="web", override=None):
@@ -504,7 +506,7 @@ def _access_device(user, loc, sc, *, kind="web", override=None):
                "java_version": None, "location": _location(loc), "os": None, "os_version": None,
                "security_agents": "unknown"}
         return dev
-    ua = su.get_user_agent(sc, user["username"]) if sc else None
+    ua = user.get("user_agent") or su.get_user_agent(sc, user["username"])
     browser, bver, os_, os_ver = _parse_ua(ua)
     ptype = (user.get("os_type") or "").lower()
     if ptype in _OS_FROM_PROFILE:
@@ -516,10 +518,6 @@ def _access_device(user, loc, sc, *, kind="web", override=None):
         elif ua_os != os_:
             # The UA's version belongs to another OS: never pair "Linux" with "10".
             os_ver = {"Windows": "10", "Mac OS X": "10.15.7"}.get(os_)
-        if browser == "Safari" and os_ != "Mac OS X":
-            # Safari only runs on Apple devices; this user's laptop runs Chrome.
-            browser = "Chrome"
-            bver = _CHROME_VERSIONS[_h("duochrome:" + user["username"]) % len(_CHROME_VERSIONS)]
     desktop = prof["duo_desktop"] and kind in ("web", "rdp")
     dev = {
         "browser": browser if kind == "web" else None,
@@ -1104,10 +1102,10 @@ def _t_new_os(config, sc):
     user = _victim(config, sc)
     loc = _user_loc(user)
     prof = _profile(user)
-    if prof["phone_os"] == "iOS":
-        ov = {"os": "iOS", "os_version": "18.1.1", "browser": "Mobile Safari", "browser_version": "18.1"}
-    else:
-        ov = {"os": "Android", "os_version": "15", "browser": "Chrome Mobile", "browser_version": "131.0.6778.81"}
+    phone_os = "iOS" if prof["phone_os"] == "iOS" else "Android"
+    phone = device_versions.device("phone:" + user["username"], phone_os)
+    ov = {"os": phone_os, "os_version": phone["os_version"], "browser_version": phone["version"],
+          "browser": "Mobile Safari" if phone["browser"] == "Safari" else "Chrome Mobile"}
     ov.update({"epkey": None, "hostname": None})
     app = random.choice(_web_apps(config, user))
     return [_ok(config, user, app, datetime.now(timezone.utc), loc, sc,

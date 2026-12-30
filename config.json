@@ -149712,5 +149712,606 @@
     "filter_unsafe": true,
     "cache_ttl_hours": 24,
     "pinned_list_id": null
+  },
+  "vulnerability_scanner_config": {
+    "_comment": "Vulnerability scanner (modules/vuln_scanner.py). mode: 'preview' writes each import request to state/vuln_scans/ and sends nothing; 'live' submits to the XSIAM Vulnerability Ingest API, whose findings have no documented delete. CVEs come from NVD and CISA KEV; a timer that starts with LogSim downloads what changed every feed.refresh_hours (modules/vuln_feed.py). report_share applies to high-volume products (Windows, browsers, Office, macOS) on current machines: the share of their CVEs a scan reports, by severity; exploited and newly downloaded ones always. Other software, IoT and legacy machines are reported in full. urgent_share is how likely a device is to rush out the fix for an exploited CVE. restored_systems: each week per_week patched machines get an old copy of a program back, and with it a critical exploited CVE, for that many days. resolve_fixed_issues (live mode only): which fixed findings have their XSIAM issue set to Resolved - Fixed: 'exploited', 'all' or 'off'. patch_tiers.days_behind is a range each device sweeps through, so machines age and get patched as the calendar moves. schedule.enabled spreads the scan over the week: scans_per_day small scans, each device once a week in its own slot; new_legacy_per_week is how many old machines, with thousands of findings each, join per week. workstations is how many of the work laptops and desktops are scanned. See docs/modules/vuln-scanner.md.",
+    "mode": "preview",
+    "transport": "vuln_api",
+    "vendor": "TENABLE",
+    "product": "Nessus",
+    "product_version": "10.8.4",
+    "scan_name": "Weekly internal network scan",
+    "schedule": {
+      "enabled": false,
+      "scans_per_day": 5,
+      "new_legacy_per_week": 2
+    },
+    "feed": {
+      "live": true,
+      "refresh_hours": 24
+    },
+    "rapid7_server": {
+      "enabled": false,
+      "listen": "0.0.0.0",
+      "port": 3780,
+      "devices": ["app10", "cmh-web04", "hik-cam-04", "axis-cam-01", "ups-cmh-01"]
+    },
+    "real_assets": {
+      "enabled": true,
+      "scanners": ["rapid7", "import"],
+      "max_assets": 25,
+      "new_assets_per_day": 5,
+      "share": 0.8,
+      "max_per_asset": 150,
+      "exclude": []
+    },
+    "workstations": 250,
+    "workstation_sample_date": "2026-12-24",
+    "offline_share": 0.1,
+    "log4j_web_servers": 3,
+    "report_share": {
+      "server": {"critical": 0.15, "high": 0.08, "medium": 0.08, "low": 0.15},
+      "workstation": {"critical": 0.04, "high": 0.015, "medium": 0.015, "low": 0.04}
+    },
+    "urgent_share": {
+      "current": 0.8,
+      "1-2 months behind": 0.1,
+      "3-6 months behind": 0.03
+    },
+    "restored_systems": {"per_week": 7, "days": [14, 45]},
+    "resolve_fixed_issues": "exploited",
+    "max_assets_per_request": 125,
+    "max_request_mb": 5,
+    "max_submissions_per_hour": 8,
+    "patch_tiers": [
+      {
+        "name": "current",
+        "share": 0.2,
+        "days_behind": [
+          0,
+          30
+        ]
+      },
+      {
+        "name": "1-2 months behind",
+        "share": 0.4,
+        "days_behind": [
+          31,
+          75
+        ]
+      },
+      {
+        "name": "3-6 months behind",
+        "share": 0.25,
+        "days_behind": [
+          90,
+          190
+        ]
+      },
+      {
+        "name": "over 6 months behind",
+        "share": 0.15,
+        "days_behind": [
+          195,
+          420
+        ]
+      }
+    ],
+    "iot_patch_tiers": [
+      {
+        "name": "maintained",
+        "share": 0.15,
+        "days_behind": [
+          0,
+          180
+        ]
+      },
+      {
+        "name": "1-2 years behind",
+        "share": 0.35,
+        "days_behind": [
+          365,
+          730
+        ]
+      },
+      {
+        "name": "4-9 years behind",
+        "share": 0.5,
+        "days_behind": [
+          1460,
+          3285
+        ]
+      }
+    ],
+    "iot_devices": [
+      {
+        "hostname": "mfp-cmh-01",
+        "ip": "192.168.2.230",
+        "type": "printer",
+        "model": "HP LaserJet Managed MFP E60155",
+        "product": "hp_laserjet",
+        "port": 443
+      },
+      {
+        "hostname": "mfp-cmh-02",
+        "ip": "192.168.2.231",
+        "type": "printer",
+        "model": "HP LaserJet Managed MFP E60155",
+        "product": "hp_laserjet",
+        "port": 443
+      },
+      {
+        "hostname": "mfp-cmh-03",
+        "ip": "192.168.2.232",
+        "type": "printer",
+        "model": "HP LaserJet Managed MFP E60155",
+        "product": "hp_laserjet",
+        "port": 443
+      },
+      {
+        "hostname": "mfp-cmh-04",
+        "ip": "192.168.2.233",
+        "type": "printer",
+        "model": "HP LaserJet Managed MFP E60155",
+        "product": "hp_laserjet",
+        "port": 443
+      },
+      {
+        "hostname": "mfp-cmh-05",
+        "ip": "192.168.2.234",
+        "type": "printer",
+        "model": "HP LaserJet Managed MFP E60155",
+        "product": "hp_laserjet",
+        "port": 443
+      },
+      {
+        "hostname": "mfp-cmh-06",
+        "ip": "192.168.2.235",
+        "type": "printer",
+        "model": "HP LaserJet Managed MFP E60155",
+        "product": "hp_laserjet",
+        "port": 443
+      },
+      {
+        "hostname": "mfp-cmh-07",
+        "ip": "192.168.2.236",
+        "type": "printer",
+        "model": "HP LaserJet Managed MFP E60155",
+        "product": "hp_laserjet",
+        "port": 443
+      },
+      {
+        "hostname": "mfp-cmh-08",
+        "ip": "192.168.2.237",
+        "type": "printer",
+        "model": "HP LaserJet Managed MFP E60155",
+        "product": "hp_laserjet",
+        "port": 443
+      },
+      {
+        "hostname": "voip-cmh-01",
+        "ip": "192.168.2.238",
+        "type": "voip-phone",
+        "model": "Cisco IP Phone 8841",
+        "product": "cisco_ip_phone",
+        "port": 80
+      },
+      {
+        "hostname": "voip-cmh-02",
+        "ip": "192.168.2.239",
+        "type": "voip-phone",
+        "model": "Cisco IP Phone 8841",
+        "product": "cisco_ip_phone",
+        "port": 80
+      },
+      {
+        "hostname": "voip-cmh-03",
+        "ip": "192.168.2.240",
+        "type": "voip-phone",
+        "model": "Cisco IP Phone 8841",
+        "product": "cisco_ip_phone",
+        "port": 80
+      },
+      {
+        "hostname": "voip-cmh-04",
+        "ip": "192.168.2.241",
+        "type": "voip-phone",
+        "model": "Cisco IP Phone 8841",
+        "product": "cisco_ip_phone",
+        "port": 80
+      },
+      {
+        "hostname": "voip-cmh-05",
+        "ip": "192.168.2.242",
+        "type": "voip-phone",
+        "model": "Cisco IP Phone 8841",
+        "product": "cisco_ip_phone",
+        "port": 80
+      },
+      {
+        "hostname": "voip-cmh-06",
+        "ip": "192.168.2.243",
+        "type": "voip-phone",
+        "model": "Cisco IP Phone 8841",
+        "product": "cisco_ip_phone",
+        "port": 80
+      },
+      {
+        "hostname": "room-cmh-01",
+        "ip": "192.168.2.244",
+        "type": "conference-room",
+        "model": "Poly Studio X50",
+        "product": "poly_studio",
+        "port": 443
+      },
+      {
+        "hostname": "room-cmh-02",
+        "ip": "192.168.2.245",
+        "type": "conference-room",
+        "model": "Poly Studio X50",
+        "product": "poly_studio",
+        "port": 443
+      },
+      {
+        "hostname": "room-cmh-03",
+        "ip": "192.168.2.246",
+        "type": "conference-room",
+        "model": "Poly Studio X50",
+        "product": "poly_studio",
+        "port": 443
+      },
+      {
+        "hostname": "room-cmh-04",
+        "ip": "192.168.2.247",
+        "type": "conference-room",
+        "model": "Poly Studio X50",
+        "product": "poly_studio",
+        "port": 443
+      },
+      {
+        "hostname": "ups-cmh-01",
+        "ip": "10.0.20.144",
+        "type": "ups",
+        "model": "APC Smart-UPS with Network Management Card 2",
+        "product": "apc_nmc",
+        "port": 443
+      },
+      {
+        "hostname": "ups-cmh-02",
+        "ip": "10.0.20.145",
+        "type": "ups",
+        "model": "APC Smart-UPS with Network Management Card 2",
+        "product": "apc_nmc",
+        "port": 443
+      },
+      {
+        "hostname": "ups-cmh-03",
+        "ip": "10.0.20.146",
+        "type": "ups",
+        "model": "APC Smart-UPS with Network Management Card 2",
+        "product": "apc_nmc",
+        "port": 443
+      },
+      {
+        "hostname": "ups-cmh-04",
+        "ip": "10.0.20.147",
+        "type": "ups",
+        "model": "APC Smart-UPS with Network Management Card 2",
+        "product": "apc_nmc",
+        "port": 443
+      },
+      {
+        "hostname": "bms-cmh-01",
+        "ip": "10.0.20.148",
+        "type": "building-controller",
+        "model": "Tridium Niagara building controller",
+        "product": "niagara",
+        "port": 443,
+        "version": "4.10u10"
+      }
+    ],
+    "legacy_devices": [
+      {
+        "hostname": "CMH-KIOSK01",
+        "ip": "10.0.20.130",
+        "os": "windows_7",
+        "os_name": "Microsoft Windows 7 Professional Service Pack 1",
+        "last_patched": "2019-11-12",
+        "use": "lobby kiosk",
+        "port": 445,
+        "apps": [
+          {
+            "key": "chrome",
+            "name": "Google Chrome",
+            "version": "109.0.5414.120"
+          }
+        ]
+      },
+      {
+        "hostname": "CMH-LABELPR01",
+        "ip": "10.0.20.131",
+        "os": "windows_7",
+        "os_name": "Microsoft Windows 7 Professional Service Pack 1",
+        "last_patched": "2018-06-12",
+        "use": "label printing station",
+        "port": 445,
+        "apps": []
+      },
+      {
+        "hostname": "CMH-BADGE01",
+        "ip": "10.0.20.132",
+        "os": "windows_7",
+        "os_name": "Microsoft Windows 7 Professional Service Pack 1",
+        "last_patched": "2020-01-14",
+        "use": "badge enrolment PC",
+        "port": 445,
+        "apps": [
+          {
+            "key": "acrobat_reader",
+            "name": "Adobe Acrobat Reader",
+            "last_patched": "2020-02-11"
+          }
+        ]
+      },
+      {
+        "hostname": "CMH-LAB03",
+        "ip": "10.0.20.133",
+        "os": "windows_7",
+        "os_name": "Microsoft Windows 7 Professional Service Pack 1",
+        "last_patched": "2017-03-14",
+        "use": "lab instrument controller",
+        "port": 445,
+        "apps": []
+      },
+      {
+        "hostname": "NYC-CONF-PC02",
+        "ip": "10.0.23.120",
+        "os": "windows_7",
+        "os_name": "Microsoft Windows 7 Professional Service Pack 1",
+        "last_patched": "2019-08-13",
+        "use": "meeting room PC",
+        "port": 445,
+        "apps": [
+          {
+            "key": "chrome",
+            "name": "Google Chrome",
+            "version": "109.0.5414.120"
+          }
+        ]
+      },
+      {
+        "hostname": "CMH-CNC01",
+        "ip": "10.0.20.134",
+        "os": "windows_xp",
+        "os_name": "Microsoft Windows XP Professional Service Pack 3",
+        "last_patched": "2008-09-09",
+        "use": "machine controller",
+        "port": 445,
+        "apps": []
+      },
+      {
+        "hostname": "CMH-FAX01",
+        "ip": "10.0.20.135",
+        "os": "windows_server_2003",
+        "os_name": "Microsoft Windows Server 2003 R2 Standard Service Pack 2",
+        "last_patched": "2010-03-09",
+        "use": "fax gateway",
+        "port": 445,
+        "apps": []
+      },
+      {
+        "hostname": "CMH-ERPDB01",
+        "ip": "10.0.20.136",
+        "os": "windows_server_2008_r2",
+        "os_name": "Microsoft Windows Server 2008 R2 Standard Service Pack 1",
+        "last_patched": "2020-01-14",
+        "use": "legacy ERP database",
+        "port": 445,
+        "apps": [
+          {
+            "key": "sql_server_2012",
+            "name": "Microsoft SQL Server 2012 SP4",
+            "port": 1433,
+            "last_patched": "2021-01-12"
+          }
+        ]
+      },
+      {
+        "hostname": "CMH-ERPAPP01",
+        "ip": "10.0.20.137",
+        "os": "windows_server_2008_r2",
+        "os_name": "Microsoft Windows Server 2008 R2 Standard Service Pack 1",
+        "last_patched": "2019-09-10",
+        "use": "legacy ERP application server",
+        "port": 445,
+        "apps": [
+          {
+            "key": "weblogic",
+            "name": "Oracle WebLogic Server",
+            "port": 7001,
+            "version": "10.3.6.0.0"
+          },
+          {
+            "key": "struts",
+            "name": "Apache Struts 2",
+            "port": 7001,
+            "version": "2.3.31"
+          }
+        ]
+      },
+      {
+        "hostname": "NYC-TIMECLK01",
+        "ip": "10.0.23.121",
+        "os": "windows_server_2008_r2",
+        "os_name": "Microsoft Windows Server 2008 R2 Standard Service Pack 1",
+        "last_patched": "2018-10-09",
+        "use": "time clock server",
+        "port": 445,
+        "apps": [
+          {
+            "key": "tomcat",
+            "name": "Apache Tomcat 7",
+            "port": 8080,
+            "version": "7.0.90"
+          }
+        ]
+      },
+      {
+        "hostname": "CMH-HRAPP01",
+        "ip": "10.0.20.138",
+        "os": "windows_server_2012_r2",
+        "os_name": "Microsoft Windows Server 2012 R2 Standard",
+        "last_patched": "2023-10-10",
+        "use": "HR application server",
+        "port": 445,
+        "apps": [
+          {
+            "key": "tomcat",
+            "name": "Apache Tomcat 8.5",
+            "port": 8080,
+            "version": "8.5.50"
+          },
+          {
+            "key": "log4j",
+            "name": "Apache Log4j",
+            "port": 8080,
+            "version": "2.13.3"
+          }
+        ]
+      },
+      {
+        "hostname": "CMH-FINDB01",
+        "ip": "10.0.20.139",
+        "os": "windows_server_2012_r2",
+        "os_name": "Microsoft Windows Server 2012 R2 Standard",
+        "last_patched": "2023-06-13",
+        "use": "finance reporting database",
+        "port": 445,
+        "apps": [
+          {
+            "key": "sql_server_2012",
+            "name": "Microsoft SQL Server 2012 SP4",
+            "port": 1433,
+            "last_patched": "2022-07-12"
+          }
+        ]
+      },
+      {
+        "hostname": "CMH-INTRA01",
+        "ip": "10.0.20.140",
+        "os": "windows_server_2012_r2",
+        "os_name": "Microsoft Windows Server 2012 R2 Standard",
+        "last_patched": "2022-11-08",
+        "use": "old intranet",
+        "port": 445,
+        "apps": [
+          {
+            "key": "php",
+            "name": "PHP 7.4",
+            "port": 80,
+            "version": "7.4.33"
+          },
+          {
+            "key": "mysql",
+            "name": "MySQL Server 5.7",
+            "port": 3306,
+            "version": "5.7.38"
+          }
+        ]
+      },
+      {
+        "hostname": "NYC-DOCS01",
+        "ip": "10.0.23.122",
+        "os": "windows_server_2012_r2",
+        "os_name": "Microsoft Windows Server 2012 R2 Standard",
+        "last_patched": "2023-08-08",
+        "use": "document archive",
+        "port": 445,
+        "apps": [
+          {
+            "key": "elasticsearch",
+            "name": "Elasticsearch 6",
+            "port": 9200,
+            "version": "6.8.6"
+          }
+        ]
+      },
+      {
+        "hostname": "cmh-wiki01",
+        "ip": "10.0.20.141",
+        "os": "linux_kernel",
+        "os_version": "3.10.0",
+        "os_name": "CentOS Linux 7.9",
+        "last_patched": "2023-05-31",
+        "use": "old wiki",
+        "port": 22,
+        "apps": [
+          {
+            "key": "apache_httpd",
+            "name": "Apache HTTP Server 2.4",
+            "port": 80,
+            "version": "2.4.49"
+          },
+          {
+            "key": "php",
+            "name": "PHP 5.4",
+            "port": 80,
+            "version": "5.4.16"
+          },
+          {
+            "key": "sudo",
+            "name": "sudo",
+            "package": true
+          }
+        ]
+      },
+      {
+        "hostname": "cmh-trackdb01",
+        "ip": "10.0.20.142",
+        "os": "linux_kernel",
+        "os_version": "3.10.0",
+        "os_name": "CentOS Linux 7.6",
+        "last_patched": "2020-08-31",
+        "use": "shipment tracking database",
+        "port": 22,
+        "apps": [
+          {
+            "key": "postgresql",
+            "name": "PostgreSQL 9.6",
+            "port": 5432,
+            "version": "9.6.24"
+          },
+          {
+            "key": "redis",
+            "name": "Redis 5",
+            "port": 6379,
+            "version": "5.0.3"
+          }
+        ]
+      },
+      {
+        "hostname": "cmh-ftp-old",
+        "ip": "10.0.20.143",
+        "os": "linux_kernel",
+        "os_version": "2.6.32",
+        "os_name": "CentOS Linux 6.10",
+        "last_patched": "2020-11-30",
+        "use": "partner file drop",
+        "port": 22,
+        "apps": [
+          {
+            "key": "openssh",
+            "name": "OpenSSH server",
+            "port": 22,
+            "version": "5.3"
+          },
+          {
+            "key": "openssl",
+            "name": "OpenSSL",
+            "version": "1.0.1e"
+          }
+        ]
+      }
+    ]
   }
 }

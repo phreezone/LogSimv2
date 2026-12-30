@@ -31,6 +31,10 @@ allowed, so a NEW threat is allowed by default: classify it when you add it.
 """
 
 EXCLUDED = {
+    "Vulnerability Scanner": {
+        # scans of the whole estate, not one person's activity
+        "scan_sample", "scan_servers", "scan_workstations", "scan_iot", "scan_legacy", "scan_full",
+    },
     "Apache httpd": {
         # internet-facing web server: every threat is an outside client attacking it
         "recon_scan", "directory_traversal", "server_error_burst", "critical_error",

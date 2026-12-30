@@ -355,33 +355,11 @@ def build_session_context(config):
                     dtype = f"{dtype}_{device['device_id']}"
                 active_devices[dtype] = {**device, 'ip': ip}
 
-        # Assign a sticky user-agent to each device for the run.
-        # Real users keep the same browser/OS fingerprint for days or weeks.
-        user_agents = config.get('user_agents', _DEFAULT_USER_AGENTS)
-        for dtype, dev in active_devices.items():
+        # Remember each host's kind. Its OS version and browser are worked out when an event needs
+        # them (_current), so they move on with the calendar in a run that is never restarted.
+        for dev in active_devices.values():
             if dev.get('hostname'):
                 _HOST_PROFILE[str(dev['hostname']).lower()] = (dev.get('type'), dev.get('os_type'))
-            # Deterministic UA from hash of username+device_type so it's stable
-            # across restarts with the same config (but still looks random). That
-            # stability is load-bearing: if a device's fingerprint changed on every
-            # restart, "new user agent for this user" would fire across the estate.
-            #
-            # The UA is COMPOSED rather than picked from the config list. The list
-            # holds ~13 browser strings, so the whole estate shared 31 distinct
-            # agents (measured: 2,082x reuse over 64,541 events) and a
-            # rare-user-agent detector had nothing to learn. modules/user_agents.py
-            # builds correctly-shaped agents instead, seeded from the same hash so
-            # determinism is unchanged.
-            #
-            # Note the seed uses four bytes, not one: digest[0] alone is 0-255, which
-            # silently capped any pool above 256 entries.
-            digest = hashlib.sha256(f"{username}:{dtype}".encode()).digest()
-            try:
-                from modules import user_agents as _ua_mod
-            except ImportError:
-                import user_agents as _ua_mod
-            seed = int.from_bytes(digest[:4], "big")
-            dev['user_agent'] = _ua_mod.agent_for(dtype, _ua_mod.seeded(seed))
 
         # Derive the convenience primary_* shortcuts from the first primary device
         first_primary = primary_devices[0] if primary_devices else None
@@ -404,7 +382,6 @@ def build_session_context(config):
             'primary_hostname': primary_dev.get('hostname'),
             'primary_os_type':  primary_dev.get('os_type'),
             'primary_os_version': primary_dev.get('os_version'),
-            'primary_user_agent': primary_dev.get('user_agent'),
         }
         _KNOWN_DEVICE_IPS.update(d.get('ip') for d in active_devices.values()
                                  if isinstance(d, dict) and d.get('ip'))
@@ -414,6 +391,7 @@ def build_session_context(config):
 
     _ACTIVE_CONTEXT.clear()
     _ACTIVE_CONTEXT.update(session_context)
+    _versions().configure(config)
     return session_context
 
 
@@ -1044,13 +1022,16 @@ def get_user_by_name(session_context, username, preferred_device_type=None):
     device = _select_device(devices, preferred_device_type)
     if device is None:
         # Fallback to primary shortcuts
+        device = {'hostname': profile.get('primary_hostname'), 'os_type': profile.get('primary_os_type'),
+                  'os_version': profile.get('primary_os_version')}
+        now = _current(username, device)
         return {
             'username':     username,
             'ip':           profile.get('primary_ip'),
             'hostname':     profile.get('primary_hostname'),
             'os_type':      profile.get('primary_os_type'),
-            'os_version':   profile.get('primary_os_version'),
-            'user_agent':   profile.get('primary_user_agent'),
+            'os_version':   now['os_version'],
+            'user_agent':   now['user_agent'],
             'device_type':  None,
             'department':   profile.get('department'),
             'email':        profile.get('email'),
@@ -1059,13 +1040,14 @@ def get_user_by_name(session_context, username, preferred_device_type=None):
             'gcp_iam_user': profile.get('gcp_iam_user'),
         }
 
+    now = _current(username, device)
     return {
         'username':     username,
         'ip':           device.get('ip'),
         'hostname':     device.get('hostname'),
         'os_type':      device.get('os_type'),
-        'os_version':   device.get('os_version'),
-        'user_agent':   device.get('user_agent'),
+        'os_version':   now['os_version'],
+        'user_agent':   now['user_agent'],
         'device_type':  device.get('type'),
         'department':   profile.get('department'),
         'email':        profile.get('email'),
@@ -2421,25 +2403,50 @@ def get_users_by_department(session_context):
             for dept, users in sorted(groups.items())}
 
 
+def _versions():
+    # Imported late: device_versions reads the vulnerability scanner, which imports this module.
+    try:
+        from modules import device_versions
+    except ImportError:
+        import device_versions
+    return device_versions
+
+
+def _current(username, device):
+    """The OS version and browser a device runs today (see device_versions.device)."""
+    host = device.get('hostname') or f"{username}:{device.get('type')}"
+    return _versions().device(host, device.get('os_type'), device.get('os_version'))
+
+
+def current_browser(username, mobile=False):
+    """device_versions.device() for a user's computer or phone, or None when none is configured."""
+    devs = _USER_DEVICES.get(username) or []
+    d = next((d for d in devs if d.get('hostname')
+              and (d.get('type') == 'mobile' if mobile else d.get('is_primary'))), None)
+    return _current(username, d) if d else None
+
+
 def get_user_agent(session_context, username, device_type=None):
     """Return the sticky user-agent for a user's device.
 
-    Falls back to a deterministic pick from the default pool if no
-    session_context is available.
+    Falls back to the user's configured computer, then to a deterministic pick
+    from the default pool.
     """
     if session_context and username in session_context:
         devices = session_context[username].get('active_devices', {})
-        if device_type and device_type in devices:
-            ua = devices[device_type].get('user_agent')
-            if ua:
-                return ua
-        # Try primary
-        ua = session_context[username].get('primary_user_agent')
-        if ua:
-            return ua
+        device = devices.get(device_type) if device_type else None
+        if device is None:
+            device = {'hostname': session_context[username].get('primary_hostname'),
+                      'os_type': session_context[username].get('primary_os_type'),
+                      'os_version': session_context[username].get('primary_os_version')}
+        if device.get('hostname'):
+            return _current(username, device)['user_agent']
+    device = next((d for d in _USER_DEVICES.get(username) or [] if d.get('is_primary') and d.get('hostname')), None)
+    if device:
+        return _current(username, device)['user_agent']
     # Deterministic fallback
     digest = hashlib.sha256(f"{username}:ua".encode()).digest()
-    return _DEFAULT_USER_AGENTS[digest[0] % len(_DEFAULT_USER_AGENTS)]
+    return _versions().renew(_DEFAULT_USER_AGENTS[digest[0] % len(_DEFAULT_USER_AGENTS)])
 
 
 # Default user-agent pool (used when config has no 'user_agents' key)

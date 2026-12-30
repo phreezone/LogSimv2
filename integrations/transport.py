@@ -8,6 +8,8 @@ Every module has a native pipe -- the way the real product reaches XSIAM:
   pubsub  GCP Pub/Sub                 (GCP_PROJECT_ID + GCP_PUBSUB_TOPIC + credentials)
   wec     Broker VM WEC               (WEC_BROKER_URL + WEC_PFX_PATH)
   cribl   XSIAM's integrated Cribl receiver (CRIBL_COLLECTOR_URL + CRIBL_TOKEN)
+  vuln_api  XSIAM Vulnerability Ingest API (XSIAM_API_BASE + key; integrations/vuln_api.py).
+          Never falls back: no other pipe creates vulnerability findings.
 
 The module's config section names it (``transport``; "auto" or no value means the
 module's NATIVE_TRANSPORT, else syslog). When that pipe is not configured, or fails on a
@@ -40,7 +42,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from integrations import cribl_direct
 from integrations.env_placeholders import env_get, is_fallback
 
-NATIVE_TRANSPORTS = ("syslog", "http", "s3", "pubsub", "wec")
+NATIVE_TRANSPORTS = ("syslog", "http", "s3", "pubsub", "wec", "vuln_api")
 CRIBL = "cribl"
 _ALIASES = {"tcp": "syslog", "auto": None, "": None}
 DEFAULT_RETRY_S = 300.0
@@ -159,6 +161,11 @@ def native_ready(transport: str, module, config) -> Tuple[bool, str]:
     if transport == "wec":
         broker, pfx = wec_settings(config)
         return (True, "") if broker and pfx else (False, "WEC_BROKER_URL / WEC_PFX_PATH not set")
+    if transport == "vuln_api":
+        from integrations import vuln_api
+        if not vuln_api.is_live(module_conf(module, config)):
+            return True, ""         # preview: requests are written to state/vuln_scans/
+        return (True, "") if all(vuln_api.settings()) else (False, "XSIAM_API_* not set")
     if transport == CRIBL:
         return (True, "") if cribl_configured() else (False, "CRIBL_COLLECTOR_URL / CRIBL_TOKEN not set")
     return False, f"unknown transport '{transport}'"

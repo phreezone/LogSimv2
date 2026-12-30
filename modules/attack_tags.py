@@ -529,6 +529,9 @@ RULES: list[tuple[str, list[str]]] = [
 
 # Hand tags where a key's words would mislead the rules.
 OVERRIDES: dict[str, dict[str, list[str]]] = {
+    # Scan results, not attacker activity: deliberately unmapped.
+    "vuln_scanner": {k: [] for k in ("scan_sample", "scan_servers", "scan_workstations", "scan_iot",
+                                     "scan_legacy", "scan_full")},
     # Multi-stage identity campaigns: the stage that defines each one comes first.
     "azuread_campaigns": {
         "hybrid_onprem_cloud": ["T1558.003", "T1003.006", "T1078.004"],

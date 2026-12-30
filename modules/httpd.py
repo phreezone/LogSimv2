@@ -10,8 +10,10 @@ from datetime import datetime, timezone
 from ipaddress import ip_network
 try:
     from modules.session_utils import get_random_user, rand_ip_from_network
+    from modules import device_versions
 except ImportError:
     from session_utils import get_random_user, rand_ip_from_network
+    import device_versions
 
 NAME = "Apache httpd"
 DESCRIPTION = "Simulates Apache Web Server access and error logs in formats for XSIAM."
@@ -305,18 +307,19 @@ def _syslog_pri(config, level="info"):
 # against ~0.3 us memoised, and it is called for every Apache line, which is why
 # this module profiled ~180x slower per call than any other.
 # Keyed by id() + length so a mutated or swapped-in config list is not served a
-# stale partition (the dashboard can reload config without restarting).
+# stale partition (the dashboard can reload config without restarting). The date is in the
+# key too: browser versions move on with it.
 _UA_PARTITION_CACHE: dict = {}
 
 
 def _ua_pools(config):
     """(browser_agents, tool_agents) for this config, computed once per UA list."""
     all_user_agents = config.get('user_agents', ["-"])
-    key = (id(all_user_agents), len(all_user_agents))
+    key = (id(all_user_agents), len(all_user_agents), device_versions.today())
     cached = _UA_PARTITION_CACHE.get(key)
     if cached is not None:
         return cached
-    browser_agents = [ua for ua in all_user_agents
+    browser_agents = [device_versions.renew(ua) for ua in all_user_agents
                       if "Mozilla" in ua and not _is_attack_tool_ua(ua)]
     tool_agents = [ua for ua in all_user_agents
                    if _is_attack_tool_ua(ua)] + _BUILTIN_ATTACK_UA

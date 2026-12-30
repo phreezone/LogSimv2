@@ -86,6 +86,7 @@ try:
     from modules import resolver
     from modules import threat_domains
     from modules import mgmt_plane
+    from modules import device_versions
 except ImportError:
     from session_utils import (get_random_user, find_user_by_ip, get_user_by_name,
                                 rand_ip_from_network, host_mac, pick_active_session,
@@ -98,6 +99,7 @@ except ImportError:
     import resolver
     import threat_domains
     import mgmt_plane
+    import device_versions
 
 # Module identity
 NAME        = "Palo Alto Networks NGFW"
@@ -434,8 +436,7 @@ _DEVICE_MODELS = {
 }
 _SERVER_MODELS = [("Dell Inc.", "PowerEdge R750"), ("VMware, Inc.", "VMware Virtual Platform"),
                   ("HPE", "ProLiant DL380 Gen10")]
-_OS_VERSIONS = {"Windows": ["11", "10"], "Mac": ["14.5", "13.6"], "Linux": ["22.04", "24.04"],
-                "iOS": ["17.5"], "Android": ["14"]}
+_OS_VERSIONS = {"Windows": ["11", "10"], "Linux": ["22.04", "24.04"]}      # Apple and Android: device_versions
 _PROFILES = {"Windows": "Windows Workstation", "Mac": "Apple Mac", "Linux": "Linux Workstation",
              "iOS": "Apple iPhone", "Android": "Android Phone"}
 
@@ -502,7 +503,10 @@ def _src_device(ip, host, category="workstation"):
     if str(info.get("device_type", "")).lower() in ("mobile", "phone", "tablet") and fam in ("Windows", "Mac", "Linux"):
         fam = "iOS" if fam == "Mac" else "Android"
     vendor, model = _DEVICE_MODELS[fam][_h(f"model|{host or ip}") % len(_DEVICE_MODELS[fam])]
-    osver = str(info.get("os_version") or _OS_VERSIONS[fam][_h(f"osv|{host or ip}") % len(_OS_VERSIONS[fam])])
+    known = info.get("os_version") if fam == _osfamily(info.get("os_type")) else None
+    pool = _OS_VERSIONS.get(fam)
+    osver = str(known or (pool[_h(f"osv|{host or ip}") % len(pool)] if pool
+                          else device_versions.device(host or ip, fam)["os_version"]))
     return {"category": "mobile" if fam in ("iOS", "Android") else category,
             "profile": _PROFILES[fam], "model": model, "vendor": vendor,
             "osfamily": fam, "osversion": osver, "mac": host_mac(host) if host else None,
@@ -976,25 +980,16 @@ _URL_SHARED_KEYS = ("source_ip", "source_port", "dest_ip", "dest_port", "nat_sou
 
 _UA_TOKEN = {"Windows": "Windows NT", "Mac": "Macintosh", "Linux": "X11; Linux",
              "iOS": "iPhone", "Android": "Android"}
-_BROWSER_UAS = {
-    "Windows": ["Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36 Edg/129.0.0.0",
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36"],
-    "Mac":     ["Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15"],
-    "Linux":   ["Mozilla/5.0 (X11; Linux x86_64; rv:135.0) Gecko/20100101 Firefox/135.0"],
-    "iOS":     ["Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1"],
-    "Android": ["Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Mobile Safari/537.36"],
-}
 
 
 def _browser_ua(fam, session_ua, key):
     """The host's browser User-Agent: its session identity's UA when that matches the
     device's OS family, else a stable one for the family (the session pool does not
     always agree with os_type, and a Linux UA on a Windows device is a tell)."""
-    fam = fam if fam in _BROWSER_UAS else "Windows"
+    fam = fam if fam in _UA_TOKEN else "Windows"
     if session_ua and _UA_TOKEN[fam] in session_ua:
         return session_ua
-    pool = _BROWSER_UAS[fam]
-    return pool[_h(f"ua|{key}") % len(pool)]
+    return device_versions.device(key, fam)["user_agent"]
 
 
 def _url_record(config, traffic_fields, domain, path="/", category=None, action="alert",
@@ -3278,7 +3273,7 @@ def _inbound_threat(config, key, app, ports, actions, *, proto="tcp", n=(3, 8), 
     count = random.randint(*n)
     gap = random.randint(8, 25)
     t = now - count * gap
-    ua = random.choice(_CLIENT_UAS)
+    ua = device_versions.renew(random.choice(_CLIENT_UAS))
     print(f"    - PAN NGFW simulating: {key} threat {attacker} -> {dst} x{count}")
     out = []
     for _ in range(count):

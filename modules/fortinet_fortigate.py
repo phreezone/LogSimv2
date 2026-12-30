@@ -69,7 +69,7 @@ import hashlib
 from ipaddress import ip_network, AddressValueError
 
 try:
-    from modules.session_utils import (get_random_user, find_user_by_ip, rand_ip_from_network, host_mac,
+    from modules.session_utils import (get_random_user, get_user_agent, find_user_by_ip, rand_ip_from_network, host_mac,
                                        stable_vpn_ip, stable_mail_servers, weighted_destination,
                                        novel_country_vpn_ip, tor_vpn_ip, random_external_ip,
                                        rare_external_ip, rare_internal_host, rare_domain, ip_country,
@@ -78,7 +78,7 @@ try:
     from modules import threat_domains
     from modules import mgmt_plane
 except ImportError:
-    from session_utils import (get_random_user, find_user_by_ip, rand_ip_from_network, host_mac,
+    from session_utils import (get_random_user, get_user_agent, find_user_by_ip, rand_ip_from_network, host_mac,
                                stable_vpn_ip, stable_mail_servers, weighted_destination,
                                        novel_country_vpn_ip, tor_vpn_ip, random_external_ip,
                                        rare_external_ip, rare_internal_host, rare_domain, ip_country,
@@ -278,12 +278,6 @@ _SEVERITY_MAP = {
     "emergency":   "8",
 }
 
-_BROWSER_UA = [
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:121.0) Gecko/20100101 Firefox/121.0",
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Edg/120.0.0.0",
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.2 Safari/605.1.15",
-]
 _SUSPICIOUS_UA = [
     "curl/7.81.0", "python-requests/2.31.0", "Wget/1.21.4",
     "Go-http-client/1.1", "masscan/1.3", "zgrab/0.x",
@@ -1099,7 +1093,7 @@ def _generate_traffic_forward(config, src_ip, user, shost):
         "FTNTFGThttpmethod":"GET",
         "FTNTFGThttpcode":  random.choice(["200", "200", "200", "301", "304"]),
         "FTNTFGTreferralurl": f"https://{domain}/",
-        "requestClientApplication": random.choice(_BROWSER_UA),
+        "requestClientApplication": get_user_agent(None, user),
         "FTNTFGTcipher":    random.choice(_TLS_CIPHERS),
         "FTNTFGTtlsver":    random.choice(_TLS_VERSIONS),
         "FTNTFGTscertcname": f"*.{domain}",
@@ -1174,7 +1168,7 @@ def _generate_webfilter_allow(config, src_ip, user, shost):
         "requestContext":   cat_name,
         "FTNTFGThttpmethod":"GET",
         "FTNTFGThttpcode":  "200",
-        "requestClientApplication": random.choice(_BROWSER_UA),
+        "requestClientApplication": get_user_agent(None, user),
         "FTNTFGTprofile":   _get_config(config).get("webfilter_profile", "default-webfilter"),
         "msg":              f"URL allowed by webfilter: {domain}",
         "outcome":          "success",
@@ -1941,7 +1935,7 @@ def _simulate_antivirus(config, src_ip, user, shost):
     # sha256 (64 chars) → xdm.target.file.sha256
     sha256_hash  = hashlib.sha256(f"{src_ip}{fname}{time.time()}".encode()).hexdigest()
     file_size    = random.randint(50000, 5000000)
-    client_app   = random.choice(_BROWSER_UA + _SUSPICIOUS_UA[:2])
+    client_app   = random.choice([get_user_agent(None, user)] * 4 + _SUSPICIOUS_UA[:2])
     incident_id  = random.randint(100000, 999999)
 
     fields = _base_traffic_fields(
@@ -2013,7 +2007,7 @@ def _simulate_webfilter_block(config, src_ip, user, shost):
         "FTNTFGTCRlevel":       "high",
         "FTNTFGTseverity":      "high",
         "FTNTFGTprofile":       forti_conf.get("webfilter_profile", "default-webfilter"),
-        "requestClientApplication": random.choice(_BROWSER_UA),
+        "requestClientApplication": get_user_agent(None, user),
         "FTNTFGTdstcountry":    geo["country"],
         "FTNTFGTdstcity":       geo["city"],
         "outcome":              "failed",
@@ -2068,7 +2062,7 @@ def _simulate_large_upload(config, src_ip, user, shost, domain=None, dst_ip=None
         "FTNTFGTpolicyname": forti_conf.get("file_share_policy_name", "allow-file-sharing"),
         "FTNTFGTdstcountry": geo["country"],
         "FTNTFGTdstcity":   geo["city"],
-        "requestClientApplication": random.choice(_BROWSER_UA),
+        "requestClientApplication": get_user_agent(None, user),
         "msg":              f"Large outbound transfer {sent_mb}MB to {domain}",
     })
     logs.append(_format_fortinet_cef(config, "0000000013", "traffic", "forward", "warning", fields))
@@ -3149,7 +3143,7 @@ def _simulate_rare_domain_communication(config, src_ip, user, shost):
         "FTNTFGTlogdesc": "URL belongs to an allowed category in policy",
         "FTNTFGTcatdesc": "Newly Observed Domain",
         "request": f"https://{domain}/", "FTNTFGThttpmethod": "GET", "FTNTFGThttpcode": "200",
-        "requestClientApplication": random.choice(_BROWSER_UA),
+        "requestClientApplication": get_user_agent(None, user),
         "outcome": "success", "msg": f"URL visited: https://{domain}/",
     })
     logs.append(_format_fortinet_cef(config, "0316013057", "utm", "webfilter", "notice", wf))
@@ -3512,7 +3506,7 @@ def _simulate_dlp_block(config, src_ip, user, shost):
         "FTNTFGTpolicyname": forti_conf.get("file_share_policy_name", "allow-file-sharing"),
         "FTNTFGTdstcountry": geo["country"],
         "FTNTFGTdstcity":    geo["city"],
-        "requestClientApplication": random.choice(_BROWSER_UA),
+        "requestClientApplication": get_user_agent(None, user),
         "externalId":        session_id,
         "msg":               f"Outbound upload {sent_bytes // 1024}KB to {dst_domain}",
     })
@@ -3543,7 +3537,7 @@ def _simulate_dlp_block(config, src_ip, user, shost):
         "dhost":               dst_domain,
         "request":             f"https://{dst_domain}/upload/{fname}",
         "FTNTFGThttpmethod":   "POST",
-        "requestClientApplication": random.choice(_BROWSER_UA),
+        "requestClientApplication": get_user_agent(None, user),
         "externalId":          session_id,
         "outcome":             "failed",
         "msg":                 f"DLP rule '{rule}' matched: {fname} blocked",
@@ -3850,7 +3844,7 @@ def _simulate_large_download(config, src_ip, user, shost):
         "FTNTFGTappid":   40570,
         "FTNTFGTappcat":  "Cloud.Storage",
         "FTNTFGTapprisk": "high",
-        "requestClientApplication": random.choice(_BROWSER_UA),
+        "requestClientApplication": get_user_agent(None, user),
         "msg":            f"Large inbound transfer {recv_mb}MB from {domain}",
     })
     logs.append(_format_fortinet_cef(config, "0000000013", "traffic", "forward", "warning", fields))

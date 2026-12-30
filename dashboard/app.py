@@ -376,6 +376,16 @@ try:
 except Exception as _e:
     print(f"[threat-intel] XTI lookup sync not started: {_e}")
 
+# Keep the vulnerability scanner's CVE lists current: once a day, only what changed. Its own
+# timer, so it needs no restart and no running module.
+try:
+    from modules import vuln_scanner
+    vuln_scanner.start_feed_timer(CONFIG)
+    from integrations import rapid7_server
+    rapid7_server.start(CONFIG)                     # only when rapid7_server.enabled is set
+except Exception as _e:
+    print(f"[vuln-feed] daily CVE sync not started: {_e}")
+
 # ── Expand low-cardinality cloud pools (same as log_simulator CLI main) ──────
 # Without this the dashboard generates from the static ~26-value config pools, so
 # AWS/GCP identifiers (foreign accounts, buckets, snapshots, KMS keys, ...) repeat and
@@ -1222,7 +1232,7 @@ _SEND_QUEUE: _queue.Queue = _queue.Queue(maxsize=max(1, int(os.getenv("SEND_QUEU
 _BATCHED_TRANSPORTS = ("http", "cribl", "syslog")
 # process_and_send sends every transport it does not name explicitly as syslog
 # (e.g. "tcp", or no transport at all), so those go to the syslog lane too.
-_UNBATCHED_TRANSPORTS = ("s3", "wec", "pubsub")
+_UNBATCHED_TRANSPORTS = ("s3", "wec", "pubsub", "vuln_api")
 _BATCH_QUEUES: dict = {t: _queue.Queue(maxsize=max(1, int(os.getenv("SEND_QUEUE_SIZE", "5000"))))
                        for t in _BATCHED_TRANSPORTS}
 _BATCH_SEND_WORKER_COUNT = max(1, int(os.getenv("BATCH_SEND_WORKERS", "4")))   # per lane

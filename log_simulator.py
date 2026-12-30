@@ -1536,6 +1536,12 @@ def _transmit(log_content, module, config, event_name=None):
                 _increment_throughput()
         else:
             _tprint(f"Warning: Module {module.NAME}{event_str} wants Pub/Sub transport but did not return a string or list of strings. Skipping.")
+    elif transport == "vuln_api":
+        # Each payload is one import request (a batch of scanned assets), not an event.
+        from integrations import vuln_api
+        for body in _as_list(log_content):
+            if vuln_api.submit(body, module_config, log=_tprint, label=event_name)["status"] in ("sent", "queued", "preview"):
+                _increment_throughput()
     else:  # syslog
         syslog_host = os.getenv('SYSLOG_HOST')
         syslog_port = int(module_config.get("syslog_port", config.get('SYSLOG_PORT', '514')))
@@ -4410,6 +4416,14 @@ def main():
             threat_intel_lookup.start_background_sync()
         except Exception as _e:
             print(f"[threat-intel] XTI lookup sync not started: {_e}")
+        # Likewise the vulnerability scanner's CVE lists: once a day, only what changed.
+        try:
+            from modules import vuln_scanner
+            vuln_scanner.start_feed_timer(config)
+            from integrations import rapid7_server
+            rapid7_server.start(config)             # only when rapid7_server.enabled is set
+        except Exception as _e:
+            print(f"[vuln-feed] daily CVE sync not started: {_e}")
     except FileNotFoundError:
         print(f"FATAL ERROR: The configuration file '{CONFIG_FILE_PATH}' was not found.")
         exit()

@@ -39,10 +39,10 @@ import uuid
 from datetime import datetime, timezone, timedelta
 
 try:
-    from modules.session_utils import get_random_user, get_all_emails
+    from modules.session_utils import get_random_user, get_user_agent, get_all_emails
     from modules import threat_files
 except ImportError:
-    from session_utils import get_random_user, get_all_emails
+    from session_utils import get_random_user, get_user_agent, get_all_emails
     import threat_files
 
 NAME = "Proofpoint Email Gateway"
@@ -58,15 +58,6 @@ INTEGRATION_IDENTIFIER = "logsim:proofpoint_tap"
 
 _FIRST_OCTETS = [45, 52, 54, 62, 80, 91, 104, 142, 176, 185, 193, 194, 212, 213]
 
-_BROWSER_UA = [
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36 Edg/119.0.2038.82",
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:121.0) Gecko/20100101 Firefox/121.0",
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_2_1) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.2 Safari/605.1.15",
-    "Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.2 Mobile/15E148 Safari/604.1",
-    "Microsoft Office/16.0 (Windows NT 10.0; Microsoft Outlook 16.0; Pro)",
-]
 
 _BENIGN_XMAILERS = [
     "Microsoft Outlook 16.0", "Microsoft Outlook 15.0", "Apple Mail",
@@ -1170,7 +1161,7 @@ def _generate_click_blocked(config, session_context=None, guid_override=None,
         "messageID":      _make_message_id(_sender.split("@")[0], sender=_sender),
         "clickTime":      _now_iso(),
         "clickIP":        click_ip,
-        "userAgent":      random.choice(_BROWSER_UA),
+        "userAgent":      get_user_agent(None, str(recipient_email).split("@")[0]),
         "url":            url,
         "recipient":      recipient_email,        # string per official click event schema
         "classification": "PHISHING",
@@ -1233,7 +1224,7 @@ def _generate_click_permitted(config, session_context=None, guid_override=None,
         "messageID":      _make_message_id(_sender.split("@")[0], sender=_sender),
         "clickTime":      _click_t,
         "clickIP":        click_ip,
-        "userAgent":      random.choice(_BROWSER_UA),
+        "userAgent":      get_user_agent(None, str(recipient_email).split("@")[0]),
         "url":            url,
         "recipient":      recipient_email,        # string per official click event schema
         "classification": "PHISHING",

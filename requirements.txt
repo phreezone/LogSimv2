@@ -1,3 +1,4 @@
+# SQLite (state/vuln.db, the vulnerability scanner's record) comes with Python: nothing to install for it.
 boto3==1.41.1
 flask>=3.0.0
 python-dotenv>=1.0.0

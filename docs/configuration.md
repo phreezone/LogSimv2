@@ -297,12 +297,20 @@ Limits:
 - A trip changes only cloud sign-in egress. On-prem and firewall records still place the user's laptop in their home office.
 - In the first month after you enable rotation, "newly active" is judged against what last month's rotation would have chosen, not against what actually ran.
 
+### Browser and OS versions
+
+You do not need to update versions in `config.json`. `modules/device_versions.py` works out what each device runs today:
+
+- `os_version` in `user_profiles` is a starting point. Macs, iPhones and Android phones move on to newer releases from there. Windows and Ubuntu keep the value you set.
+- Browser strings in `user_agents` keep their browser and operating system, and get a current version number when they are used. Scanner, bot and tool strings are sent as written.
+- A device is updated on the patch date the vulnerability scanner uses (`patch_tiers`), so the logs and the scan agree.
+
 ### Curated pools vs generated values
 
 Most of the pools in this section are a **head, not the whole population**. Threat
-domains, file names, cloud resource identifiers and browser user-agents are composed
-per event by `modules/threat_domains.py`, `modules/threat_files.py`,
-`modules/cloud_ids.py` and `modules/user_agents.py`, because a fixed list of 25 entries
+domains, file names and cloud resource identifiers are composed
+per event by `modules/threat_domains.py`, `modules/threat_files.py` and
+`modules/cloud_ids.py`, because a fixed list of 25 entries
 stops being rare the moment a run is long enough — every entry accumulates thousands of
 hits and UEBA learns it as normal.
 

@@ -76,10 +76,12 @@ _SAML_URLS = [
 import hashlib
 
 try:
-    from modules.session_utils import (get_random_user, get_user_by_name, get_all_emails,
+    from modules import device_versions
+    from modules.session_utils import (get_random_user, get_user_agent, get_user_by_name, get_all_emails,
         get_random_anon_ip_ctx, get_random_vpn_ip_ctx, novel_country_vpn_ip, random_external_ip)
 except ImportError:
-    from session_utils import (get_random_user, get_user_by_name, get_all_emails,
+    import device_versions
+    from session_utils import (get_random_user, get_user_agent, get_user_by_name, get_all_emails,
         get_random_anon_ip_ctx, get_random_vpn_ip_ctx, novel_country_vpn_ip, random_external_ip)
 
 
@@ -666,33 +668,14 @@ def _build_client(ip_context, config, interactive_only=False,
     # before this: 33 distinct agents across 64,451 events, a 1,953x reuse, the single
     # worst-reused field in the whole corpus.
     #
-    # With a username in hand, reuse the sticky per-device agent session_utils already
-    # assigns. Without one, compose a fresh agent rather than draw from the 33-entry
-    # config list; seeding from the username keeps it stable for that user either way.
-    _preset_ua = None
-    if username:
-        try:
-            from modules.session_utils import get_user_agent as _sticky
-        except ImportError:
-            from session_utils import get_user_agent as _sticky
-        try:
-            _preset_ua = _sticky(session_context, username) if session_context else None
-        except Exception:
-            _preset_ua = None
-        if not _preset_ua:
-            try:
-                from modules import user_agents as _ua_mod
-            except ImportError:
-                import user_agents as _ua_mod
-            import hashlib as _h
-            _seed = int.from_bytes(
-                _h.sha256(f"okta:{username}".encode()).digest()[:4], "big")
-            _preset_ua = _ua_mod.agent_for(None, _ua_mod.seeded(_seed))
+    # With a username in hand, use the agent of that user's own device.
+    _preset_ua = get_user_agent(session_context, username) if username else None
 
     # Filter out None/empty entries; fall back to defaults if list is empty or missing
     all_uas = [ua for ua in config.get("user_agents", []) if ua and isinstance(ua, str)]
     if not all_uas:
         all_uas = _default_uas
+    all_uas = [device_versions.renew(ua) for ua in all_uas]
 
     # UAs that should never appear on interactive login events
     _BOT_MARKERS = ("Googlebot", "Bingbot", "bot", "crawler", "spider")
@@ -706,7 +689,7 @@ def _build_client(ip_context, config, interactive_only=False,
             ua for ua in all_uas
             if "Mozilla" in ua and not any(m.lower() in ua.lower() for m in _BOT_MARKERS)
         ]
-        ua_string = random.choice(browser_agents) if browser_agents else _default_uas[0]
+        ua_string = random.choice(browser_agents) if browser_agents else device_versions.renew(_default_uas[0])
     else:
         # Weight real browsers 3:1 over tools/bots so Unknown OS stays rare
         browser_agents = [
@@ -2140,12 +2123,7 @@ def _generate_fastpass_phishing_detected(config, user_info, session_context=None
 
     actor  = _build_actor(user_info["username"], user_info["full_name"])
     # FastPass is device-bound — user is on a managed desktop/laptop
-    fp_uas = [
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36 Edg/121.0.0.0",
-    ]
-    ua_str = _r.choice(fp_uas)
+    ua_str = get_user_agent(session_context, user_info["username"])
     # The client block uses the proxy IP — that's what Okta sees at the origin check
     client = _build_client(proxy_ctx, config, interactive_only=False,
         username=(user_info or {}).get('username'),
@@ -3173,13 +3151,17 @@ def _generate_sso_suspicious_asn(config, user_info, session_context=None):
 def _generate_sso_abnormal_os(config, user_info, session_context=None):
     """SSO with OS user has never used — SSO with abnormal operating system."""
     unusual_os   = random.choice(_UNUSUAL_OS_LIST)
+    now = device_versions.today()
+    chrome, firefox = (v.split(".")[0] for v in (device_versions.chrome(now), device_versions.firefox(now)))
+    webkit = f"AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{chrome}.0.0.0 Safari/537.36"
+    gecko = f"rv:{firefox}.0) Gecko/20100101 Firefox/{firefox}.0"
     ua_map       = {
-        "ChromeOS":  "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36",
-        "FreeBSD":   "Mozilla/5.0 (X11; FreeBSD amd64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36",
-        "Ubuntu":    "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:120.0) Gecko/20100101 Firefox/120.0",
-        "Fedora":    "Mozilla/5.0 (X11; Fedora; Linux x86_64; rv:120.0) Gecko/20100101 Firefox/120.0",
-        "Kali Linux":"Mozilla/5.0 (X11; Linux x86_64; Kali) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36",
-        "Tails":     "Mozilla/5.0 (X11; Linux x86_64; Tails) Gecko/20100101 Firefox/117.0",
+        "ChromeOS":  f"Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) {webkit}",
+        "FreeBSD":   f"Mozilla/5.0 (X11; FreeBSD amd64) {webkit}",
+        "Ubuntu":    f"Mozilla/5.0 (X11; Ubuntu; Linux x86_64; {gecko}",
+        "Fedora":    f"Mozilla/5.0 (X11; Fedora; Linux x86_64; {gecko}",
+        "Kali Linux": f"Mozilla/5.0 (X11; Linux x86_64; Kali) {webkit}",
+        "Tails":     f"Mozilla/5.0 (X11; Linux x86_64; Tails; {gecko}",
     }
     ua_str = ua_map.get(unusual_os, ua_map["Ubuntu"])
     ip_ctx = _get_random_ip_and_context(config, "benign_ingress_sources")
@@ -3205,12 +3187,9 @@ def _generate_sso_abnormal_os(config, user_info, session_context=None):
 
 def _generate_sso_new_os(config, user_info, session_context=None):
     """SSO with OS the user has never used before — SSO with new operating system."""
-    new_os_options = [
-        ("Windows", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/118 Safari/537.36"),
-        ("Macintosh", "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 Safari/604.1"),
-        ("iPhone",  "Mozilla/5.0 (iPhone; CPU iPhone OS 18_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.3 Mobile/15E148 Safari/604.1"),
-        ("Android", "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.6943.98 Mobile Safari/537.36"),
-    ]
+    new_os_options = [(name, device_versions.device("new-os:" + user_info["username"], os_type)["user_agent"])
+                      for name, os_type in (("Windows", "Windows"), ("Macintosh", "macOS"),
+                                            ("iPhone", "iOS"), ("Android", "Android"))]
     os_name, ua_str = random.choice(new_os_options)
     ip_ctx = _get_random_ip_and_context(config, "benign_ingress_sources")
     actor  = _build_actor(user_info["username"], user_info["full_name"])

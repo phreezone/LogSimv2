@@ -45,11 +45,13 @@ import zlib
 from datetime import datetime, timezone
 
 try:
+    from modules import device_versions
     from modules import mgmt_plane
     from modules.azure_common import activity_weight
     from modules.session_utils import (correlated_or_random_user, get_random_user,
                                         random_external_ip, rare_external_ip)
 except ImportError:
+    import device_versions
     import mgmt_plane
     from azure_common import activity_weight
     from session_utils import (correlated_or_random_user, get_random_user,
@@ -590,13 +592,15 @@ def _login_time():
     return t.strftime("%A, %d %B, %Y %I:%M:%S %p")
 
 
-_BROWSER_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like "
-               "Gecko) Chrome/154.0.0.0 Safari/537.36 Edg/154.0.0.0")
+def _browser_ua():
+    """An up-to-date Edge on Windows, which vSphere admins sign in with."""
+    return device_versions.renew("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Edg/")
 
 
-def _api_login(config, host, user, src, agent=_BROWSER_UA, opid=None, sid=None):
+def _api_login(config, host, user, src, agent=None, opid=None, sid=None):
     """A vSphere API / Host Client login: the HaSessionManager accept line plus the
     'logged in as <agent>' event (neither carries user=; the session is not yet bound)."""
+    agent = agent or _browser_ua()
     opid = opid or _opid()
     sid = sid or _sid(f"{host}|{user}|{src}")
     session = (f"{sid}-{random.randint(0, 0xffff):04x}-{random.randint(0, 0xffff):04x}-"
@@ -780,7 +784,7 @@ def _b_vsphere_session(config, host, session_context):
     as <agent>'; logout = 'logged out (login time: ..., number of API invocations: N,
     user agent: ...)' carrying user=."""
     user, src = _resolve_admin(config, session_context)
-    agent = random.choice([_BROWSER_UA, "VMware-client/8.0.3",
+    agent = random.choice([_browser_ua(), "VMware-client/8.0.3",
                            "pyvmomi Python/3.11.9 (Linux; 5.15.0; x86_64)", "PowerCLI/13.3.0"])
     if random.random() < 0.55:
         return _api_login(config, host, user, src, agent=agent)
@@ -1432,7 +1436,7 @@ def _root_login_rare_source(config, session_context=None):
     — anomalous first interactive access. hostd records the HaSessionManager accept and
     the 'logged in as <agent>' event with the client IP."""
     host = random.choice(_hosts(config))
-    agent = random.choice([_BROWSER_UA, "pyvmomi Python/3.11.9 (Linux; 6.8.0; x86_64)"])
+    agent = random.choice([_browser_ua(), "pyvmomi Python/3.11.9 (Linux; 6.8.0; x86_64)"])
     return _api_login(config, host, "root", rare_external_ip(), agent=agent)
 
 
@@ -1542,7 +1546,7 @@ def _vm_disk_export(config, session_context=None):
     for vm in random.sample(_vms(config), k=random.randint(2, 4)):
         ext = random.choice(["-flat.vmdk", ".vmdk", ".vmx", ".nvram"])
         logs += _datastore_transfer(config, host, "download", ds, f"{vm}/{vm}{ext}", actor, src,
-                                    _BROWSER_UA)
+                                    _browser_ua())
     return logs
 
 
@@ -1650,7 +1654,7 @@ def _datastore_upload(config, session_context=None):
     for _ in range(random.randint(1, 3)):
         fn = random.choice([".sshdoor/implant.sh", ".hidden/encryptor", "x.py",
                             "webshell.php", "tools/nc", "ISO/rogue-boot.iso"])
-        logs += _datastore_transfer(config, host, "upload", ds, fn, actor, src, _BROWSER_UA)
+        logs += _datastore_transfer(config, host, "upload", ds, fn, actor, src, _browser_ua())
     return logs
 
 

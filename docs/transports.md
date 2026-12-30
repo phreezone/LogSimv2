@@ -18,6 +18,7 @@ The routing lives in `integrations/transport.py`; the Cribl wire format and cata
 | `pubsub` | GCP | `GCP_PROJECT_ID`, `GCP_PUBSUB_TOPIC`, credentials, and `google-cloud-pubsub` installed |
 | `wec` (Broker VM WEC) | Windows Event Log | `WEC_BROKER_URL` and `WEC_PFX_PATH` |
 | `cribl` | the Microsoft / Entra / O365 / Azure modules | `CRIBL_COLLECTOR_URL` and `CRIBL_TOKEN` (Cribl is their native pipe) |
+| `vuln_api` (XSIAM Vulnerability Ingest API) | Vulnerability Scanner | `XSIAM_API_BASE`, `XSIAM_API_KEY_ID` and `XSIAM_API_KEY` (not needed in its default preview mode). Never falls back to Cribl: no other pipe creates findings |
 
 A module's config section names its pipe in `transport`; `"auto"` or no value means the
 module's own `NATIVE_TRANSPORT`, else syslog. `"tcp"` means syslog.

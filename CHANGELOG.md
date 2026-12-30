@@ -2,6 +2,50 @@
 
 Notable changes to LogSim, newest first.
 
+## Browser and OS Versions Follow the Calendar
+
+- **One answer per device.** `modules/device_versions.py` works out each device's macOS, iOS, Android and
+  browser version from the date. Okta, Entra ID, Microsoft 365, Duo, Zscaler, Fortinet, Palo Alto, GCP,
+  Proofpoint and Firepower all show the same browser for a user's device.
+- **The logs match the vulnerability scan.** A device's version changes on the day the scanner says it was
+  patched, so the Chrome in its sign-ins is the Chrome the scan reports.
+- **Current for years, without a restart.** Versions come from the daily CVE sync, or from the vendors'
+  release calendars when the sync is off. They were fixed at Chrome 118-154 and macOS 13 and 14.
+- **The browser fits the computer.** A Windows laptop no longer sends a Linux or Safari user agent, and
+  frozen user-agent parts follow the vendors: macOS `10_15_7`, `Android 10; K`, `iPhone OS 18_7`.
+- **Expect one change.** Nearly every device gets a new user agent when this version first runs.
+
+## Vulnerability Scanner
+
+- **Simulated scans.** `modules/vuln_scanner.py` reports what a vulnerability scan finds on LogSim's
+  servers, workstations, IoT devices and out-of-support machines, through XSIAM's Vulnerability
+  Ingest API (new transport `vuln_api`). Server findings follow the software each role runs.
+- **Current CVEs, daily, without a restart.** `modules/vuln_feed.py` has its own timer that starts
+  with LogSim and downloads only what changed at NVD and CISA KEV since the last sync, all
+  severities. The next scan includes what arrived. An offline seed covers machines with no
+  internet access.
+- **Fixes show up.** Devices are patched as the calendar moves, some sooner when a CVE is being
+  exploited. Each scan logs what is new and what was fixed since the previous one.
+- **Small scans through every day.** With `schedule.enabled` each device is scanned once a week in its own
+  slot, five scans a day, and old machines with thousands of findings join two a week.
+- **Fixes close their XSIAM issue.** In live mode the issue of a fixed CVE used in real attacks is set to
+  `Resolved - Fixed` after a later scan, once it has been open for at least 14 days
+  (`integrations/vuln_issues.py`, `resolve_fixed_issues`).
+- **Critical, exploited findings keep coming.** Each week a few patched machines are restored from an old
+  image and have a critical CVE used in real attacks again (`restored_systems`).
+- **Rapid7 InsightVM as a second source.** LogSim can stand in for a Rapid7 console, so XSIAM's own Rapid7
+  integration collects assets and findings from it through an engine (`integrations/rapid7_server.py`,
+  `rapid7_server`, off by default).
+- **Duplicate findings for Exposure Management.** Both simulated scanners report the same CVEs on the same
+  devices from one record (`state/vuln.db`), and also confirm what the connected tenant's real scanners
+  report on its real machines (`integrations/real_assets.py`, `real_assets`).
+- **Every field of the import API is sent**, including FQDN, MAC address, IPv6 and evidence.
+- **Real attacks told apart from proof of concept.** Every finding states its CVE's exploit status.
+- **Years of missed patches.** Out-of-support machines report every CVE since their last update,
+  with no cap per device.
+- **Preview by default.** Nothing is sent until `vulnerability_scanner_config.mode` is `"live"`.
+  See `docs/modules/vuln-scanner.md`.
+
 ## Storyboard Follows Each Alert's ATT&CK Mapping (ATT&CK v20.1)
 
 - **Techniques come from the detection.** A threat now lights the techniques its detection

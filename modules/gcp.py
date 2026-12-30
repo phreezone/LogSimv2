@@ -256,8 +256,11 @@ def _random_insert_id():
     return ''.join(random.choices(chars, k=random.randint(18, 22)))
 
 
-def _random_user_agent():
-    return random.choice(_USER_AGENTS)
+def _random_user_agent(principal=""):
+    """gcloud, an SDK or the console in a browser: for a person, the browser on their own device."""
+    from modules import session_utils as su
+    agent = random.choice(_USER_AGENTS)
+    return su.get_user_agent(None, str(principal).split("@")[0]) if agent.startswith("Mozilla/") else agent
 
 
 def _random_external_ip():
@@ -716,7 +719,7 @@ def _build_log_entry(
         "authenticationInfo": auth_info,
         "requestMetadata": {
             "callerIp":                caller_ip,
-            "callerSuppliedUserAgent": user_agent or _random_user_agent(),
+            "callerSuppliedUserAgent": user_agent or _random_user_agent(principal_email),
             "requestAttributes":       {},
             "destinationAttributes":   {},
         },

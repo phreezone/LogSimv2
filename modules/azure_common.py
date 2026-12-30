@@ -31,6 +31,10 @@ except Exception:  # pragma: no cover
     _publish_activity = None
     CORRELATE_PROB = 0.6
 try:
+    from modules import device_versions as _dv
+except ImportError:  # pragma: no cover
+    import device_versions as _dv
+try:
     from modules import session_utils as _su
 except Exception:  # pragma: no cover
     _su = None
@@ -1011,7 +1015,7 @@ def _pick_user_any(config=None, context=None, include_reserved=False):
                 "display_name": p.get("display_name", uname),
                 "department": p.get("department", "Unknown"),
                 "os_type": dev.get("os_type", "Windows"),
-                "os_version": dev.get("os_version", "10")}
+                "os_version": _os_version(dev)}
     return {"username": "a.user", "upn": f"a.user@{UPN_DOMAIN}", "display_name": "A User",
             "department": "Unknown", "os_type": "Windows", "os_version": "10"}
 
@@ -1021,7 +1025,7 @@ def _norm(uname, p):
     return {"username": uname, "upn": p.get("email") or f"{uname}@{UPN_DOMAIN}",
             "display_name": p.get("display_name", uname),
             "department": p.get("department", "Unknown"), "role": p.get("role", ""),
-            "os_type": dev.get("os_type", "Windows"), "os_version": dev.get("os_version", "10")}
+            "os_type": dev.get("os_type", "Windows"), "os_version": _os_version(dev)}
 
 
 _ROLE_POOLS = {}
@@ -1098,46 +1102,31 @@ def _stable_guid(seed):
     return f"{h[:8]}-{h[8:12]}-{h[12:16]}-{h[16:20]}-{h[20:32]}"
 
 
-# Browser/user-agent matrix keyed by OS family. Each entry: (browser label, full UA string).
-# A user sticks to one profile (stable per user) so their device baseline is coherent.
-_UA_CHROME_WIN = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{v} Safari/537.36"
-_UA_EDGE_WIN   = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{v} Safari/537.36 Edg/{v}"
-_UA_FF_WIN     = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:{fv}) Gecko/20100101 Firefox/{fv}"
-_UA_SAFARI_MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/{sv} Safari/605.1.15"
-_UA_CHROME_MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{v} Safari/537.36"
-_UA_SAFARI_IOS = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1"
-_UA_CHROME_AND = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{v} Mobile Safari/537.36"
-
-_BROWSER_PROFILES = {
-    "Windows": [("Chrome 154.0.0", "Chrome", "154.0.0.0", "Windows10", _UA_CHROME_WIN.format(v="154.0.0.0")),
-                ("Chrome 153.0.0", "Chrome", "153.0.0.0", "Windows10", _UA_CHROME_WIN.format(v="153.0.0.0")),
-                ("Edge 154.0.0",   "Edge",   "154.0.0.0", "Windows10", _UA_EDGE_WIN.format(v="154.0.0.0")),
-                ("Edge 153.0.0",   "Edge",   "153.0.0.0", "Windows10", _UA_EDGE_WIN.format(v="153.0.0.0")),
-                ("Firefox 131.0",  "Firefox","131.0",     "Windows10", _UA_FF_WIN.format(fv="131.0"))],
-    "macOS":   [("Safari 17.4",    "Safari", "17.4",      "MacOsX",    _UA_SAFARI_MAC.format(sv="17.4")),
-                ("Safari 17.3",    "Safari", "17.3",      "MacOsX",    _UA_SAFARI_MAC.format(sv="17.3")),
-                ("Chrome 154.0.0", "Chrome", "154.0.0.0", "MacOsX",    _UA_CHROME_MAC.format(v="154.0.0.0"))],
-    "iOS":     [("Mobile Safari 17.4", "Safari", "17.4", "IPhone",     _UA_SAFARI_IOS)],
-    "Android": [("Chrome Mobile 154", "Chrome", "154.0.0.0", "Android", _UA_CHROME_AND.format(v="154.0.0.0"))],
-}
-
-
 def _profile(user, mobile=False):
-    """Stable (browser_label, browser_name, browser_version, platform, user_agent) for a user."""
-    if mobile:
-        fam = "iOS" if _h("mobfam:" + user["username"]) % 2 else "Android"
-    else:
-        fam = user.get("os_type", "Windows")
-        if fam not in _BROWSER_PROFILES:
-            fam = "Windows"
-    opts = _BROWSER_PROFILES[fam]
-    return opts[_h("brow:" + user["username"]) % len(opts)]
+    """(browser_label, browser_name, browser_version, platform, user_agent) of the user's computer or
+    phone: the same browser every other feed shows for that device (device_versions)."""
+    name = user["username"]
+    d = _su.current_browser(name, mobile) if _su is not None else None
+    if d is None:
+        kind = ("iOS" if _h("mobfam:" + name) % 2 else "Android") if mobile else user.get("os_type", "Windows")
+        d = _dv.device(("phone:" if mobile else "computer:") + name, kind, None if mobile else user.get("os_version"))
+    browser, major, phone = d["browser"], d["version"].split(".")[0], d["platform"] in ("iOS", "Android")
+    version = f"{major}.0.0.0" if browser in ("Chrome", "Edge") else f"{major}.0" if browser == "Firefox" else d["version"]
+    label = (f"Mobile Safari {version}" if phone and browser == "Safari" else f"Chrome Mobile {major}" if phone
+             else f"{browser} {major}.0.0" if browser in ("Chrome", "Edge") else f"{browser} {version}")
+    platform = {"macOS": "MacOsX", "iOS": "IPhone", "Android": "Android", "Ubuntu": "Linux"}.get(d["platform"], "Windows10")
+    return label, browser, version, platform, d["user_agent"]
 
 
-def _browser(os_type, user=None):
-    if user is None:
-        return "Safari 17.4" if os_type == "macOS" else "Chrome 154.0.0"
+def _browser(user):
     return _profile(user)[0]
+
+
+def _os_version(dev):
+    """The OS version a device from config.json runs today."""
+    if not dev.get("hostname"):
+        return dev.get("os_version", "10")
+    return _dv.device(dev["hostname"], dev.get("os_type", "Windows"), dev.get("os_version", "10"))["os_version"]
 
 
 def user_agent(user, mobile=False):
@@ -1377,11 +1366,13 @@ def device_for(user, new=False, mobile=False):
     os_str = f'{os_type} {user.get("os_version", "")}'.strip()
     if new:
         # Graph's own example for an unregistered device: deviceId "" with the rest null.
-        return {"deviceId": "", "displayName": None, "browser": _browser(os_type, user),
+        return {"deviceId": "", "displayName": None, "browser": _browser(user),
                 "operatingSystem": os_str, "isCompliant": None, "isManaged": None, "trustType": None}
     if mobile:
-        label, bname, _bv, _plat, _ua = _profile(user, mobile=True)
-        mos = "iOS 17.4" if "iOS" in _plat or _plat == "IPhone" else "Android 14.0"
+        label = _profile(user, mobile=True)[0]
+        phone = (_su.current_browser(user["username"], True) if _su is not None else None) or _dv.device(
+            "phone:" + user["username"], "iOS" if _h("mobfam:" + user["username"]) % 2 else "Android")
+        mos = f'{phone["platform"]} {phone["os_version"]}'
         return {"deviceId": _stable_guid("mdev:" + user["username"]),
                 "displayName": device_name(user, mobile=True),
                 "browser": label, "operatingSystem": mos,
@@ -1389,7 +1380,7 @@ def device_for(user, new=False, mobile=False):
     trust, managed, compliant = _TRUST_TYPES[_h("trust:" + user["username"]) % len(_TRUST_TYPES)]
     return {"deviceId": _stable_guid("dev:" + user["username"]),
             "displayName": device_name(user),
-            "browser": _browser(os_type, user), "operatingSystem": os_str,
+            "browser": _browser(user), "operatingSystem": os_str,
             "isCompliant": compliant, "isManaged": managed, "trustType": trust}
 
 
