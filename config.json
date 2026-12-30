@@ -15628,6 +15628,7 @@
   },
   "infoblox_config": {
     "syslog_port": 1516,
+    "cef_syslog_port": 514,
     "hostnames": [
       "infoblox-dc1-01",
       "infoblox-dc2-01"

@@ -1539,17 +1539,38 @@ def _transmit(log_content, module, config, event_name=None):
     else:  # syslog
         syslog_host = os.getenv('SYSLOG_HOST')
         syslog_port = int(module_config.get("syslog_port", config.get('SYSLOG_PORT', '514')))
+        # A module can route its CEF lines to a second syslog port. Infoblox sends
+        # DNS/DHCP/audit as raw NIOS syslog on its own port (1516), but RPZ/Threat-Protect
+        # as CEF on the default port (514), whose Syslog Collector CEF-parses them so those
+        # CEF fields (src/dst/act/cat/fqdn/alert.*) populate instead of landing as raw text.
+        _cef = module_config.get("cef_syslog_port")
+        try:
+            cef_port = int(_cef) if _cef not in (None, "") else None
+        except (TypeError, ValueError):
+            cef_port = None
         if isinstance(log_content, (list, str)):
             # Many newline-framed lines per write, not one write per event (send_syslog_batch).
             items = _as_list(log_content)
-            failed = []
-            send_syslog_batch(items, syslog_host, syslog_port, app_name=module.NAME, failed=failed)
-            if failed and _transport.can_fall_back(module, config):
-                err = _syslog_last_error.get((syslog_host, syslog_port))
-                _transport.mark_down("syslog", module, config,
-                                     type(err).__name__ if err else "write failed")
-            _fall_back(failed, module, config)
-            _increment_throughput(len(items))
+            if cef_port and cef_port != syslog_port:
+                cef_items, raw_items = [], []
+                for it in items:
+                    (cef_items if isinstance(it, str) and "CEF:0" in it else raw_items).append(it)
+                sends = [(syslog_port, raw_items, True), (cef_port, cef_items, False)]
+            else:
+                sends = [(syslog_port, items, True)]
+            for port, subset, is_raw in sends:
+                if not subset:
+                    continue
+                failed = []
+                send_syslog_batch(subset, syslog_host, port, app_name=module.NAME, failed=failed)
+                # The raw port owns the module's syslog down-state (resolve()/probe scope to
+                # it); a failed CEF-port send just falls those lines back to Cribl.
+                if failed and is_raw and _transport.can_fall_back(module, config):
+                    err = _syslog_last_error.get((syslog_host, port))
+                    _transport.mark_down("syslog", module, config,
+                                         type(err).__name__ if err else "write failed")
+                _fall_back(failed, module, config)
+                _increment_throughput(len(subset))
         else:
             _tprint(f"Warning: Module {module.NAME}{event_str} wants Syslog transport but did not return a string or list of strings. Skipping.")
 
