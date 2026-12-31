@@ -38,7 +38,7 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if __name__ == "__main__":
     sys.path[:0] = [_ROOT, os.path.join(_ROOT, "modules")]
 from integrations import rapid7_server as r7, real_assets, scan_details  # noqa: E402
-from modules import vuln_db, vuln_feed as feed, vuln_scanner as scanner  # noqa: E402
+from modules import resolver, vuln_db, vuln_feed as feed, vuln_scanner as scanner  # noqa: E402
 
 PORT = 8834                             # a Nessus scanner's port
 _KEEP_EXPORT = 86400                    # as Tenable: chunks can be downloaded for 24 hours
@@ -111,6 +111,8 @@ def _asset(config, dev, when, findings, opened):
     exposure = min(1000, round(worst * 60 + acr * 25 + min(150, len(findings))))
     nothing = dict.fromkeys(("azure_vm_id", "azure_resource_id", "gcp_project_id", "gcp_zone", "gcp_instance_id",
                              "aws_ec2_instance_ami_id", "aws_ec2_instance_id", "agent_uuid", "bios_uuid"))
+    if signed_in and dev["group"] != "real":        # read after signing in; not known of a real machine
+        nothing.update(agent_uuid=_id("tenable-uuid", dev["host"].lower()).replace("-", ""), bios_uuid=_id("bios", dev["host"].lower()))
     cloud = dict.fromkeys(("aws_owner_id", "aws_availability_zone", "aws_region", "aws_vpc_id", "aws_ec2_instance_group_name",
                            "aws_ec2_instance_state_name", "aws_ec2_instance_type", "aws_subnet_id", "aws_ec2_product_code",
                            "aws_ec2_name", "mcafee_epo_guid", "mcafee_epo_agent_guid", "servicenow_sysid", "bigfix_asset_id"))
@@ -319,12 +321,13 @@ def _plugin(dev, number, group, d):
     return out
 
 
-def _findings(asset, dev, when, findings, opened, want):
+def _findings(asset, dev, when, findings, opened, want, domain=None):
     """The findings of one asset, as in the vulnerability export."""
     who = {"device_type": asset["system_types"][0], "uuid": asset["id"], "ipv4": dev["ip"], "network_id": _NETWORK, "tracked": True,
            "fqdn": (asset["fqdns"] or [None])[0], "hostname": (asset["hostnames"] or [dev["ip"]])[0],
            "ipv6": (asset["ipv6s"] or [None])[0], "mac_address": (asset["mac_addresses"] or [None])[0],
-           "netbios_name": (asset["netbios_names"] or [None])[0], "operating_system": asset["operating_systems"],
+           "netbios_name": (asset["netbios_names"] or [None])[0], "bios_uuid": asset["bios_uuid"],
+           "netbios_workgroup": domain if asset["netbios_names"] and dev["group"] != "real" else None, "operating_system": asset["operating_systems"],
            "last_authenticated_results": asset["last_authenticated_scan_date"],
            "last_unauthenticated_results": None if asset["last_authenticated_scan_date"] else asset["last_seen"]}
     who = {k: v for k, v in who.items() if v not in (None, [])}
@@ -366,7 +369,8 @@ def build(config, kind, body, now=None):
         if kind == "assets" and when + 1500 >= since:
             per_asset.append([asset])
         elif kind == "vulns" and when + 1200 >= since and "OPEN" in states and findings:
-            per_asset.append(_findings(asset, dev, when, findings, opened, body))
+            per_asset.append(_findings(asset, dev, when, findings, opened, body,
+                                       resolver.internal_domain(config).split(".")[0].upper()))
     size = max(1, int(body.get("num_assets" if kind == "vulns" else "chunk_size") or 50))
     return [[x for part in per_asset[i:i + size] for x in part] for i in range(0, len(per_asset), size)]
 

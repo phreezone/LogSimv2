@@ -361,7 +361,8 @@ def _asset_row(config, dev, when, findings):
         "fact_asset_scan.aggregated_credential_status_id": 4 if signed_in else 1,
         "dim_aggregated_credential_status.aggregated_credential_status_description":
             "All credentials successful" if signed_in else "No credentials supplied",
-        "asset hosts": _json([{"source_type_id": "D", "description": "DNS"} if host else {"source_type_id": "-", "description": "N/A"}]),
+        "asset hosts": _json([{"source_type_id": "D", "description": "DNS"} if host else {"source_type_id": "-", "description": "N/A"}]
+                             + ([{"source_type_id": "N", "description": "NetBIOS"}] if os_["family"] == "Windows" and dev["group"] != "real" else [])),
         "fact_asset_scan.vulnerabilities": len(findings)})
     return row
 
