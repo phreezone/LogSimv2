@@ -231,8 +231,11 @@ The data arrives in `tenable_io_assets_raw` and `tenable_io_vulnerabilities_raw`
 - All assets come with every fetch, but the integration asks only for findings of the last 3 days. A simulated
   device is scanned once a week, so its findings appear after its next scan. Real assets are there at once.
 - A fixed CVE is no longer in the exports; the integration does not ask for fixed ones.
-- Plugin numbers are LogSim's own, made from the CVE and above Tenable's range. One plugin covers one CVE.
-- VPR and the CVSS details are worked out from the base score and can differ from the published ones. EPSS,
+- Plugin numbers are LogSim's own and above Tenable's range. One plugin covers all CVEs that the same update fixes:
+  a product's new version, or Microsoft's updates of one month.
+- Findings name the product (CPE), installed and fixed version, path, evidence and solution. On a real asset all of
+  that is what the tenant's own scanners recorded; what they did not record is left out. EPSS is sent for real assets only.
+- VPR and the CVSS details are worked out from the base score and can differ from the published ones.
   CVSS v4 and Microsoft bulletins are not known and left out, as Tenable does with empty fields.
 
 ## As Rapid7 InsightVM

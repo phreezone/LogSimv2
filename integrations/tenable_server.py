@@ -35,7 +35,7 @@ import uuid
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if __name__ == "__main__":
     sys.path[:0] = [_ROOT, os.path.join(_ROOT, "modules")]
-from integrations import rapid7_server as r7, real_assets  # noqa: E402
+from integrations import rapid7_server as r7, real_assets, scan_details  # noqa: E402
 from modules import vuln_db, vuln_feed as feed, vuln_scanner as scanner  # noqa: E402
 
 PORT = 8834                             # a Nessus scanner's port
@@ -158,6 +158,92 @@ def _plugin_id(cve):
     return int(year[2:]) * 1_000_000 + int(number) + 100_000_000
 
 
+def _checks(dev, findings):
+    """[(plugin id, finding id, findings, their details)]. As at Tenable one check covers every CVE that the same
+    update fixes: a product's new version, or Microsoft's updates of one month."""
+    groups = {}
+    for f in findings:
+        d = scan_details.describe(f, dev)
+        key = ("microsoft", d["cpe"], f["pub"][:7]) if d["update"] else \
+            ("version", d["cpe"] or d["name"], d["fixed"], d["path"]) if d["fixed"] and not d["distro"] else ("cve", f["cve"])
+        groups.setdefault(key, []).append((f, d))
+    out = []
+    for key, both in groups.items():
+        both.sort(key=lambda x: (-(x[0]["cvss"] or 0), not x[0]["kev"], x[0]["cve"]))       # the worst one leads
+        cves = sorted(f["cve"] for f, _ in both)            # one number always means the same list of CVEs
+        number = _plugin_id(key[1]) if key[0] == "cve" else 400_000_000 + r7._number("plugin", *map(str, key[:3]), *cves, bits=28)
+        out.append((number, _id("finding", dev["host"].lower(), *map(str, key)), [f for f, _ in both], both[0][1]))
+    return out
+
+
+def _title(dev, group, d):
+    """(plugin name, synopsis, solution)."""
+    name, os_name, many = d["name"], dev.get("os_name") or "", len(group) > 1
+    cve, count = group[0]["cve"], "multiple vulnerabilities" if many else "a vulnerability"
+    if d["update"]:
+        when = scan_details.month(group[0])
+        return (f"Security Updates for {name} ({when})", f"The {name} installation on the remote host is missing security updates.",
+                f"Microsoft has released a set of patches for {name}. Apply the security updates of {when} or later.")
+    if d["distro"]:
+        return (f"{os_name} : {name} vulnerability ({cve})", "The remote host is missing a security update.",
+                f"Update the affected {name} packages.")
+    if d["fixed"]:
+        return (f"{name} < {d['fixed']} " + ("Multiple Vulnerabilities" if many else f"Vulnerability ({cve})"),
+                f"The remote host has {name} installed, which is affected by {count}.",
+                d["solution"] or f"Upgrade to {name} version {d['fixed']} or later.")
+    first = re.split(r"(?<=[^.\d])\. |\n", group[0]["text"].strip())[0].rstrip(". ")
+    return (f"{name} {cve}" + (f": {first}" if first and len(first) <= 110 else ""), f"The remote host is affected by a vulnerability in {name}.",
+            d["solution"] or ("Apply the security update from the vendor." if group[0]["package"] else "Contact the vendor for a fixed version."))
+
+
+def _description(group, d):
+    if len(group) == 1:
+        return group[0]["text"]
+    start = (f"The version of {d['name']} installed on the remote host is prior to {d['fixed']}." if not d["update"]
+             else f"The {d['name']} installation on the remote host is missing security updates.")
+    out = f"{start} It is, therefore, affected by multiple vulnerabilities:"
+    for f in group:
+        line = f"\n\n  - {feed._shorten(f['text'], 300)} ({f['cve']})"
+        if len(out) + len(line) > 9000:
+            return out + "\n\nThe CVE list of this plugin names the others too."
+        out += line
+    return out
+
+
+def _output(f, d):
+    lines = [(k, v) for k, v in (("Path", d["path"]), ("Installed version", d["version"]), ("Fixed version", d["fixed"])) if v]
+    if d["version"] and not (d["distro"] and not d["fixed"]):
+        return "\n" + "".join(f"  {k:<18}: {v}\n" for k, v in lines)
+    if d["update"]:
+        return f"\nThe remote host is missing the {scan_details.month(f)} security update for {d['name']}.\n"
+    if d["version"]:
+        return f"\n  Package installed : {d['name']} {d['version']}\n  The {d['distro']} security update for {f['cve']} is not installed.\n"
+    return f"\n{d['seen'] or f['evidence']}\n"
+
+
+def _software(group, d):
+    """Tenable's software_vulns: which program the finding is about. Left out when no version is known."""
+    if not d["version"]:
+        return []
+    kind, maker, product, *edition = (d["cpe"] or "").split(":") + [""] * (3 if not d["cpe"] else 0)
+    out = {"fix_available": bool(d["fixed"] or d["distro"] or d["update"]), "product": d["name"], "version": d["version"],
+           "product_type": "Package" if d["distro"] else "Application", "vulnerabilities": [f["cve"] for f in group],
+           "potential": group[0]["confidence"] != "Confirmed"}
+    if product:
+        out["identifier"] = f"cpe:2.3:{kind}:{maker}:{product}:{d['version'].replace(':', chr(92) + ':')}" + ":*" * 7
+    if d["path"]:
+        out["path"] = d["path"]
+    if d["vendor"]:
+        out["vendor"] = d["vendor"]
+    if re.search("http_server|nginx|tomcat|weblogic", product):
+        out["categories"] = ["WEB"]
+    if d["fixed"]:
+        out["fixes"] = [{"fix_type": "version", "value": d["fixed"]}]
+    if out["potential"]:
+        out["potential_reasons"] = ["Low Fidelity"]
+    return [out]
+
+
 def _temporal(base, exploit, fixed, v3):
     """(score, vector) of the CVSS temporal metrics."""
     names = ("Unproven", "Proof-of-Concept", "Functional", "High")
@@ -170,60 +256,62 @@ def _temporal(base, exploit, fixed, v3):
                    "report_confidence": "Confirmed", "raw": f"E:{e[1][exploit]}/RL:{level}/RC:C"}
 
 
-def _plugin(dev, f):
-    cve, os_name = f["cve"], dev.get("os_name") or ""
+def _plugin(dev, number, group, d):
+    """The check behind a finding. The scores are those of its worst CVE, as at Tenable."""
+    f, os_name = group[0], dev.get("os_name") or ""
+    kev, poc = next((x["kev"] for x in group if x["kev"]), ""), any(x["poc"] for x in group)
+    f = dict(f, kev=kev, poc=poc, ransomware=any(x["ransomware"] for x in group))
+    cve = f["cve"]
     v3, (_, _, impact), v2, (base2, _, _) = r7.cvss(f, r7.whole_system(f, dev))
-    system = f["software"] == "Operating system"
-    maker, product = feed.product(f["key"]).split(":")[1:3] if f["key"] else ("microsoft" if system and "Windows" in os_name else "", "")
-    name = re.sub(r" [\d.]+$", "", "Microsoft Windows" if maker == "microsoft" and (system or product.startswith("windows")) else f["software"])
-    distro = next((d for d in ("Ubuntu", "CentOS", "Red Hat") if d in os_name), None)
-    family = "Windows : Microsoft Bulletins" if maker == "microsoft" else \
-        f"{distro} Local Security Checks" if distro and (f["package"] or f["key"] == "linux_kernel") else \
-        "Databases" if re.search("sql|oracle_database|redis|mongo", product) else \
-        "Web Servers" if re.search("http|tomcat|nginx|iis", product) else "Windows" if "Windows" in os_name else "Misc."
-    fixed = bool(f["fixed"] or f["package"] or maker == "microsoft")
+    product = d["cpe"].split(":")[2] if d["cpe"] else ""
+    family = "Windows : Microsoft Bulletins" if d["update"] else \
+        f"{d['distro']} Local Security Checks" if d["distro"] else \
+        "Databases" if re.search("sql|database_server|redis|mongo", product) else \
+        "Web Servers" if re.search("http|tomcat|nginx|iis", product) else "Windows" if "Windows" in os_name and d["version"] else "Misc."
+    fixed = bool(d["fixed"] or d["distro"] or d["update"] or f["package"])
     exploit = 3 if f["kev"] else 1 if f["poc"] else 0
     pub, base3 = f["pub"], f["cvss"]
     age = (dt.date.today() - scanner._date(pub)).days
     low, high = next(((a, b) for a, b in ((0, 7), (7, 30), (30, 60), (60, 180), (180, 365), (365, 730)) if age <= b), (731, None))
-    first = re.split(r"(?<=[^.\d])\. |\n", f["text"].strip())[0].rstrip(". ")
+    name, synopsis, solution = _title(dev, group, d)
     maturity = ("UNPROVEN", "PROOF_OF_CONCEPT", "FUNCTIONAL", "HIGH")[exploit]
     vpr = round(min(10, 8.9 + (base3 or 5) / 10 if f["kev"] else (base3 or 5) * (.8 if f["poc"] else .6)), 1)
     heat = "HIGH" if f["kev"] else "LOW" if f["poc"] else "VERY_LOW"
-    published = str(scanner._date(pub) + dt.timedelta(days=1 + r7._number("plugin", cve) % 3))
+    published = str(scanner._date(max(x["pub"] for x in group)) + dt.timedelta(days=1 + r7._number("plugin", cve) % 3))
     level = next(w for w, _, at in _LEVEL if (base3 or 5) >= at)
     out = {
         "checks_for_default_account": False, "checks_for_malware": False,
-        "cpe": [f"cpe:/{feed.product(f['key'])}"] if f["key"] else [], "cve": [cve], "cvss_base_score": base2,
+        "cpe": [f"cpe:/{d['cpe']}"] if d["cpe"] else [], "cve": [x["cve"] for x in group], "cvss_base_score": base2,
         "cvss_vector": dict(zip(("access_vector", "access_complexity", "authentication"), (w[x] for w, x in zip(_WORDS2, v2))),
                             **{f"{k}_impact": _WORDS2[3][x] for k, x in zip(("confidentiality", "integrity", "availability"), v2[3:])},
                             raw="/".join(f"{k}:{x}" for k, x in zip(("AV", "AC", "Au", "C", "I", "A"), v2))),
-        "description": f["text"], "exploit_available": exploit > 0, "exploit_framework_canvas": False, "exploit_framework_core": False,
+        "description": _description(group, d), "exploit_available": exploit > 0, "exploit_framework_canvas": False, "exploit_framework_core": False,
         "exploit_framework_d2_elliot": False, "exploit_framework_exploithub": False, "exploit_framework_metasploit": False,
         "exploitability_ease": "Exploits are available" if exploit else "No known exploits are available",
         "exploited_by_malware": bool(f["ransomware"]), "exploited_by_nessus": False, "family": family,
-        "family_id": r7._number("family", family, bits=8), "has_patch": fixed, "id": _plugin_id(cve), "in_the_news": bool(f["kev"]),
-        "name": f"{name} {cve}" + (f": {first}" if first and len(first) <= 110 else ""), "modification_date": _day(published),
-        "publication_date": _day(published), "risk_factor": level, "see_also": [f"https://nvd.nist.gov/vuln/detail/{cve}"],
-        "solution": f"Upgrade to {name} version {f['fixed']} or later." if f["fixed"] else
-        "Apply the security update from the vendor." if fixed else "Contact the vendor for a fixed version.",
-        "synopsis": f"The remote host is affected by a vulnerability in {name}.",
+        "family_id": r7._number("family", family, bits=8), "has_patch": fixed, "id": number, "in_the_news": bool(f["kev"]),
+        "name": name, "modification_date": _day(published),
+        "publication_date": _day(published), "risk_factor": level, "see_also": [("https://msrc.microsoft.com/update-guide/vulnerability/" if d["update"] else "https://nvd.nist.gov/vuln/detail/") + x["cve"]
+                                                  for x in group[:20]],
+        "solution": solution, "synopsis": synopsis,
         "type": "remote" if f["port"] else "local", "unsupported_by_vendor": dev["group"] == "legacy", "version": "1.2",
         "vuln_publication_date": _day(pub), "has_workaround": False, "vendor_unpatched": not fixed,
-        "xrefs": [{"type": "CVE", "id": cve[4:]}],
+        "xrefs": [{"type": "CVE", "id": x["cve"][4:]} for x in group],
         "vpr": {"score": vpr, "updated": _day(published), "cve_id": cve, "vpr_severity": next(w for w, _, at in _LEVEL if vpr >= at).upper(),
                 "exploit_code_maturity": maturity, "on_cisa_kev": bool(f["kev"]), "malware_observations_intensity_last_30": heat,
                 "in_the_news_intensity_last_30": heat,
                 "drivers": {"age_of_vuln": {"lower_bound": low, **({"upper_bound": high} if high else {})},
-                            "exploit_code_maturity": maturity, "cvss_impact_score_predicted": not base3, "cvss3_impact_score": impact,
+                            "exploit_code_maturity": maturity, "cvss_impact_score_predicted": not base3, "cvss3_impact_score": round(impact, 1),
                             "threat_intensity_last28": heat, "threat_sources_last28": ["No recorded events"], "product_coverage": "LOW"}},
-        "ssvc": [{"driver_cve": cve, "exploitation": "active" if f["kev"] else "poc" if f["poc"] else "none",
+        "ssvc": [{"driver_cve": cve, "exploitation": "active" if kev else "poc" if poc else "none",
                   "automatable": v3[0] == "N" and v3[2] == "N" and v3[3] == "N", "technical_impact": "total" if v3[5:] == ("H",) * 3 else "partial"}]}
     out["cvss_temporal_score"], out["cvss_temporal_vector"] = _temporal(base2, exploit, fixed, False)
     if fixed:
         out["patch_publication_date"] = _day(pub)
-    if re.fullmatch(r"\d{4}-\d\d-\d\d", str(f["kev"])):
-        out["xrefs"].append({"type": "CISA-KNOWN-EXPLOITED", "id": f["kev"].replace("-", "/")})
+    for day in sorted({str(x["kev"]) for x in group if re.fullmatch(r"\d{4}-\d\d-\d\d", str(x["kev"]))}):
+        out["xrefs"].append({"type": "CISA-KNOWN-EXPLOITED", "id": day.replace("-", "/")})
+    if f.get("epss") is not None:       # known for real machines only; Tenable gives it in percent
+        out["epss_score"] = round(float(f["epss"]) * 100, 3)
     if base3:
         out["cvss3_base_score"] = base3
         out["cvss3_vector"] = {"access_vector": _WORDS3[0][v3[0]], "access_complexity": _WORDS3[1][v3[1]],
@@ -243,21 +331,23 @@ def _findings(asset, dev, when, findings, opened):
            "last_unauthenticated_results": None if asset["last_authenticated_scan_date"] else asset["last_seen"]}
     who = {k: v for k, v in who.items() if v not in (None, [])}
     out = []
-    for f in findings:
+    for plugin, finding, group, d in _checks(dev, findings):
+        f = group[0]
         level, number = next((w, n) for w, n, at in _LEVEL if (f["cvss"] or 5) >= at)
-        since = dt.datetime.fromisoformat(opened[f["cve"]]["first_found"]).replace(tzinfo=dt.timezone.utc).timestamp() + (when + 1200) % 86400
+        first = min(opened[x["cve"]]["first_found"] for x in group)
+        since = dt.datetime.fromisoformat(first).replace(tzinfo=dt.timezone.utc).timestamp() + (when + 1200) % 86400
         port = int(f["port"] or 0)
-        text = f"\n  Installed version : {f['version']}\n" + (f"  Fixed version     : {f['fixed']}\n" if f["fixed"] else "") \
-            if f["version"] else f"\n{f['evidence']}\n"
+        software = _software(group, d)
         out.append({
-            "asset": who, "output": text, "plugin": _plugin(dev, f),
+            "asset": who, "output": _output(f, d), "plugin": _plugin(dev, plugin, group, d),
             "port": {"port": port, "protocol": "UDP" if port and r7._protocol(port) == 17 else "TCP",
                      **({"service": _service(port)} if port else {})},
             "scan": {"schedule_uuid": asset["last_schedule_id"], "started_at": _iso(when), "last_scan_target": dev["ip"],
                      "uuid": asset["last_scan_id"]},
             "severity": level, "severity_id": number, "severity_default_id": number, "severity_modification_type": "NONE",
             "first_found": _iso(min(since, when + 1200)), "last_found": _iso(when + 1200), "state": "OPEN",
-            "indexed": _iso(when + 1800), "source": "NESSUS", "finding_id": _id("finding", dev["host"].lower(), f["cve"])})
+            "indexed": _iso(when + 1800), "source": "NESSUS", "finding_id": finding,
+            **({"software_vulns": software} if software else {})})
     return out
 
 

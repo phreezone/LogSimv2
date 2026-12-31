@@ -26,6 +26,7 @@ import csv
 import datetime as dt
 import hashlib
 import hmac
+import html
 import io
 import itertools
 import json
@@ -41,7 +42,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if __name__ == "__main__":
     sys.path[:0] = [_ROOT, os.path.join(_ROOT, "modules")]
-from integrations import real_assets  # noqa: E402
+from integrations import real_assets, scan_details  # noqa: E402
 from modules import resolver, vuln_db, vuln_feed as feed, vuln_scanner as scanner  # noqa: E402
 
 STATE = os.path.join(_ROOT, "state")
@@ -131,6 +132,13 @@ def _last_slot(config, now, server="rapid7_server"):
     return out
 
 
+def _details(dev, when, conf):
+    """{CVE: finding} for everything the device was open to at that scan."""
+    day = dt.datetime.fromtimestamp(when, dt.timezone.utc).date()
+    return {f["cve"]: f for f in scanner.found(dev, dict(conf, report_share={dev["group"]: dict.fromkeys(
+        ("critical", "high", "medium", "low"), 1)}), day)}
+
+
 def last_scans(config, now=None, tool="rapid7"):
     """[(device, when, findings)] of each device's last scan, as every scanner reports it (vuln_db).
     A device the import API reports on too is scanned with that one's scans and only read here;
@@ -150,9 +158,13 @@ def last_scans(config, now=None, tool="rapid7"):
                 found = {f["cve"]: scanner.stored(f) for f in scanner.found(dev, conf, day)}
                 vuln_db.save_scans("live", {host: found}, when, tool)
                 last = {"at": when, "by": tool}
-            findings = []
+            findings, again = [], None
             for cve, kept in sorted(vuln_db.open_findings("live", host).items()):
                 f, about = kept["detail"], feed.about(cve) or {}
+                if not f and dev["group"] != "real":        # reported before details were kept: work them out
+                    if again is None:
+                        again = _details(dev, last["at"], conf)
+                    f = again.get(cve)
                 f = f or {"cve": cve, "key": None, "software": scanner._main_product(dev, dt.date.today(), None, conf).get("product")
                           or "Software", "version": None, "fixed": None, "port": None, "package": False, "patched": None,
                           "confidence": "Confirmed", "evidence": "Affected version found.", "cvss": about.get("cvss") or 0,
@@ -177,9 +189,9 @@ def _v3(av, ac, pr, ui, scope, c, i, a):
     exploit = (8.22 * {"N": .85, "A": .62, "L": .55, "P": .2}[av] * {"L": .77, "H": .44}[ac]
                * {"N": .85, "L": .68 if scope else .62, "H": .5 if scope else .27}[pr] * {"N": .85, "R": .62}[ui])
     if impact <= 0:
-        return 0, round(exploit, 1), 0
+        return 0, round(exploit, 6), 0
     return (math.ceil(round(min(10, (impact + exploit) * (1.08 if scope else 1)) * 10, 4)) / 10,
-            round(exploit, 1), round(impact, 1))
+            round(exploit, 6), round(impact, 6))
 
 
 def cvss(f, whole_system):
@@ -207,7 +219,7 @@ def cvss(f, whole_system):
     exploit = (20 * {"N": 1, "A": .646, "L": .395, "P": .395}[v[0]] * (.35 if v[1] == "H" else .61 if v[3] == "R" else .71)
                * {"N": .704, "S": .56}[login])
     base = max(0, round((.6 * impact + .4 * exploit - 1.5) * 1.176, 1)) if impact else 0
-    impact, exploit = round(min(10, impact), 1), round(min(10, exploit), 1)
+    impact, exploit = round(impact, 6), round(exploit, 6)       # not cut at 10, as Rapid7 does
     v2 = ({"P": "L"}.get(v[0], v[0]), "H" if v[1] == "H" else "M" if v[3] == "R" else "L", login, *harm)
     return v, parts, v2, (min(10, base), exploit, impact)
 
@@ -304,7 +316,8 @@ def _asset_row(config, dev, when, findings):
     software, services = [], []
     for sw in scanner._software(dev):
         kind, maker, product = feed.product(sw["key"]).split(":")[:3]
-        version = scanner._version(sw, scanner._patch_date(dev, sw, day, tiers, conf)) or ""
+        version = (scanner._version(sw, scanner._patch_date(dev, sw, day, tiers, conf))
+                   or scan_details.packaged_version(dev, sw["key"]) or "")
         if sw.get("app") and signed_in:
             software.append({"Software_ID": _number("software", sw["key"], version), "Fingerprint_source_ID": 2,
                              "Vendor": scanner._MAKER.get(maker, maker.title()), "Family": product.replace("_", " ").title(), "Name": sw["name"],
@@ -313,6 +326,12 @@ def _asset_row(config, dev, when, findings):
         if sw.get("port") and int(sw["port"]) not in [s["port"] for s in services]:
             services.append({"service_id": _number("service", sw["port"], bits=9), "protocol": _protocol(sw["port"]), "port": int(sw["port"]),
                              "service_fingerprint_id": _number("fingerprint", sw["key"], version), "certainty": 1.0})
+    for d in (scan_details.describe(f, dev) for f in findings if dev["group"] == "real" and f["version"]):
+        cpe, seen = d["cpe"], [(s["Name"], s["Version"]) for s in software]
+        if (d["name"], d["version"]) not in seen:       # of a real machine only what its findings name is known
+            software.append({"Software_ID": _number("software", d["name"], d["version"]), "Fingerprint_source_ID": 2,
+                             "Vendor": d["vendor"] or "Unknown", "Family": d["name"], "Name": d["name"], "Version": d["version"],
+                             "Software_class": "Unknown", "Cpe": f"cpe:/{cpe}:{d['version']}" if cpe else ""})
     tags = dict(t.split(":", 1) for t in dev["tags"] if ":" in t)
     site = tags.get("site") or ("Internal network" if dev["group"] == "real" else "Columbus")
     number = _number("asset", dev["host"].lower())
@@ -352,22 +371,35 @@ _SLUG = {"httpd": "apache-httpd", "http_server": "apache-httpd", "tomcat": "apac
 def _check(dev, f):
     """(Rapid7's name for the check, its title). Theirs are used where they follow from the CVE;
     the rest have the same form."""
-    cve, os_name = f["cve"], dev.get("os_name") or ""
-    name = re.sub(r" [\d.]+$", "", f["software"])
-    if f["key"]:
-        _, maker, product = feed.product(f["key"]).split(":")[:3]
-    else:
-        maker, product = "microsoft" if "Windows" in os_name and f["software"] == "Operating system" else "", name
-    if maker == "microsoft":
-        slug, name = f"msft-{cve}", "Microsoft Windows" if product.startswith(("windows", "Operating")) else name
+    cve, os_name, d = f["cve"], dev.get("os_name") or "", scan_details.describe(f, dev)
+    name = d["name"]
+    _, maker, product = d["cpe"].split(":")[:3] if d["cpe"] else ("", "", name)
+    if d["update"]:
+        slug, name = f"msft-{cve}", "Microsoft Windows" if product.startswith("windows") else name
     elif f["package"] or f["key"] == "linux_kernel":
         distro = "ubuntu" if "Ubuntu" in os_name else "centos_linux" if "CentOS" in os_name else "redhat_linux"
         slug, name = f"{distro}-{cve}", f"{os_name.split(' ')[0] if distro != 'redhat_linux' else 'Red Hat'}: {name}"
     else:
-        own = re.sub(r"[^a-z0-9]+", "-", f"{maker}-{product}".lower()).strip("-")
+        own = re.sub(r"[^a-z0-9]+", "-", (f"{maker}-{product}" if maker != product else product).lower()).strip("-")
         slug = f"{_SLUG.get(product) or own}-{cve}"
     first = re.split(r"(?<=[^.\d])\. |\n", f["text"].strip())[0].rstrip(". ")
     return slug.lower(), f"{name}: {cve}" + (f": {first}" if first and len(first) <= 110 else "")
+
+
+def _proof(dev, f):
+    """What the check saw, in the HTML Rapid7 writes."""
+    d, os_name = scan_details.describe(f, dev), html.escape(dev.get("os_name") or "")
+    where = f"<p>Vulnerable OS: {os_name}<p></p></p>" if os_name else ""
+    if d["update"] and not (d["version"] and d["cpe"].startswith("a:")):
+        return f"<p>{where}<p>The {html.escape(d['name'])} security update of {scan_details.month(f)} is not installed.</p></p>"
+    if f["confidence"] != "Confirmed" or not d["version"]:
+        lines = (d["seen"] or f["evidence"]).split("\n")
+        return f"<p>{where}<p>{'<br/>'.join(html.escape(x) for x in lines)}</p></p>"
+    product = html.escape(f"{d['distro'] + ' ' if d['distro'] else ''}{d['name']} {d['version']}")
+    if f["port"] and not d["distro"] and not d["path"]:
+        return (f"<p><p><ul><li>Running {'HTTPS' if int(f['port']) in (443, 8443) else 'TCP'} service on port {f['port']}</li>"
+                f"<li>Vulnerable version of product found -- {product}</li></ul></p></p>")
+    return f"<p>{where}<p>Vulnerable software installed: {product}{' (' + html.escape(d['path']) + ')' if d['path'] else ''}</p></p>"
 
 
 def _finding_rows(dev, when, findings):
@@ -376,14 +408,15 @@ def _finding_rows(dev, when, findings):
         slug, title = _check(dev, f)
         score, pub = f["cvss"], scanner._date(f["pub"])
         added = pub + dt.timedelta(days=1 + _number("added", f["cve"]) % 3)
-        group = feed.product(f["key"]).split(":")[1] if f["key"] else ""
-        group = scanner._MAKER.get(group, group.title()) or f["software"]
+        d = scan_details.describe(f, dev)
+        group = d["vendor"] or d["name"]
         out.append({
             "asset_id": _number("asset", dev["host"].lower()), "vuln_id": _number("check", slug, bits=31),
             "scan_id": _scan_number(when), "date": _stamp(when + 1200),
             "finding_details_json": _json([{
                 # 2 confirmed, 3 seen from the version, 9 potential
-                "status_id": "9" if f["confidence"] != "Confirmed" else "3" if f["version"] else "2", "proof": f["evidence"],
+                "status_id": "9" if f["confidence"] != "Confirmed" else "3" if d["version"] else "2",
+                "proof": _proof(dev, f),
                 "service_id": _number("service", f["port"], bits=9) if f["port"] else -1,
                 "port": int(f["port"]) if f["port"] else -1, "protocol_id": _protocol(f["port"]) if f["port"] else -1}]),
             "vulnerability_name": slug,
@@ -429,7 +462,7 @@ def _text(value):
     if value is None:
         return ""
     if isinstance(value, float):
-        return f"{value:.2f}".rstrip("0").rstrip(".")
+        return f"{value:.6f}".rstrip("0").rstrip(".")
     return re.sub(r"[\r\n]+", " ", str(value))
 
 

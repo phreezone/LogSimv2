@@ -32,6 +32,7 @@ REFRESH_HOURS = 20
 DEFAULTS = {"enabled": True, "scanners": ["rapid7", "tenable", "import"], "max_assets": 25, "new_assets_per_day": 5,
             "share": 0.8, "max_per_asset": 150, "exclude": []}
 _PLAYED = {"import": "THIRD_PARTY_SCANNER", "rapid7": "RAPID7_INSIGHTVM", "tenable": "TENABLE"}   # finding sources that can be LogSim itself
+_FORM = 2                   # raised when more is kept per finding: known machines are then read again
 _STILL_SEEN_DAYS = 3        # this far behind the same scanner's newest finding on that machine: gone
 _PAGE = 900
 _lock = threading.Lock()
@@ -96,7 +97,8 @@ def _rows(client, machines):
         rows = client.xql_query(
             f'dataset = uvm_findings | filter ({" or ".join(b)}) and vulnerability_id contains "CVE-" and {_real_filter()} '
             "| fields asset_id, vulnerability_id, finding_sources, last_observed, cvss_score, cve_description, published_date, "
-            "has_kev, exploit_level, affected_software, package_version, fix_versions, scan_evidence | limit 1000",
+            "has_kev, exploit_level, affected_software, package_version, fix_versions, scan_evidence, file_path, epss_score "
+            "| limit 1000",
             minutes_back=30 * 1440, limit=1000, timeout=180)
         if len(rows) >= 1000:       # an answer that was cut short must not look like patching
             raise RuntimeError("too many findings in one answer")
@@ -105,17 +107,41 @@ def _rows(client, machines):
     return out
 
 
+def _tidy(text, most=1500):
+    """A recorded text without the line breaks of its layout."""
+    text = "\n".join(re.sub(r"[ \t]+", " ", line).strip() for line in str(text or "").strip().splitlines())
+    return re.sub(r"\n{3,}", "\n\n", text)[:most] or None
+
+
+def _fix(version, fixes):
+    """The version that fixes it. XSIAM lists those of every distribution and release line, so it is
+    the lowest plain one above what is installed."""
+    fixes = [str(f) for f in fixes or [] if re.fullmatch(r"\d[\w.\-+:~]*", str(f))]
+    if not version or not fixes:
+        return None
+    if len(fixes) == 1:         # "161.0-1" is a distribution's build of 161.0
+        return fixes[0] if "-" in version else re.sub(r"(?<=\d)-\d+$", "", fixes[0])
+    later = [f for f in fixes if re.fullmatch(r"\d+(\.\d+)*", f) and feed.compare(f, version) > 0]
+    return min(later, key=lambda f: (feed.version_key(f), len(f)), default=None)
+
+
 def _finding(r):
-    """A finding in the scanners' own form (vuln_scanner.found)."""
+    """A finding in the scanners' own form (vuln_scanner.found), with what the real scanner recorded:
+    path, seen (its evidence), solution, epss, update (a Windows security update fixes it)."""
     seen = r.get("scan_evidence") if isinstance(r.get("scan_evidence"), dict) else {}
-    port = re.fullmatch(r"(?:TCP|UDP):(\d+)", str(seen.get("scan_target") or ""))
+    port = re.fullmatch(r"(?:(?:TCP|UDP):)?(\d+)", str(seen.get("port") or seen.get("scan_target") or ""), re.I)
     name = str(r.get("affected_software") or "").strip()
+    update = name == "OS Package" and any(re.match(r"KB\d", str(f)) for f in r.get("fix_versions") or [])
+    if not name:        # the network scanner names it in a sentence: "jQuery prior to version 1.9.0."
+        said = re.match(r"([\w .+\-/]{2,60}?) (?:before|prior to|through) (?:version )?\d", str(seen.get("affected_software") or "").strip())
+        name = said[1] if said else ""
     name = "Operating system" if not name or name == "OS Package" else name[:120]
-    fixes = [f for f in r.get("fix_versions") or [] if re.fullmatch(r"\d[\w.\-+:~]*", str(f))]
     version, ms = r.get("package_version") or None, r.get("published_date")
-    fixed = fixes[0] if version and len(fixes) == 1 else None
+    fixed = _fix(version, r.get("fix_versions"))
     return {"cve": r["vulnerability_id"], "key": None, "software": name, "version": version, "fixed": fixed,
-            "port": int(port[1]) if port else None, "patched": None, "package": False, "confidence": "Confirmed",
+            "port": int(port[1]) if port else None, "path": r.get("file_path") or None,
+            "seen": _tidy(seen.get("evidence")), "solution": _tidy(seen.get("solution"), 600), "update": update,
+            "epss": r.get("epss_score"), "patched": None, "package": False, "confidence": "Confirmed",
             "evidence": (f"{name}, version {version}, found (installed software list)"
                          + (f"; fixed in {fixed}." if fixed else "; this version is listed as affected.")) if version
             else f"{name}: affected according to the check for this CVE.",
@@ -167,7 +193,7 @@ def refresh(config, log=print, client=None, force=False):
                 return 0
             have = {i: a for i, a in db.real_assets().items() if a["tenant"] == tenant}
             now = time.time()
-            old = {i for i, a in have.items() if now - a["synced"] >= REFRESH_HOURS * 3600}
+            old = {i for i, a in have.items() if now - a["synced"] >= REFRESH_HOURS * 3600 or a.get("form") != _FORM}
             joined = sum(1 for a in have.values() if now - a["joined"] < 86400 * 0.8)
             room = min(int(c["max_assets"]) - len(have), int(c["new_assets_per_day"]) - joined)
             if not (force or old or (room > 0 and not have)):
@@ -191,7 +217,7 @@ def refresh(config, log=print, client=None, force=False):
             return 0
         for i in ask:
             name = seen[i][0] if i in seen else have[i]["name"]
-            info = dict(who[i], name=name, tenant=tenant, share=share[i], findings=_still_open(rows[i]),
+            info = dict(who[i], form=_FORM, name=name, tenant=tenant, share=share[i], findings=_still_open(rows[i]),
                         joined=have[i]["joined"] if i in have else now)
             if i in have or info["findings"]:
                 db.save_real_asset(i, info)
