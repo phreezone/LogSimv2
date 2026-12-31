@@ -52,7 +52,7 @@ DESCRIPTION = ("Simulated vulnerability scan of servers, workstations, IoT and o
 CONFIG_KEY = "vulnerability_scanner_config"
 NATIVE_TRANSPORT = "vuln_api"
 THREAT_ROTATION = False
-XSIAM_VENDOR, XSIAM_PRODUCT = "TENABLE", "Nessus"
+XSIAM_VENDOR, XSIAM_PRODUCT = "GREENBONE", "OpenVAS"     # one XSIAM has no integration of its own for
 
 last_threat_event_time = 0
 

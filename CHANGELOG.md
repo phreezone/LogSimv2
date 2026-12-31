@@ -44,6 +44,7 @@ Notable changes to LogSim, newest first.
 - **Duplicate findings for Exposure Management.** All simulated scanners report the same CVEs on the same
   devices from one record (`state/vuln.db`), and also confirm what the connected tenant's real scanners
   report on its real machines (`integrations/real_assets.py`, `real_assets`).
+- **The import API plays Greenbone OpenVAS**, a scanner XSIAM has no integration of its own for.
 - **Every field of the import API is sent**, including FQDN, MAC address, IPv6 and evidence.
 - **Real attacks told apart from proof of concept.** Every finding states its CVE's exploit status.
 - **Years of missed patches.** Out-of-support machines report every CVE since their last update,

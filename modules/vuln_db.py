@@ -2,7 +2,7 @@
 
 state/vuln.db (SQLite, part of Python) holds each device's LAST SCAN: when it was, and each CVE
 with the day it was first found and the day it was found fixed. A device is scanned once and the
-result kept here; the import API (Tenable) and the Rapid7 console both report from it. So they agree
+result kept here; the import API (Greenbone) and the Rapid7 and Tenable servers all report from it. So they agree
 on what is open, and a patch shows up in both, whatever the CVE lists did in between.
 
 It also keeps the device as it was at that scan, so a report never has to work it out again, and which

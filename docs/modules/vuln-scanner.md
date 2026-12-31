@@ -147,7 +147,7 @@ Every field the API documents is used. The names and addresses are the ones the 
 
 | Field | Content |
 |---|---|
-| `vendor`, `product`, `version` (request) | The scanner, Tenable Nessus; `version` is `product_version` in the config, left out when empty |
+| `vendor`, `product`, `version` (request) | The scanner, Greenbone OpenVAS: XSIAM collects Tenable, Rapid7, Qualys and CrowdStrike through integrations of their own. XSIAM shows the source as "Third Party Scanner" whatever is named here. `version` is `product_version` in the config, left out when empty |
 | `os_name` | The operating system, or what the equipment runs (AXIS OS, HP FutureSmart 5); its model is in `origin_tags` |
 | `description` | NVD's text, up to about 1,000 characters, ending at a whole sentence |
 | `fqdn` | The name the simulated DNS holds, on the shared internal domain |
@@ -179,7 +179,7 @@ XSIAM compares what different tools report on an asset and merges what agrees. T
 CVE on the same machine from more than one tool, so LogSim produces duplicates on purpose.
 
 **Simulated devices.** Each is scanned once and the result is kept in `state/vuln.db` (SQLite, part of
-Python; nothing to install). The import API (Tenable) and the Rapid7 console both report from that
+Python; nothing to install). The import API (Greenbone) and the Rapid7 and Tenable servers all report from that
 record, so they agree on what is open and show a patch from the same scan on. The record also holds the
 device as it was at that scan, so a report is read back, not worked out again.
 

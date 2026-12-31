@@ -149717,9 +149717,9 @@
     "_comment": "Vulnerability scanner (modules/vuln_scanner.py). mode: 'preview' writes each import request to state/vuln_scans/ and sends nothing; 'live' submits to the XSIAM Vulnerability Ingest API, whose findings have no documented delete. CVEs come from NVD and CISA KEV; a timer that starts with LogSim downloads what changed every feed.refresh_hours (modules/vuln_feed.py). report_share applies to high-volume products (Windows, browsers, Office, macOS) on current machines: the share of their CVEs a scan reports, by severity; exploited and newly downloaded ones always. Other software, IoT and legacy machines are reported in full. urgent_share is how likely a device is to rush out the fix for an exploited CVE. restored_systems: each week per_week patched machines get an old copy of a program back, and with it a critical exploited CVE, for that many days. resolve_fixed_issues (live mode only): which fixed findings have their XSIAM issue set to Resolved - Fixed: 'exploited', 'all' or 'off'. patch_tiers.days_behind is a range each device sweeps through, so machines age and get patched as the calendar moves. schedule.enabled spreads the scan over the week: scans_per_day small scans, each device once a week in its own slot; new_legacy_per_week is how many old machines, with thousands of findings each, join per week. workstations is how many of the work laptops and desktops are scanned. coverage is the share of each kind of device a scanner looks after; rapid7_server.devices and tenable_server.devices, when present, are used instead. See docs/modules/vuln-scanner.md.",
     "mode": "preview",
     "transport": "vuln_api",
-    "vendor": "TENABLE",
-    "product": "Nessus",
-    "product_version": "10.8.4",
+    "vendor": "GREENBONE",
+    "product": "OpenVAS",
+    "product_version": "23.54.2",
     "scan_name": "Weekly internal network scan",
     "schedule": {
       "enabled": false,
