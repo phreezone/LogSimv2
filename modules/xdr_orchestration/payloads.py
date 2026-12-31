@@ -36,6 +36,8 @@ import json
 import re
 from typing import Optional
 
+from .handoff import HandoffRef
+
 WILDFIRE_TEST_URL = "http://wildfire.paloaltonetworks.com/publicapi/test/pe"
 WILDFIRE_DROP_DIR = r"C:\Users\Public\Downloads"
 
@@ -47,7 +49,10 @@ _SAFE_URL = re.compile(r"""^(https?|file)://[^'";|&<>`\s]{1,300}$""", re.I)
 
 
 def _q(value) -> str:
-    """PowerShell single-quoted literal (no expansion inside single quotes)."""
+    """PowerShell single-quoted literal (no expansion inside single quotes).
+    A HandoffRef emits a runtime expression resolved from the chain state instead."""
+    if isinstance(value, HandoffRef):
+        return value.ps_expr()
     return "'" + str(value).replace("'", "''") + "'"
 
 
@@ -1052,9 +1057,13 @@ def validate_params(name: str, params: dict) -> Optional[str]:
         if not params.get(k):
             return f"payload '{name}' needs param '{k}'"
     tag = params.get("tag")
+    if isinstance(tag, HandoffRef):
+        return f"payload '{name}' param 'tag' cannot be a hand-off reference"
     if tag is not None and not _SAFE_TAG.match(str(tag)):
         return f"payload tag '{tag}' must be 1-16 lowercase letters/digits"
     url = params.get("url")
+    if isinstance(url, HandoffRef):
+        return f"payload '{name}' param 'url' cannot be a hand-off reference"
     if url is not None and str(url) != "" and not _SAFE_URL.match(str(url)):
         return (f"payload url '{url}' must be an http(s)/file URL with no quotes, "
                 "semicolons, ampersands or whitespace")

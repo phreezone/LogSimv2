@@ -23,10 +23,11 @@ from .stories import (
     Story, get_reference_story, get_intrusion_story, get_quick_story,
     get_lateral_story, get_persistence_story, get_fullchain_story,
     get_story, override_domain, _annotate, story_domains, freshen_domains,
-    DEFAULT_NETWORK_VENDORS,
+    DEFAULT_NETWORK_VENDORS, is_chain_step, chain_actions,
 )
 from . import ledger as _ledger
 from . import policy as _policy
+from .handoff import normalize_params, resolve_handoff_params
 from .timing import resolve_timing
 from .scorecard import build_scorecard
 
@@ -397,64 +398,19 @@ def run_story(all_modules, config, story: Optional[Story] = None, *,
         time.sleep(timing.delay(1.0))
 
     # 6) Steps (filtered by only/skip; delays scaled + jittered by `timing`).
-    total = len(story.steps)
-    for i, step in selected:
-        print(f"\n[XDR] STEP {i}/{total}: {step.narrative}")
-        if step.pre_delay:
-            time.sleep(timing.delay(step.pre_delay))
-
-        # 6a) Fire the real technique: an Atomic test, or a builtin payload
-        #     (payloads.py, e.g. the WildFire test PE) run over the same channel.
-        tech = step.technique
-        input_args = tech.get("input_args") or step.params.get("input_args")
-        builtin = tech.get("executor") == "builtin"
-        builtin_params = {"tag": run_tag}
-        # Per-run cradle egress test: feed the http(s) url to the cradle payload so it
-        # fetches remotely (outputs["remote"] True) and its gated perimeter half fires.
-        if cradle_url and tech.get("payload") == "download_cradle":
-            builtin_params["url"] = cradle_url
-        # Some tests need a target file/tool staged first (e.g. file deletion).
-        if step.prereqs and not builtin:
-            pr = executor.get_prereqs(tech["id"], tech.get("test_numbers"))
-            print(f"    - prereqs {tech['id']}: {'OK' if pr.ok else 'FAIL'} — {pr.detail}")
-            summary["results"].append(pr.to_dict())
-        if builtin:
-            r = executor.run_builtin(tech.get("payload"), tech["id"], builtin_params)
-            print(f"    - payload {tech.get('payload')} ({tech['id']}): "
-                  f"{'OK' if r.ok else 'FAIL'} — {r.detail}")
-        else:
-            r = executor.execute(tech["id"], tech.get("test_numbers"), input_args=input_args)
-            print(f"    - technique {tech['id']} test {tech.get('test_numbers')}: "
-                  f"{'OK' if r.ok else 'FAIL'} — {r.detail}")
-        summary["results"].append(r.to_dict())
-
-        # 6b) Emit the aligned synthetic network events, pinned to identity
-        #     (src_ip + hostname + the real user; egress IP for external modules).
-        #     `ip` mirrors `src_ip` for modules that read `ip` (e.g. Okta client IP).
-        #     A builtin payload's real artifact (file name, SHA-256, URL) is passed
-        #     along so the network log names the very file the box received.
-        outs = getattr(r, "outputs", None) or {}
+    def _emit_network_events(events, outs, step_idx, action_key=None):
+        """Emit synthetic network events for one unit (a step or a chain action)
+        using that unit's builtin outputs for gating/artifact alignment."""
+        outs = outs or {}
         artifact = {k: v for k, v in {"filename": outs.get("file_name"),
                                       "sha256": outs.get("sha256"),
                                       "url": outs.get("url"),
-                                      # A fetched host (e.g. the cradle's remote url)
-                                      # pins the perimeter egress to the real dest.
                                       "domain": outs.get("host"),
-                                      # A created local account (local_account_add) names
-                                      # the aligned 4720/4732 identity events after the
-                                      # very account the technique just made.
                                       "target_user": outs.get("user")}.items() if v}
-        for ne in step.network:
-            # Conditional event: emit only if the real technique took that path this
-            # run (e.g. a cradle run that actually fetched a remote url). A gated-off
-            # event is simply not emitted -- not a skipped vendor, not a miss.
+        for ne in events or []:
             gate = getattr(ne, "only_if_output", None)
             if gate and not outs.get(gate):
                 continue
-            # Identity-plane events (Windows account/logon telemetry) ride the same
-            # rails as the anchors and align the IDENTITY half of the incident, so they
-            # are not gated by the network-vendor checkboxes (which pick FW/proxy/DNS
-            # vendors). Everything else must be a selected vendor.
             if ne.module not in vendors and ne.module not in _IDENTITY_MODULES:
                 k = f"{ne.module}/{ne.event}"
                 summary["vendors_skipped"][k] = summary["vendors_skipped"].get(k, 0) + 1
@@ -464,19 +420,126 @@ def run_story(all_modules, config, story: Optional[Story] = None, *,
                     "hostname": host_name, "user": user}
             ctx = {**base, **artifact, **ne.context}
             summary["emitted"] += _emit(all_modules, ne.module, ne.event, ctx, config, verbose)
-            summary["network_emitted"].setdefault(i, []).append(f"{ne.module}/{ne.event}")
+            tag = f"{ne.module}/{ne.event}"
+            summary["network_emitted"].setdefault(step_idx, []).append(tag)
+            if action_key is not None:
+                summary["network_emitted"].setdefault(action_key, []).append(tag)
 
-        # 6c) Cleanup the technique's artifacts (persistence etc.) so nothing is left
-        #     behind — the creation telemetry already fired during execute().
-        if step.cleanup and builtin:
-            cr = executor.run_builtin(tech.get("payload"), tech["id"], builtin_params,
-                                      action="cleanup")
-            print(f"    - cleanup {tech.get('payload')}: {'OK' if cr.ok else 'FAIL'} — {cr.detail}")
-            summary["results"].append(cr.to_dict())
-        elif step.cleanup:
-            cr = executor.cleanup(tech["id"], tech.get("test_numbers"), input_args=input_args)
-            print(f"    - cleanup {tech['id']}: {'OK' if cr.ok else 'FAIL'} — {cr.detail}")
-            summary["results"].append(cr.to_dict())
+    total = len(story.steps)
+    for i, step in selected:
+        print(f"\n[XDR] STEP {i}/{total}: {step.narrative}")
+        if step.pre_delay:
+            time.sleep(timing.delay(step.pre_delay))
+
+        if is_chain_step(step):
+            actions = chain_actions(step)
+
+            def _chain_params(step_no, action_no, action, payload):
+                params = dict(action.params or {})
+                if not params.get("tag"):
+                    # Per-action isolation: repeated payloads in one chain must not
+                    # share artifact paths. Derived tag stays within
+                    # ^[a-z0-9]{1,16}$ (run_tag is 4 chars; suffix s<step>a<action>).
+                    suffix = f"s{step_no}a{action_no}"
+                    params["tag"] = run_tag[:max(1, 16 - len(suffix))] + suffix
+                # Reversible tamper payloads (firewall/channel/auditpol) hold their
+                # change until chain cleanup; explicit sustain=False opts out.
+                params["__logsim_chain"] = True
+                if cradle_url and payload == "download_cradle":
+                    params["url"] = cradle_url
+                return normalize_params(params)
+
+            specs = []
+            for j, action in enumerate(actions, 1):
+                tech = action.technique or {}
+                payload = tech.get("payload")
+                specs.append({
+                    "payload": payload, "technique_id": tech.get("id"),
+                    "params": _chain_params(i, j, action, payload),
+                    "background": bool(getattr(action, "background", False)),
+                })
+            print(f"    - same-root chain: {len(actions)} builtin action(s) in ONE "
+                  "PowerShell root")
+            action_results = executor.run_builtin_chain(specs, action="execute")
+            outputs_by_index = {}
+            for j, (action, ar) in enumerate(zip(actions, action_results), 1):
+                outputs_by_index[j] = getattr(ar, "outputs", None) or {}
+                tech = action.technique or {}
+                tag = specs[j - 1]["params"].get("tag")
+                summary["results"].append(ar.to_dict())
+                print(f"    - chain [{j}/{len(actions)}] payload {tech.get('payload')} "
+                      f"({tech.get('id')}, tag={tag}): {'OK' if ar.ok else 'FAIL'} - "
+                      f"{ar.detail}")
+                akey = f"{i}.{j}"
+                summary["network_emitted"].setdefault(akey, [])
+                _emit_network_events(action.network, getattr(ar, "outputs", None), i,
+                                     action_key=akey)
+
+            cleanup_actions = [
+                (j, action) for j, action in enumerate(actions, 1)
+                if step.cleanup or getattr(action, "cleanup", False)]
+            if cleanup_actions:
+                cleanup_specs = []
+                for j, action in cleanup_actions:
+                    tech = action.technique or {}
+                    payload = tech.get("payload")
+                    # Resolve hand-off refs from this run's parsed execute outputs so
+                    # cleanup addresses the exact artifact/path the action produced.
+                    cparams = resolve_handoff_params(
+                        _chain_params(i, j, action, payload), outputs_by_index)
+                    cparams.pop("background", None)
+                    cleanup_specs.append({
+                        "payload": payload, "technique_id": tech.get("id"),
+                        "params": cparams})
+                cleanup_results = executor.run_builtin_chain(cleanup_specs,
+                                                             action="cleanup")
+                for (j, action), cr in zip(cleanup_actions, cleanup_results):
+                    tech = action.technique or {}
+                    summary["results"].append(cr.to_dict())
+                    print(f"    - cleanup chain [{j}/{len(actions)}] "
+                          f"{tech.get('payload')}: {'OK' if cr.ok else 'FAIL'} - "
+                          f"{cr.detail}")
+        else:
+            # 6a) Fire the real technique: an Atomic test, or a builtin payload
+            #     (payloads.py, e.g. the WildFire test PE) run over the same channel.
+            tech = step.technique
+            input_args = tech.get("input_args") or step.params.get("input_args")
+            builtin = tech.get("executor") == "builtin"
+            builtin_params = {"tag": run_tag}
+            # Per-run cradle egress test: feed the http(s) url to the cradle payload so it
+            # fetches remotely (outputs["remote"] True) and its gated perimeter half fires.
+            if cradle_url and tech.get("payload") == "download_cradle":
+                builtin_params["url"] = cradle_url
+            # Some tests need a target file/tool staged first (e.g. file deletion).
+            if step.prereqs and not builtin:
+                pr = executor.get_prereqs(tech["id"], tech.get("test_numbers"))
+                print(f"    - prereqs {tech['id']}: {'OK' if pr.ok else 'FAIL'} — {pr.detail}")
+                summary["results"].append(pr.to_dict())
+            if builtin:
+                r = executor.run_builtin(tech.get("payload"), tech["id"], builtin_params)
+                print(f"    - payload {tech.get('payload')} ({tech['id']}): "
+                      f"{'OK' if r.ok else 'FAIL'} — {r.detail}")
+            else:
+                r = executor.execute(tech["id"], tech.get("test_numbers"), input_args=input_args)
+                print(f"    - technique {tech['id']} test {tech.get('test_numbers')}: "
+                      f"{'OK' if r.ok else 'FAIL'} — {r.detail}")
+            summary["results"].append(r.to_dict())
+
+            # 6b) Emit the aligned synthetic network events, pinned to identity
+            #     (src_ip + hostname + the real user; egress IP for external modules).
+            _emit_network_events(step.network, getattr(r, "outputs", None), i)
+
+            # 6c) Cleanup the technique's artifacts (persistence etc.) so nothing is left
+            #     behind — the creation telemetry already fired during execute().
+            if step.cleanup and builtin:
+                cr = executor.run_builtin(tech.get("payload"), tech["id"], builtin_params,
+                                          action="cleanup")
+                print(f"    - cleanup {tech.get('payload')}: {'OK' if cr.ok else 'FAIL'} — {cr.detail}")
+                summary["results"].append(cr.to_dict())
+            elif step.cleanup:
+                cr = executor.cleanup(tech["id"], tech.get("test_numbers"), input_args=input_args)
+                print(f"    - cleanup {tech['id']}: {'OK' if cr.ok else 'FAIL'} — {cr.detail}")
+                summary["results"].append(cr.to_dict())
 
         if step.post_delay:
             time.sleep(timing.delay(step.post_delay))

@@ -28,6 +28,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Optional
 
+from .handoff import normalize_params, resolve_handoff_params
+
 
 # ── Result type ───────────────────────────────────────────────────────────────
 
@@ -92,6 +94,180 @@ def _input_args_to_ps_hashtable(input_args: Optional[dict]) -> str:
         f"{_ps_single_quote(k)} = {_ps_single_quote(v)}" for k, v in input_args.items()
     )
     return "@{ " + pairs + " }"
+
+
+_BACKGROUND_TIMEOUT_MS = 180000  # join guard for a concurrent chain action
+
+
+def compose_builtin_chain_script(actions, action: str = "execute") -> str:
+    """Compose several builtin payload scripts into ONE PowerShell script.
+
+    Every action runs inside its own child scope (`& { ... }`) of the same root
+    powershell.exe process, so every child process an action spawns is anchored under
+    ONE causal root for the endpoint agent. Each action's JSON output is captured
+    per-action and the whole chain is emitted as one compact JSON document on the
+    final line (parseable by payloads.parse_json_line).
+
+    `actions` is a list of action specs:
+        {"payload": "squiblydoo", "technique_id": "T1218.010",
+         "params": {"tag": ...}, "background": False}
+
+    Stateful hand-off: the parsed output of action N is kept in `$__logsim_state`
+    so a later action can consume an output field (`{"from": N, "output": "path"}`,
+    normalized to HandoffRef and emitted as a runtime lookup by `_q`). A background
+    action is started in a same-process PowerShell runspace and joined (with a
+    timeout guard) before the final JSON result is emitted; background runspaces
+    deliberately do not consume hand-off state (validation rejects that).
+    """
+    from .payloads import PAYLOADS
+
+    chunks = [
+        "$ProgressPreference='SilentlyContinue'; $ErrorActionPreference='Continue'\n",
+        "$__logsim_results = @()\n",
+        "$__logsim_state = @{}\n",
+        "$__logsim_entries = @{}\n",
+        "$__logsim_jobs = @()\n",
+        "$__logsim_ref = {\n"
+        "  param([int]$Index, [string]$Field)\n"
+        "  if (-not $__logsim_state.ContainsKey($Index)) { return '' }\n"
+        "  $o = $__logsim_state[$Index]\n"
+        "  if ($null -eq $o) { return '' }\n"
+        "  $p = $o.PSObject.Properties[$Field]\n"
+        "  if ($null -eq $p) { return '' }\n"
+        "  if ($null -eq $p.Value) { return '' }\n"
+        "  return $p.Value\n"
+        "}\n",
+    ]
+    for idx, a in enumerate(actions):
+        payload = a.get("payload")
+        tid = a.get("technique_id") or ""
+        params = normalize_params(a.get("params") or {})
+        spec = PAYLOADS.get(payload)
+        if spec is None:
+            raise ValueError(f"compose_builtin_chain_script: unknown payload {payload!r}")
+        script = spec["cleanup" if action == "cleanup" else "execute"](params)
+        if not script.endswith("\n"):
+            script += "\n"
+        if a.get("background") and action != "cleanup":
+            # Same process, separate runspace: still anchored to the one root
+            # powershell.exe. `& { ... } 2>&1 | Out-String` gives the same capture
+            # shape as the foreground block.
+            wrapped = (
+                "$ProgressPreference='SilentlyContinue'; "
+                "$ErrorActionPreference='Continue'; "
+                "$__logsim_ref = { param($i, $f) '' }\n"
+                "& {\n" + script + "} 2>&1 | Out-String\n"
+            )
+            chunks.append(
+                f"$__logsim_t0_{idx} = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()\n"
+                f"$__logsim_ps_{idx} = [powershell]::Create()\n"
+                f"[void]$__logsim_ps_{idx}.AddScript({_ps_single_quote(wrapped)})\n"
+                f"$__logsim_ar_{idx} = $__logsim_ps_{idx}.BeginInvoke()\n"
+                "$__logsim_jobs += [ordered]@{\n"
+                f"  index = {idx}\n"
+                f"  technique_id = {_ps_single_quote(tid)}\n"
+                f"  payload = {_ps_single_quote(payload)}\n"
+                f"  ps = $__logsim_ps_{idx}\n"
+                f"  ar = $__logsim_ar_{idx}\n"
+                f"  t0 = $__logsim_t0_{idx}\n"
+                f"  timeout_ms = {_BACKGROUND_TIMEOUT_MS}\n"
+                "}\n"
+            )
+            continue
+        chunks.append(
+            "$__logsim_t0 = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()\n"
+            "$__logsim_out = ''\n"
+            "$__logsim_err = ''\n"
+            "try {\n"
+            "  $__logsim_block = {\n"
+            + script +
+            "  }\n"
+            "  $__logsim_out = (& $__logsim_block 2>&1 | Out-String)\n"
+            "} catch { $__logsim_err = [string]$_.Exception.Message }\n"
+            "$__logsim_json = $null\n"
+            "foreach ($__logsim_line in @($__logsim_out -split '\\r?\\n')) {\n"
+            "  $__logsim_t = $__logsim_line.Trim()\n"
+            "  if ($__logsim_t.StartsWith('{') -and $__logsim_t.EndsWith('}')) {\n"
+            "    try { $__logsim_json = $__logsim_t | ConvertFrom-Json } catch {}\n"
+            "  }\n"
+            "}\n"
+            f"$__logsim_state[{idx + 1}] = $__logsim_json\n"
+            f"$__logsim_entries[{idx}] = [ordered]@{{\n"
+            f"  index = {idx}\n"
+            f"  technique_id = {_ps_single_quote(tid)}\n"
+            f"  payload = {_ps_single_quote(payload)}\n"
+            "  output = $__logsim_json\n"
+            "  stdout = $__logsim_out\n"
+            "  error = $__logsim_err\n"
+            "  elapsed_ms = ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - $__logsim_t0)\n"
+            "}\n"
+        )
+
+    if any(a.get("background") and action != "cleanup" for a in actions):
+        chunks.append(
+            "foreach ($__logsim_job in @($__logsim_jobs)) {\n"
+            "  $__logsim_done = $false\n"
+            "  $__logsim_timedout = $false\n"
+            "  try {\n"
+            "    $__logsim_done = $__logsim_job.ar.AsyncWaitHandle.WaitOne("
+            "[int]$__logsim_job.timeout_ms)\n"
+            "  } catch {}\n"
+            "  if (-not $__logsim_done) {\n"
+            "    $__logsim_timedout = $true\n"
+            "    try { $__logsim_job.ps.Stop() } catch {}\n"
+            "  }\n"
+            "  $__logsim_out = ''\n"
+            "  $__logsim_err = ''\n"
+            "  try {\n"
+            "    $__logsim_objs = @($__logsim_job.ps.EndInvoke($__logsim_job.ar))\n"
+            "    $__logsim_out = ($__logsim_objs | Out-String)\n"
+            "    $__logsim_errs = @($__logsim_job.ps.Streams.Error | "
+            "ForEach-Object { [string]$_ })\n"
+            "    if ($__logsim_errs.Count -gt 0) { "
+            "$__logsim_err = ($__logsim_errs -join [Environment]::NewLine) }\n"
+            "  } catch { $__logsim_err = [string]$_.Exception.Message }\n"
+            "  if ($__logsim_timedout) {\n"
+            "    $__logsim_timeout_msg = 'background chain action timed out after ' + "
+            "[string]$__logsim_job.timeout_ms + ' ms'\n"
+            "    if ($__logsim_err) { $__logsim_err = $__logsim_err + '; ' + "
+            "$__logsim_timeout_msg } else { $__logsim_err = $__logsim_timeout_msg }\n"
+            "  }\n"
+            "  $__logsim_json = $null\n"
+            "  foreach ($__logsim_line in @($__logsim_out -split '\\r?\\n')) {\n"
+            "    $__logsim_t = $__logsim_line.Trim()\n"
+            "    if ($__logsim_t.StartsWith('{') -and $__logsim_t.EndsWith('}')) {\n"
+            "      try { $__logsim_json = $__logsim_t | ConvertFrom-Json } catch {}\n"
+            "    }\n"
+            "  }\n"
+            "  $__logsim_job_index = [int]$__logsim_job.index\n"
+            "  $__logsim_state[$__logsim_job_index + 1] = $__logsim_json\n"
+            "  $__logsim_entries[$__logsim_job_index] = [ordered]@{\n"
+            "    index = $__logsim_job_index\n"
+            "    technique_id = $__logsim_job.technique_id\n"
+            "    payload = $__logsim_job.payload\n"
+            "    output = $__logsim_json\n"
+            "    stdout = $__logsim_out\n"
+            "    error = $__logsim_err\n"
+            "    elapsed_ms = ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - "
+            "[long]$__logsim_job.t0)\n"
+            "  }\n"
+            "  try { $__logsim_job.ps.Dispose() } catch {}\n"
+            "}\n"
+        )
+
+    count = len(actions)
+    chunks.append(
+        "$__logsim_results = @()\n"
+        f"for ($__logsim_k = 0; $__logsim_k -lt {count}; $__logsim_k++) {{\n"
+        "  if ($__logsim_entries.ContainsKey($__logsim_k)) { "
+        "$__logsim_results += $__logsim_entries[$__logsim_k] }\n"
+        "}\n"
+        "$__logsim_chain = [ordered]@{ chain = $true; action = "
+        + _ps_single_quote(action)
+        + "; results = $__logsim_results }\n"
+        "$__logsim_chain | ConvertTo-Json -Depth 12 -Compress\n"
+    )
+    return "".join(chunks)
 
 
 # ── Executor backends ─────────────────────────────────────────────────────────
@@ -270,6 +446,113 @@ class WinRMAtomicExecutor:
                           started_at=started, duration_s=time.time() - started,
                           detail=detail, outputs=parsed)
 
+    def _run_script(self, script: str) -> tuple:
+        """Deliver one PowerShell body via file staging (falling back to encoded)."""
+        if self.delivery == "file" and hasattr(self.connection, "run_ps_file"):
+            try:
+                return self.connection.run_ps_file(script, timeout=self.default_timeout)
+            except Exception:
+                return self.connection.run_ps(script, timeout=self.default_timeout)
+        return self.connection.run_ps(script, timeout=self.default_timeout)
+
+    def run_builtin_chain(self, actions, action: str = "execute") -> list:
+        """Run several builtin payloads in ONE root powershell.exe process.
+
+        `actions` is a list of {"payload", "technique_id", "params"} specs. Returns
+        one ExecResult per action, in input order. Invalid specs become failed
+        results without preventing the valid actions from composing. The single root
+        hosts every action in an isolated scope, so endpoint telemetry from all of
+        them shares one causal process tree.
+        """
+        from .payloads import PAYLOADS, parse_json_line, validate_params
+
+        started = time.time()
+        results = [None] * len(actions)
+        valid = []
+        for idx, a in enumerate(actions):
+            payload = a.get("payload")
+            tid = str(a.get("technique_id") or "")
+            params = dict(a.get("params") or {})
+            err_msg = validate_params(payload, params)
+            if err_msg:
+                results[idx] = ExecResult(
+                    executor=self.name, action=action, technique_id=tid, ok=False,
+                    detail=err_msg, command=f"builtin:{payload}")
+            else:
+                valid.append((idx, payload, tid, params, PAYLOADS[payload],
+                              bool(a.get("background"))))
+        if not valid:
+            return results
+
+        script = compose_builtin_chain_script(
+            [{"payload": payload, "technique_id": tid, "params": params,
+              "background": background}
+             for (_idx, payload, tid, params, _spec, background) in valid],
+            action=action)
+        try:
+            rc, out, err = self._run_script(script)
+        except Exception as e:
+            raise ExecutorError(
+                f"{action} builtin chain: WinRM channel error: {e}") from e
+        total_dur = time.time() - started
+
+        killed = rc == 3225419877
+        outer = parse_json_line(out) or {}
+        entries = outer.get("results") if isinstance(outer.get("results"), list) else []
+        by_index = {}
+        for pos, entry in enumerate(entries):
+            if isinstance(entry, dict):
+                by_index[entry.get("index", pos)] = entry
+
+        for pos, (idx, payload, tid, params, spec, background) in enumerate(valid):
+            entry = by_index.get(pos)
+            if killed:
+                results[idx] = ExecResult(
+                    executor=self.name, action=action, technique_id=tid, ok=False,
+                    rc=rc, stdout=out, stderr=err, command=f"builtin:{payload}",
+                    started_at=started, duration_s=total_dur,
+                    detail=("PowerShell host was terminated (rc=3225419877) — the "
+                            "Cortex agent is still preventing, not alerting. Move the "
+                            "endpoint's prevention profiles to Alert/Report mode."))
+                continue
+            if entry is None:
+                reason = (f"chain action produced no result (host rc={rc})"
+                          + (f": {err[:160]}" if err else ""))
+                results[idx] = ExecResult(
+                    executor=self.name, action=action, technique_id=tid, ok=False,
+                    rc=rc, stdout=out, stderr=err, command=f"builtin:{payload}",
+                    started_at=started, duration_s=total_dur, detail=reason)
+                continue
+
+            parsed = entry.get("output")
+            if not isinstance(parsed, dict):
+                parsed = {}
+            raw_stdout = entry.get("stdout") or ""
+            action_error = entry.get("error") or ""
+            elapsed_ms = entry.get("elapsed_ms")
+            dur = (float(elapsed_ms) / 1000.0) if isinstance(elapsed_ms, (int, float)) else total_dur
+            err_text = "\n".join(x for x in (err, action_error) if x)
+            if action == "cleanup":
+                if parsed:
+                    ok = bool(parsed.get("removed", rc == 0))
+                    detail = f"cleanup {'succeeded' if ok else 'failed'} (rc={rc})"
+                else:
+                    ok = bool(rc == 0 and not action_error)
+                    detail = ("cleanup produced no JSON result"
+                              + (f": {action_error[:160]}" if action_error else ""))
+            elif not parsed:
+                if action_error:
+                    ok, detail = False, f"no result from payload: {action_error[:200]}"
+                else:
+                    ok, detail = spec["judge"](rc, parsed)
+            else:
+                ok, detail = spec["judge"](rc, parsed)
+            results[idx] = ExecResult(
+                executor=self.name, action=action, technique_id=tid, ok=ok, rc=rc,
+                stdout=raw_stdout, stderr=err_text, command=f"builtin:{payload}",
+                started_at=started, duration_s=dur, detail=detail, outputs=parsed)
+        return results
+
 
 class DryRunExecutor:
     """No-box backend: logs the intended technique and returns a synthetic OK
@@ -311,7 +594,8 @@ class DryRunExecutor:
     def run_builtin(self, payload, technique_id, params, action="execute"):
         """Record the payload; for wildfire_pe return plausible outputs (file name,
         a placeholder hash) so the paired network events still align in a dry run."""
-        from .payloads import validate_params, wildfire_file_path, WILDFIRE_TEST_URL
+        from .payloads import (validate_params, wildfire_file_path,
+                               WILDFIRE_TEST_URL, WILDFIRE_DROP_DIR)
         err_msg = validate_params(payload, params)
         if err_msg:
             return ExecResult(executor=self.name, action=action, technique_id=technique_id,
@@ -341,8 +625,61 @@ class DryRunExecutor:
             # (gated on created / admin_added, named after this user) emit with no box.
             res.outputs = {"user": f"logsim{params['tag']}", "created": True,
                            "admin_added": True, "dry_run": True}
+        elif payload == "certutil_urlcache" and action == "execute":
+            # Model the loopback-only download: the same concrete artifact path and
+            # a deterministic shape for the sha256 the real payload reports, so a
+            # later staged_exec hand-off resolves and validates with no box.
+            import hashlib
+            tag = params["tag"]
+            path = WILDFIRE_DROP_DIR + "\\" + f"logsim-{tag}-urlcache.cmd"
+            body = (f"@echo off\r\necho logsim-urlcache-{tag}>"
+                    f"\"{WILDFIRE_DROP_DIR}\\logsim-{tag}-urlcache.marker\"\r\n"
+                    "exit /b 0\r\n").encode("ascii")
+            sha = hashlib.sha256(body).hexdigest()
+            marker = WILDFIRE_DROP_DIR + "\\" + f"logsim-{tag}-urlcache.marker"
+            res.outputs = {"technique": "certutil_urlcache", "path": path,
+                           "out": path, "file_name": path.rsplit("\\", 1)[-1],
+                           "marker": marker,
+                           "url": f"http://127.0.0.1:0/logsim-{tag}.cmd",
+                           "bytes": len(body), "sha256": sha,
+                           "expected_sha256": sha, "downloaded": True,
+                           "hash_match": True, "served": 2, "local": True,
+                           "dry_run": True}
+        elif payload == "staged_exec" and action == "execute":
+            src = params.get("path")
+            expected = params.get("sha256") or ""
+            marker = params.get("marker")
+            if not isinstance(marker, str) or not marker:
+                marker = (WILDFIRE_DROP_DIR + "\\" +
+                          f"logsim-{params['tag']}-staged-exec.marker")
+            is_str = isinstance(src, str) and bool(src)
+            res.outputs = {"technique": "staged_exec",
+                           "path": src if is_str else "",
+                           "marker": marker,
+                           "source_exists": is_str,
+                           "expected_sha256": str(expected) if isinstance(expected, str) else "",
+                           "executed": is_str, "hash_match": is_str,
+                           "marker_created": is_str,
+                           "exit_code": 0 if is_str else None,
+                           "dry_run": True}
         res.command = f"builtin:{payload}"
         return res
+
+    def run_builtin_chain(self, actions, action="execute"):
+        """Dry-run a composed chain: one synthetic result per action, resolving any
+        hand-off references from earlier synthetic outputs in this chain so the
+        same artifact path/hash flows action-to-action as it does on a box."""
+        outputs_by_index = {}
+        results = []
+        for idx, a in enumerate(actions, 1):
+            params = resolve_handoff_params(dict(a.get("params") or {}),
+                                            outputs_by_index)
+            res = self.run_builtin(a.get("payload"),
+                                   str(a.get("technique_id") or ""),
+                                   params, action=action)
+            outputs_by_index[idx] = res.outputs or {}
+            results.append(res)
+        return results
 
 
 # ── Factory ───────────────────────────────────────────────────────────────────

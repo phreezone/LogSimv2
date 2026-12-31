@@ -64,16 +64,35 @@ def _sent(network, vendors):
     return [ne for ne in (network or []) if ne.module in vendors]
 
 
-def _emitted(network, idx, emitted_map):
-    """The step's network events ACTUALLY emitted this run (orchestrator's
+def _units(step):
+    """[(chain_action_index_or_None, unit)] for a step. A chain step contributes each
+    of its ChainActions as its own expectation-bearing unit; a normal step contributes
+    itself."""
+    from .stories import is_chain_step
+    if is_chain_step(step):
+        return list(enumerate(getattr(step, "chain", None) or [], 1))
+    return [(None, step)]
+
+
+def _emitted(network, idx, emitted_map, action_key=None):
+    """The unit's network events ACTUALLY emitted this run (orchestrator's
     summary["network_emitted"]). When emitted_map is None (summaries from before it
     was recorded, or a static manifest with no run) fall back to all of them, so the
     old vendor-only path is unchanged. JSON round-trips int keys to str, so accept
-    both. A conditional event gated off (only_if_output) is absent here, so it is
-    neither an expectation nor a miss."""
+    both. For a chain action, prefer its composite "<step>.<action>" key when present
+    (falls back to the step aggregate for older/rebuilt summaries). A conditional
+    event gated off (only_if_output) is absent here, so it is neither an expectation
+    nor a miss."""
     if emitted_map is None:
         return network
-    allowed = set(emitted_map.get(idx) or emitted_map.get(str(idx)) or [])
+    allowed = None
+    if action_key is not None:
+        if action_key in emitted_map:
+            allowed = set(emitted_map.get(action_key) or [])
+        elif str(action_key) in emitted_map:
+            allowed = set(emitted_map.get(str(action_key)) or [])
+    if allowed is None:
+        allowed = set(emitted_map.get(idx) or emitted_map.get(str(idx)) or [])
     return [ne for ne in (network or []) if f"{ne.module}/{ne.event}" in allowed]
 
 
@@ -89,25 +108,30 @@ def collect_expectations(story, selected_steps: Optional[List[int]] = None,
                              the real technique. A miss is an endpoint-detection gap.
       needles  alternates of the ONE alert (any match counts the detection once).
       emitted  for network rows, the "module/event"s that carry the signal.
-    Network rows are derived from each step's emitting modules (expectations.py);
-    endpoint rows come from step.expected_alerts (TECHNIQUE_CATALOG by default).
-    Limited to `selected_steps` (1-based) so a partial run is scored on what it fired."""
+    Network rows are derived from each step's (or chain action's) emitting modules
+    (expectations.py); endpoint rows come from expected_alerts (TECHNIQUE_CATALOG by
+    default). Limited to `selected_steps` (1-based) so a partial run is scored on what
+    it fired."""
     from .expectations import network_detections
     out = []
     for idx, step in _selected(story, selected_steps):
-        tech = (step.technique or {}).get("id")
-        mitre = getattr(step, "mitre", None) or {}
-        base = {"step": idx, "narrative": step.narrative,
-                "technique_id": tech, "mitre": mitre}
-        endpoint = list(getattr(step, "expected_alerts", None) or [])
-        if endpoint:
-            out.append({**base, "source": "endpoint",
-                        "label": mitre.get("technique") or tech or endpoint[0],
-                        "needles": endpoint, "emitted": []})
-        net = _emitted(_sent(getattr(step, "network", None), vendors), idx, emitted_map)
-        detections, _ = network_detections(net)
-        for d in detections:
-            out.append({**base, "source": "network", **d})
+        for j, unit in _units(step):
+            tech = (unit.technique or {}).get("id")
+            mitre = getattr(unit, "mitre", None) or {}
+            base = {"step": idx,
+                    "narrative": getattr(unit, "narrative", "") or step.narrative,
+                    "technique_id": tech, "mitre": mitre}
+            endpoint = list(getattr(unit, "expected_alerts", None) or [])
+            if endpoint:
+                out.append({**base, "source": "endpoint",
+                            "label": mitre.get("technique") or tech or endpoint[0],
+                            "needles": endpoint, "emitted": []})
+            akey = f"{idx}.{j}" if j is not None else None
+            net = _emitted(_sent(getattr(unit, "network", None), vendors), idx,
+                           emitted_map, akey)
+            detections, _ = network_detections(net)
+            for d in detections:
+                out.append({**base, "source": "network", **d})
     return out
 
 
@@ -118,9 +142,12 @@ def untracked_emissions(story, selected_steps: Optional[List[int]] = None,
     from .expectations import network_detections
     out = []
     for idx, step in _selected(story, selected_steps):
-        net = _emitted(_sent(getattr(step, "network", None), vendors), idx, emitted_map)
-        for tag in network_detections(net)[1]:
-            out.append({"step": idx, "emitted": tag})
+        for j, unit in _units(step):
+            akey = f"{idx}.{j}" if j is not None else None
+            net = _emitted(_sent(getattr(unit, "network", None), vendors), idx,
+                           emitted_map, akey)
+            for tag in network_detections(net)[1]:
+                out.append({"step": idx, "emitted": tag})
     return out
 
 
@@ -251,8 +278,9 @@ def run_markers(story, summary: dict, identity: dict) -> dict:
     for d in (summary.get("run_domains") or {}).values():
         if d:
             domains.add(_lower(d))
+    from .stories import step_network_events
     for _idx, step in _selected(story, summary.get("selected_steps")):
-        for ne in getattr(step, "network", None) or []:
+        for ne in step_network_events(step):
             d = (getattr(ne, "context", None) or {}).get("domain")
             if d:
                 domains.add(_lower(d))

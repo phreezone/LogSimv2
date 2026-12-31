@@ -39,9 +39,33 @@ class NetworkEvent:
 
 
 @dataclass
+class ChainAction:
+    """One builtin payload inside a same-root chain step.
+
+    `technique` uses the same shape as `Step.technique`, e.g.
+        {"id": "T1218.010", "executor": "builtin", "payload": "squiblydoo"}
+    Every action in a chain is composed into ONE PowerShell script and executed by
+    a single root powershell.exe, so all spawned children share one causal process
+    tree in Cortex XDR. Chain actions are builtin payloads only (fixed, reviewed
+    scripts with explicit cleanup and JSON output)."""
+    technique: dict = field(default_factory=dict)
+    narrative: str = ""
+    params: dict = field(default_factory=dict)
+    network: List[NetworkEvent] = field(default_factory=list)
+    expected_alerts: List[str] = field(default_factory=list)
+    mitre: dict = field(default_factory=dict)
+    cleanup: bool = False
+    # Start this action in a same-process runspace and continue with the next
+    # actions immediately; joined (with a timeout guard) before chain results are
+    # emitted. Used for overlapping telemetry (e.g. packet capture during later
+    # actions). Background actions cannot consume hand-off references.
+    background: bool = False
+
+
+@dataclass
 class Step:
     narrative: str
-    technique: dict                       # {"id","test_numbers","executor"?, "input_args"?}
+    technique: dict = field(default_factory=dict)  # {"id","test_numbers","executor"?, "input_args"?}
     params: dict = field(default_factory=dict)      # shared per-step vars (dest/port/app/domain/url)
     network: List[NetworkEvent] = field(default_factory=list)
     # ENDPOINT detection expectation: alert-name substrings that are ALTERNATES of the
@@ -56,6 +80,69 @@ class Step:
     cleanup: bool = False                 # run the atomic's -Cleanup after the step (persistence etc.)
     pre_delay: float = 0.0
     post_delay: float = 2.0
+    # Same-root multi-step chain: when non-empty this Step is a chain container and
+    # `technique` is ignored. All actions execute in one PowerShell root process.
+    chain: List[ChainAction] = field(default_factory=list)
+
+
+def is_chain_step(step) -> bool:
+    """True when `step` is a same-root chain container (has >=1 ChainAction)."""
+    return bool(getattr(step, "chain", None))
+
+
+def chain_actions(step) -> List[ChainAction]:
+    """The ChainActions of a chain step, else []."""
+    return list(getattr(step, "chain", None) or [])
+
+
+def step_technique_specs(step) -> list:
+    """Every technique declaration carried by a step: the ChainActions' techniques
+    for a chain step, else the step's single technique (as a 1-item list)."""
+    if is_chain_step(step):
+        return [a.technique or {} for a in step.chain]
+    return [step.technique or {}]
+
+
+def step_network_events(step) -> list:
+    """Every network event a step can emit: the aggregate of its ChainActions for a
+    chain step, else the step's own list."""
+    if is_chain_step(step):
+        out = []
+        for a in step.chain:
+            out.extend(a.network or [])
+        return out
+    return list(step.network or [])
+
+
+def _domain_units(step):
+    """The objects that own params/network/technique for domain rewriting: a chain
+    step's actions, else the step itself."""
+    if is_chain_step(step):
+        return list(step.chain)
+    return [step]
+
+
+def chain_action(technique_id: str, payload: str, narrative: str = "", *,
+                 cleanup: bool = False, params: Optional[dict] = None,
+                 network=None, expected_alerts=None,
+                 background: bool = False) -> ChainAction:
+    """Convenience builder for a builtin ChainAction inside a Story Step.
+
+    Example:
+        Step("same-root evasion chain", chain=[
+            chain_action("T1036.005", "masquerade_copy", cleanup=True),
+            chain_action("T1218.010", "squiblydoo", cleanup=True),
+        ], cleanup=True)
+    """
+    return ChainAction(
+        technique={"id": technique_id, "executor": "builtin", "payload": payload},
+        narrative=narrative,
+        params=dict(params or {}),
+        network=list(network or []),
+        expected_alerts=list(expected_alerts or []),
+        cleanup=cleanup,
+        background=background,
+    )
 
 
 @dataclass
@@ -207,6 +294,12 @@ TECHNIQUE_CATALOG = {
     # ── Cortex names; tune against the tenant after the first run.
     "T1486":     {"tactic": "Impact", "technique": "Data Encrypted for Impact",
                   "expected_alerts": ["Ransomware", "Encrypt", "Mass", "File Modification", "Behavioral Threat"]},
+    "T1489":     {"tactic": "Impact", "technique": "Service Stop",
+                  # Best-effort names for disabling/stopping Volume Shadow Copy; tune on
+                  # the first tenant run.
+                  "expected_alerts": ["Volume Shadow Copy", "VSS", "Service Stop",
+                                      "Service Disabled", "Backup Service", "sc.exe",
+                                      "Ransomware"]},
     "T1003.002": {"tactic": "Credential Access", "technique": "OS Credential Dumping: Security Account Manager",
                   # Confirmed 2026-11-30: five alerts across three analytics for one reg-save step.
                   "expected_alerts": ["Uncommon sensitive registry hive dump",
@@ -247,10 +340,28 @@ TECHNIQUE_CATALOG = {
                                       "Service Creation", "Persistence"]},
     "T1546.003": {"tactic": "Persistence", "technique": "Event Triggered Execution: WMI Event Subscription",
                   "expected_alerts": ["WMI", "Event Subscription", "Event Consumer", "Persistence", "CommandLineEventConsumer"]},
+    "T1546.007": {"tactic": "Persistence", "technique": "Event Triggered Execution: Netsh Helper DLL",
+                  "expected_alerts": ["Netsh Helper", "Helper DLL", "Netsh", "netsh",
+                                      "LOLBIN", "Persistence"]},
+    "T1546.013": {"tactic": "Persistence", "technique": "Event Triggered Execution: PowerShell Profile",
+                  "expected_alerts": ["PowerShell Profile", "profile.ps1", "Profile",
+                                      "PowerShell", "Persistence"]},
+    "T1553.004": {"tactic": "Defense Evasion", "technique": "Subvert Trust Controls: Install Root Certificate",
+                  "expected_alerts": ["Install Root Certificate", "Root Certificate",
+                                      "Root CA", "Trusted Root", "Certificate Trust"]},
     # ── Atomic-test-backed stages (vetted Red Canary tests run by test number via the
     # ── executor -- no bespoke offensive payloads). Best-effort names; tune per tenant.
     "T1548.002": {"tactic": "Privilege Escalation", "technique": "Abuse Elevation Control Mechanism: Bypass UAC",
                   "expected_alerts": ["UAC", "Bypass User Account", "Fodhelper", "fodhelper", "Elevation", "Auto-elevate"]},
+    # lolbin_elevated_powershell payload. The doc maps the analytic to T1548
+    # (Abuse Elevation Control Mechanism), severity Low, 30-day training ("not observed
+    # in the last 30 days"). Fires on a high/system-integrity LOLBIN (powershell) with
+    # an uncommon command line. sc_service_exec already confirmed this exact name via a
+    # SYSTEM cmd.exe (see T1543.003); this step reproduces it with powershell.exe.
+    "T1548": {"tactic": "Privilege Escalation", "technique": "Abuse Elevation Control Mechanism",
+              "expected_alerts": ["LOLBIN process executed with a high integrity level",
+                                  "high integrity level", "High Integrity",
+                                  "LOLBIN", "Elevation", "Privilege"]},
     "T1036.003": {"tactic": "Defense Evasion", "technique": "Masquerading: Rename System Utilities",
                   "expected_alerts": ["Masquerad", "Rename", "svchost", "LOLBIN", "Suspicious Process Name"]},
     "T1136.001": {"tactic": "Persistence", "technique": "Create Account: Local Account",
@@ -291,7 +402,12 @@ TECHNIQUE_CATALOG = {
     "T1055":     {"tactic": "Defense Evasion", "technique": "Process Injection",
                   "expected_alerts": ["Injection", "CreateRemoteThread", "Remote Thread", "WriteProcessMemory", "Process Injection"]},
     "T1555.004": {"tactic": "Credential Access", "technique": "Credentials from Password Stores: Windows Credential Manager",
-                  "expected_alerts": ["Credential Manager", "cmdkey", "vaultcmd", "Vault", "Credential"]},
+                  "expected_alerts": ["Credential Manager", "cmdkey", "vaultcmd", "Vault", "Credential",
+                                      "DPAPI", "SharpDPAPI", "Hacktool"]},
+    "T1555.003": {"tactic": "Credential Access", "technique": "Credentials from Password Stores: Credentials from Web Browsers",
+                  # SharpChrome is best-effort/catalog-name-free until the first run.
+                  "expected_alerts": ["Browser", "Chrome", "SharpChrome", "Credential",
+                                      "Password Store", "Cookie", "Hacktool"]},
     "T1056.001": {"tactic": "Collection", "technique": "Input Capture: Keylogging",
                   "expected_alerts": ["Keyboard", "Keylog", "Hook", "SetWindowsHookEx", "Input Capture"]},
     "T1546.012": {"tactic": "Persistence", "technique": "Event Triggered Execution: Image File Execution Options Injection",
@@ -383,6 +499,49 @@ TECHNIQUE_CATALOG = {
                   "expected_alerts": ["Malicious Registry Operation - 3774858619",
                                       "Winlogon", "Shell", "Userinit",
                                       "Logon Autostart", "Persistence"]},
+
+    # ── Tranche 8: DPAPI/browser harvest, Kerberos/AD, privilege escalation.
+    # ── Best-effort names; AD/Kerberos/ADCS alerts need a domain-joined lab.
+    "T1558.003": {"tactic": "Credential Access", "technique": "Steal or Forge Kerberos Tickets: Kerberoasting",
+                  "expected_alerts": ["Kerberoast", "Rubeus", "TGS", "Kerberos",
+                                      "Hacktool", "Credential"]},
+    "T1558.004": {"tactic": "Credential Access", "technique": "Steal or Forge Kerberos Tickets: AS-REP Roasting",
+                  "expected_alerts": ["AS-REP", "Roast", "Rubeus", "Kerberos",
+                                      "Hacktool", "Credential"]},
+    "T1550.003": {"tactic": "Lateral Movement", "technique": "Use Alternate Authentication Material: Pass the Ticket",
+                  "expected_alerts": ["Pass the Ticket", "Ticket", "Kerberos",
+                                      "Rubeus", "Hacktool", "Alternate Authentication"]},
+    "T1003.006": {"tactic": "Credential Access", "technique": "OS Credential Dumping: DCSync",
+                  "expected_alerts": ["DCSync", "Mimikatz", "krbtgt", "Credential",
+                                      "Directory Replication", "Hacktool"]},
+    "T1098":     {"tactic": "Persistence", "technique": "Account Manipulation",
+                  "expected_alerts": ["Shadow Credentials", "KeyCredential", "Whisker",
+                                      "Account Manipulation", "Active Directory", "Hacktool"]},
+    "T1649":     {"tactic": "Credential Access", "technique": "Steal or Forge Authentication Certificates",
+                  "expected_alerts": ["ADCS", "Certificate", "Certify", "ESC",
+                                      "Certificate Template", "Hacktool"]},
+    "T1482":     {"tactic": "Discovery", "technique": "Domain Trust Discovery",
+                  "expected_alerts": ["Domain Trust", "Trust Discovery", "nltest",
+                                      "DC List", "Discovery"]},
+    "T1087.002": {"tactic": "Discovery", "technique": "Account Discovery: Domain Account",
+                  "expected_alerts": ["Domain Account", "Account Discovery", "SharpHound",
+                                      "BloodHound", "Active Directory", "LDAP"]},
+    "T1069.002": {"tactic": "Discovery", "technique": "Permission Groups Discovery: Domain Groups",
+                  "expected_alerts": ["Domain Group", "Permission Group", "Group Enumeration",
+                                      "net group", "Domain Admins", "Discovery"]},
+    "T1134.001": {"tactic": "Privilege Escalation", "technique": "Access Token Manipulation: Token Impersonation/Theft",
+                  "expected_alerts": ["Token Impersonation", "Impersonate", "PrintSpoofer",
+                                      "GodPotato", "Named Pipe", "Privilege Escalation",
+                                      "Hacktool"]},
+    "T1068":     {"tactic": "Privilege Escalation", "technique": "Exploitation for Privilege Escalation",
+                  "expected_alerts": ["Privilege Escalation", "Exploit", "GodPotato",
+                                      "Potato", "Token", "Hacktool"]},
+    "T1574.009": {"tactic": "Privilege Escalation", "technique": "Hijack Execution Flow: Path Interception by Unquoted Path",
+                  "expected_alerts": ["Unquoted Service Path", "Unquoted", "Service Path",
+                                      "Path Interception", "ImagePath", "sc.exe"]},
+    "T1574.011": {"tactic": "Privilege Escalation", "technique": "Hijack Execution Flow: Services Registry Permissions Weakness",
+                  "expected_alerts": ["Service Registry", "Registry Permission", "Services",
+                                      "Weak Permission", "Hijack", "Privilege Escalation"]},
 }
 
 
@@ -438,21 +597,28 @@ def panw_equivalents(network) -> List["NetworkEvent"]:
 
 
 def _annotate(story: "Story") -> "Story":
-    """Fill each step's mitre + expected_alerts from TECHNIQUE_CATALOG where the step
-    didn't set them explicitly, and add the step's PAN NGFW network events (unless it
-    already lists some). Idempotent; returns the same story. Every consumer
-    (run_story, list_stories, mitre_coverage) annotates, so steps always carry their
-    ATT&CK mapping without the builders having to repeat it."""
-    for step in story.steps:
-        if step.network and not any(ne.module == PANW_MODULE for ne in step.network):
-            step.network = list(step.network) + panw_equivalents(step.network)
-        tid = (step.technique or {}).get("id")
+    """Fill each step's (or chain action's) mitre + expected_alerts from
+    TECHNIQUE_CATALOG where it wasn't set explicitly, and add the PAN NGFW network
+    events (unless it already lists some). Idempotent; returns the same story. Every
+    consumer (run_story, list_stories, mitre_coverage) annotates, so steps always
+    carry their ATT&CK mapping without the builders having to repeat it."""
+    def _annotate_unit(unit):
+        if unit.network and not any(ne.module == PANW_MODULE for ne in unit.network):
+            unit.network = list(unit.network) + panw_equivalents(unit.network)
+        tid = (unit.technique or {}).get("id")
         cat = TECHNIQUE_CATALOG.get(tid, {})
-        if not step.mitre:
-            step.mitre = {"tactic": cat.get("tactic"), "technique_id": tid,
+        if not unit.mitre:
+            unit.mitre = {"tactic": cat.get("tactic"), "technique_id": tid,
                           "technique": cat.get("technique")}
-        if not step.expected_alerts:
-            step.expected_alerts = list(cat.get("expected_alerts") or [])
+        if not unit.expected_alerts:
+            unit.expected_alerts = list(cat.get("expected_alerts") or [])
+
+    for step in story.steps:
+        if is_chain_step(step):
+            for action in step.chain:
+                _annotate_unit(action)
+        else:
+            _annotate_unit(step)
     return story
 
 
@@ -771,26 +937,73 @@ def get_tamper_story() -> Story:
 # ── P4 scenario stories (recombine builtins + validated Atomic steps) ──────────
 
 def get_ransomware_story() -> Story:
-    """A ransomware kill-chain — Cortex's flagship behavioural detection. Recon →
-    LSASS credential dump (comsvcs) → shadow-copy deletion (inhibit recovery) → a
-    NON-DESTRUCTIVE mass-encryption simulation in a scratch dir with a ransom note.
-    The shadow-delete + mass file rewrite/rename + note is the classic ransomware
-    behaviour the agent flags."""
+    """A full same-root ransomware kill-chain — Cortex's flagship behavioural
+    detection. One powershell.exe root runs: a local loopback certutil delivery whose
+    exact path+sha256 is handed off to staged_exec, an LSASS dump via staged ProcDump,
+    a sustained firewall tamper, shadow-copy deletion, sustained bcdedit recovery
+    disable and VSS backup-service stop, then a NON-DESTRUCTIVE mass-encryption
+    simulation in a scratch dir with a ransom note. The two sustained tamper actions
+    hold their original state until chain cleanup, cleanup restores every change, and
+    the only shadow copy deleted is one the payload created itself."""
+    leak_domain = "ransom-leak-drop.top"
     return Story(
         id="xdr_ransomware",
-        name="XDR Ransomware: recon -> LSASS dump -> shadow-copy deletion -> mass-encryption sim",
-        tactics=["Discovery", "Credential Access", "Impact"],
+        name="XDR Ransomware Chain: loopback delivery -> LSASS dump -> tamper -> recovery/backup -> encryption sim",
+        tactics=["Discovery", "Execution", "Credential Access", "Defense Evasion", "Impact"],
         anchor_dhcp=True, anchor_logon=True,
         steps=[
             Step("Discovery - System Owner/User (whoami).", _wa("T1033")),
-            Step("Credential Access - LSASS MiniDump via comsvcs.dll; cleaned up after.",
-                 _wa("T1003.001", "2"), cleanup=True),
-            Step("Impact - Inhibit System Recovery: create a shadow copy, then delete "
-                 "it with vssadmin /all (only our own copy; net-zero).",
-                 _builtin("T1490", "vss_shadow_delete"), cleanup=True, post_delay=2.0),
-            Step("Impact - Data Encrypted for Impact: simulate mass file encryption in a "
-                 "scratch dir and drop a ransom note (scratch dir only, cleaned up after).",
-                 _builtin("T1486", "ransomware_sim"), cleanup=True, post_delay=3.0),
+            Step(
+                "Impact - same-root ransomware chain: one powershell.exe root runs "
+                "certutil loopback delivery -> hash-verified staged_exec -> ProcDump "
+                "LSASS dump -> sustained firewall disable -> shadow-copy deletion -> "
+                "sustained recovery disable -> sustained VSS backup service stop -> "
+                "mass-encryption simulation with a ransom note; all changes reverted "
+                "and artifacts removed in cleanup.",
+                chain=[
+                    chain_action(
+                        "T1105", "certutil_urlcache",
+                        "certutil -urlcache -f downloads a benign .cmd from a loopback "
+                        "HTTP server.", cleanup=True),
+                    chain_action(
+                        "T1204.002", "staged_exec",
+                        "Verify the handed-off sha256 and execute the downloaded file.",
+                        params={"path": {"from": 1, "output": "path"},
+                                "sha256": {"from": 1, "output": "sha256"},
+                                "marker": {"from": 1, "output": "marker"}},
+                        cleanup=True),
+                    chain_action(
+                        "T1003.001", "procdump_lsass",
+                        "Staged ProcDump dumps LSASS memory; the dump is deleted at once.",
+                        cleanup=True),
+                    chain_action(
+                        "T1562.004", "firewall_disable",
+                        "Disable firewall profiles; original profile state held until "
+                        "chain cleanup.", cleanup=True),
+                    chain_action(
+                        "T1490", "vss_shadow_delete",
+                        "Create our own shadow copy then delete it with vssadmin /all "
+                        "(net-zero).", cleanup=True),
+                    chain_action(
+                        "T1490", "bcdedit_recovery",
+                        "Disable Windows recovery; original setting held until cleanup.",
+                        cleanup=True),
+                    chain_action(
+                        "T1489", "backup_service_stop",
+                        "Disable and stop the Volume Shadow Copy service; original "
+                        "start mode/running state held until cleanup.", cleanup=True),
+                    chain_action(
+                        "T1486", "ransomware_sim",
+                        "Simulate mass encryption in a scratch dir and drop a ransom "
+                        "note; paired with a synthetic exfil leak signal.",
+                        network=[
+                            NetworkEvent("Zscaler Web Gateway", "data_exfil",
+                                         context={"domain": leak_domain}, external=True),
+                            *_fw_egress(leak_domain),
+                        ],
+                        cleanup=True),
+                ],
+                cleanup=True, post_delay=3.0),
         ],
     )
 
@@ -1174,27 +1387,77 @@ def get_fullchain_story() -> Story:
 STORY_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "stories")
 
 
+def _network_from_dict(items) -> List[NetworkEvent]:
+    nets = []
+    for ne in (items or []):
+        nets.append(NetworkEvent(
+            module=ne["module"], event=ne["event"],
+            context=dict(ne.get("context") or {}),
+            external=bool(ne.get("external", False)),
+            only_if_output=ne.get("only_if_output")))
+    return nets
+
+
+def _chain_action_from_dict(cd: dict) -> ChainAction:
+    """Parse one YAML chain action. Accepts either a `technique:` mapping/string
+    (like a step, defaulted to the builtin executor) plus `payload:`, or shorthand
+    `{id, payload}` fields directly on the action."""
+    tech = cd.get("technique") or {}
+    if isinstance(tech, str):
+        tech = {"id": tech}
+    else:
+        tech = dict(tech)
+    if cd.get("id") and not tech.get("id"):
+        tech["id"] = cd["id"]
+    if cd.get("payload") and not tech.get("payload"):
+        tech["payload"] = cd["payload"]
+    tech.setdefault("executor", "builtin")
+    return ChainAction(
+        technique=tech,
+        narrative=cd.get("narrative", ""),
+        params=dict(cd.get("params") or {}),
+        network=_network_from_dict(cd.get("network")),
+        expected_alerts=list(cd.get("expected_alerts") or []),
+        mitre=dict(cd.get("mitre") or {}),
+        cleanup=bool(cd.get("cleanup", False)),
+        background=bool(cd.get("background", False)),
+    )
+
+
 def story_from_dict(d: dict) -> Story:
     """Build a Story (with Steps + NetworkEvents) from a plain dict — the shape a
     YAML file deserializes to. Unknown keys are ignored; sensible defaults fill the
-    rest, so a minimal story file is just id/name/steps."""
+    rest, so a minimal story file is just id/name/steps.
+
+    A step may instead be a same-root chain container: give it a `chain:` list of
+    builtin actions (see _chain_action_from_dict). All of a chain step's actions run
+    inside ONE root powershell.exe process."""
     steps = []
     for sd in (d.get("steps") or []):
+        if sd.get("chain"):
+            chain = [_chain_action_from_dict(cd) for cd in (sd.get("chain") or [])]
+            steps.append(Step(
+                narrative=sd.get("narrative", ""),
+                technique={},
+                params=dict(sd.get("params") or {}),
+                network=_network_from_dict(sd.get("network")),
+                prereqs=bool(sd.get("prereqs", False)),
+                cleanup=bool(sd.get("cleanup", False)),
+                pre_delay=float(sd.get("pre_delay", 0.0)),
+                post_delay=float(sd.get("post_delay", 2.0)),
+                chain=chain,
+            ))
+            continue
         tech = sd.get("technique") or {}
         if isinstance(tech, str):                     # allow `technique: T1033` shorthand
             tech = {"id": tech, "test_numbers": "1", "executor": "winrm_atomic"}
         tech.setdefault("executor", "winrm_atomic")
         tech.setdefault("test_numbers", "1")
-        nets = []
-        for ne in (sd.get("network") or []):
-            nets.append(NetworkEvent(
-                module=ne["module"], event=ne["event"],
-                context=dict(ne.get("context") or {}), external=bool(ne.get("external", False))))
         steps.append(Step(
             narrative=sd.get("narrative", ""),
             technique=tech,
             params=dict(sd.get("params") or {}),
-            network=nets,
+            network=_network_from_dict(sd.get("network")),
             expected_alerts=list(sd.get("expected_alerts") or []),
             mitre=dict(sd.get("mitre") or {}),
             prereqs=bool(sd.get("prereqs", False)),
@@ -1652,7 +1915,437 @@ def get_amsi_bypass_story() -> Story:
     )
 
 
+def get_lolbin_highint_story() -> Story:
+    """Privilege Escalation — "LOLBIN process executed with a high integrity level"
+    (T1548, XDR Agent, Low). Reproduces the elevated "Run as administrator" PowerShell
+    the tenant flagged (powershell.exe at High integrity via a broker), done benignly:
+    a one-shot SYSTEM/HIGHEST scheduled task launches powershell.exe directly with a
+    unique, harmless command line (writes one marker), so the agent sees a LOLBIN at
+    system integrity with an uncommon command line. Task, script and marker are all
+    removed afterwards. Endpoint-only. wip_ payload until a live run confirms the alert."""
+    return Story(
+        id="xdr_lolbin_highint",
+        name="XDR Privilege Escalation: high-integrity LOLBIN (elevated PowerShell)",
+        tactics=["Discovery", "Privilege Escalation"],
+        anchor_dhcp=True, anchor_logon=True,
+        steps=[
+            Step("Discovery — System Owner/User (whoami).", _wa("T1033")),
+            Step("Privilege Escalation — Abuse Elevation Control Mechanism: a SYSTEM "
+                 "scheduled task launches powershell.exe at high integrity with an "
+                 "uncommon (benign) command line; task and artifacts removed after.",
+                 _builtin("T1548", "lolbin_elevated_powershell"),
+                 cleanup=True, post_delay=3.0),
+        ],
+    )
+
+
+def get_lolbin_highint_svc_story() -> Story:
+    """services.exe-parent variant of the high-integrity LOLBIN (T1548). A LocalSystem
+    service whose image is powershell.exe itself, so the service control manager
+    (services.exe) launches powershell.exe at SYSTEM integrity with an uncommon,
+    benign command line. Same detection family the sc_service_exec sibling already
+    confirmed; service and artifacts removed after. Endpoint-only. wip_ until validated."""
+    return Story(
+        id="xdr_lolbin_highint_svc",
+        name="XDR Privilege Escalation: high-integrity LOLBIN via services.exe (PowerShell)",
+        tactics=["Discovery", "Privilege Escalation"],
+        anchor_dhcp=True, anchor_logon=True,
+        steps=[
+            Step("Discovery — System Owner/User (whoami).", _wa("T1033")),
+            Step("Privilege Escalation — Abuse Elevation Control Mechanism: a LocalSystem "
+                 "service runs powershell.exe (parent services.exe) at system integrity "
+                 "with an uncommon benign command line; service removed after.",
+                 _builtin("T1548", "lolbin_svc_powershell"),
+                 cleanup=True, post_delay=3.0),
+        ],
+    )
+
+
+def get_same_root_chain_story() -> Story:
+    """Same-root multi-step chain: masquerading copy -> certutil decode -> runtime C#
+    compile. Unlike the earlier multi-step stories (whose steps each get their own
+    fresh powershell.exe), all three actions here are composed into ONE root
+    powershell.exe script and executed in sequence, so every spawned child process
+    shares one causal root in Cortex XDR. Each action is benign/local (a marker
+    write), prints its own result (marker_created / compiled), and is cleaned up
+    after the chain."""
+    return Story(
+        id="xdr_same_root_chain",
+        name="XDR Same-Root Chain: masquerade -> certutil decode -> csc compile (one PowerShell root)",
+        tactics=["Discovery", "Defense Evasion"],
+        anchor_dhcp=True, anchor_logon=True,
+        steps=[
+            Step("Discovery - System Owner/User (whoami).", _wa("T1033")),
+            Step(
+                "Defense Evasion - same-root chain: one powershell.exe root runs a "
+                "masqueraded cmd.exe copy, certutil decode-and-run, and a runtime C# "
+                "compile; all artifacts cleaned up after.",
+                chain=[
+                    chain_action(
+                        "T1036.005", "masquerade_copy",
+                        "Masquerading: copy cmd.exe to svchost.exe and run it.",
+                        cleanup=True),
+                    chain_action(
+                        "T1140", "certutil_decode",
+                        "Deobfuscate: certutil decodes a staged batch script, then runs it.",
+                        cleanup=True),
+                    chain_action(
+                        "T1027.004", "csc_compile",
+                        "Compile After Delivery: csc compiles a C# marker writer and runs it.",
+                        cleanup=True),
+                ],
+                cleanup=True, post_delay=3.0),
+        ],
+    )
+
+
 # ── Registry ──────────────────────────────────────────────────────────────────
+
+def get_persistence_chain_story() -> Story:
+    """Same-root persistence and trust chain: Registry Run key -> PowerShell profile
+    -> Netsh helper DLL -> self-signed Root CA. All four actions are builtin payloads
+    composed into ONE root powershell.exe, each benign/local, each reporting explicit
+    outcome fields, and each reverted by its own cleanup (the profile is restored and
+    the certificate/helper/keys are removed)."""
+    return Story(
+        id="xdr_persistence_chain",
+        name="XDR Persistence Chain: Run key -> PowerShell profile -> Netsh helper -> Root CA (one root)",
+        tactics=["Discovery", "Persistence", "Defense Evasion"],
+        anchor_dhcp=True, anchor_logon=True,
+        steps=[
+            Step("Discovery - System Owner/User (whoami).", _wa("T1033")),
+            Step(
+                "Persistence - same-root chain: one powershell.exe root writes an HKCU "
+                "Run value, appends the CurrentUserAllHosts PowerShell profile and "
+                "triggers a child powershell.exe, registers a benign netsh helper DLL "
+                "and invokes netsh, then installs and validates a self-signed Root CA; "
+                "all artifacts are removed/reverted in cleanup.",
+                chain=[
+                    chain_action(
+                        "T1547.001", "registry_run_key",
+                        "Registry Run key pointing at a benign marker command.", cleanup=True),
+                    chain_action(
+                        "T1546.013", "powershell_profile_persist",
+                        "PowerShell profile append triggered by a child powershell.exe; "
+                        "profile restored.", cleanup=True),
+                    chain_action(
+                        "T1546.007", "netsh_helper_dll",
+                        "Benign helper DLL registered via netsh add helper, then netsh "
+                        "invoked to load helpers.", cleanup=True),
+                    chain_action(
+                        "T1553.004", "root_ca_install",
+                        "Self-signed Root CA installed and chain-validated.", cleanup=True),
+                ],
+                cleanup=True, post_delay=3.0),
+        ],
+    )
+
+
+def get_handoff_exec_chain_story() -> Story:
+    """Stateful hand-off + repeat isolation in one same-root chain: action 1 uses
+    certutil -urlcache -f against a local loopback HTTP server (no external URL)
+    to write a benign .cmd and reports its exact path + SHA-256; action 2 reads
+    both through `{"from": 1, "output": ...}` hand-off refs, verifies the hash,
+    and executes that exact downloaded file. Actions 3 and 4 repeat the SAME two
+    payloads with their own per-action tags (distinct artifact paths), proving
+    repeated payloads no longer overwrite each other. All artifacts/markers are
+    removed in cleanup and action 2/4 consume resolved paths there too."""
+    return Story(
+        id="xdr_chain_handoff_exec",
+        name="XDR Same-Root Handoff: loopback certutil download -> hash-verified execution (x2)",
+        tactics=["Discovery", "Defense Evasion", "Command and Control", "Execution"],
+        anchor_dhcp=True, anchor_logon=True,
+        steps=[
+            Step("Discovery - System Owner/User (whoami).", _wa("T1033")),
+            Step(
+                "Command and Control / Execution - same-root chain: certutil "
+                "downloads a benign .cmd from a loopback HTTP server and hands its "
+                "path+sha256 to staged_exec, which verifies and runs that exact "
+                "file; the same download->execute pair repeats with per-action tags "
+                "so artifacts stay isolated. Everything is cleaned up after.",
+                chain=[
+                    chain_action(
+                        "T1105", "certutil_urlcache",
+                        "certutil -urlcache -f downloads the loopback payload.",
+                        cleanup=True),
+                    chain_action(
+                        "T1204.002", "staged_exec",
+                        "Verify the handed-off file's sha256 and execute it.",
+                        params={"path": {"from": 1, "output": "path"},
+                                "sha256": {"from": 1, "output": "sha256"},
+                                "marker": {"from": 1, "output": "marker"}},
+                        cleanup=True),
+                    chain_action(
+                        "T1105", "certutil_urlcache",
+                        "Repeat the same payload with a distinct per-action tag.",
+                        cleanup=True),
+                    chain_action(
+                        "T1204.002", "staged_exec",
+                        "Execute the second downloaded file from action 3's outputs.",
+                        params={"path": {"from": 3, "output": "path"},
+                                "sha256": {"from": 3, "output": "sha256"},
+                                "marker": {"from": 3, "output": "marker"}},
+                        cleanup=True),
+                ],
+                cleanup=True, post_delay=3.0),
+        ],
+    )
+
+
+def get_overlap_tamper_chain_story() -> Story:
+    """Concurrent telemetry + sustained tamper window in one same-root chain:
+    firewall_disable applies first and HOLDS its change until chain cleanup;
+    pktmon_capture starts as a background same-process runspace action so its 6 s
+    capture overlaps forced_auth_scf and the two further tamper actions; the
+    event-channel and audit-policy changes also remain in effect until cleanup,
+    which restores each target's captured original state. The background action
+    is joined (with a timeout guard) before the chain emits its results."""
+    return Story(
+        id="xdr_chain_overlap_tamper",
+        name="XDR Same-Root Overlap + Tamper Window: firewall -> concurrent pktmon/forced-auth -> channel/audit hold",
+        tactics=["Discovery", "Defense Evasion", "Credential Access"],
+        anchor_dhcp=True, anchor_logon=True,
+        steps=[
+            Step("Discovery - System Owner/User (whoami).", _wa("T1033")),
+            Step(
+                "Defense Evasion / Credential Access - same-root chain: disable the "
+                "firewall profiles (held until cleanup), start a background 6 s "
+                "pktmon capture that overlaps forced_auth_scf and the event-channel/"
+                "audit-policy holds, then restore every captured original state in "
+                "cleanup and join the background capture.",
+                chain=[
+                    chain_action(
+                        "T1562.004", "firewall_disable",
+                        "Disable firewall profiles; original profile states held "
+                        "until chain cleanup.", cleanup=True),
+                    chain_action(
+                        "T1040", "pktmon_capture",
+                        "Background packet capture (6 s) overlapping later actions.",
+                        cleanup=True, background=True),
+                    chain_action(
+                        "T1187", "forced_auth_scf",
+                        "Forced-authentication .scf processed while capture runs.",
+                        cleanup=True),
+                    chain_action(
+                        "T1562.002", "event_channel_disable",
+                        "Disable PowerShell/Operational channel; original state held "
+                        "until cleanup.", cleanup=True),
+                    chain_action(
+                        "T1562.002", "auditpol_disable",
+                        "Disable Logon auditing; original policy held until cleanup.",
+                        cleanup=True),
+                ],
+                cleanup=True, post_delay=3.0),
+        ],
+    )
+
+
+def get_kerberos_ad_story() -> Story:
+    """Kerberos/Active Directory attack chain in ONE same-root PowerShell chain:
+    staged SharpHound domain collection, nltest domain-trust + DC discovery, net group
+    domain-group enumeration, staged Rubeus kerberoast/asreproast/klist, staged
+    Mimikatz DCSync attempt, Whisker read-only shadow-credential enumeration, and
+    staged Certify ADCS template discovery. Every tool runs read-only (or inspects
+    output in memory only), records an explicit domain-joined flag and fails
+    gracefully off a domain; staged tools report `missing` (judge False) when the
+    Kickstarter did not stage them. SharpHound output is removed in cleanup."""
+    return Story(
+        id="xdr_kerberos_ad",
+        name="XDR Kerberos/AD Chain: SharpHound/trust/group recon -> Kerberoast/AS-REP/ticket -> DCSync/shadow/ADCS",
+        tactics=["Discovery", "Credential Access", "Lateral Movement", "Persistence"],
+        anchor_dhcp=True, anchor_logon=True,
+        steps=[
+            Step("Discovery - System Owner/User (whoami).", _wa("T1033")),
+            Step(
+                "Credential Access / Discovery - same-root Active Directory chain: one "
+                "powershell.exe root runs SharpHound Default collection, nltest trust/"
+                "DC discovery, net group domain-group enumeration, Rubeus kerberoast/"
+                "asreproast/klist, Mimikatz DCSync attempt, Whisker shadow-credential "
+                "enumeration (read-only), and Certify ADCS template discovery; all "
+                "artifacts cleaned up after.",
+                chain=[
+                    chain_action(
+                        "T1087.002", "sharphound_recon",
+                        "Staged SharpHound Default domain collection into a per-tag "
+                        "dir (removed in cleanup).", cleanup=True),
+                    chain_action(
+                        "T1482", "domain_trust_recon",
+                        "nltest domain trust and DC list discovery.", cleanup=True),
+                    chain_action(
+                        "T1069.002", "domain_group_enum",
+                        "net group domain-group enumeration (read-only).", cleanup=True),
+                    chain_action(
+                        "T1558.003", "rubeus_kerberoast",
+                        "Staged Rubeus kerberoast requests TGS hashes (memory only).",
+                        cleanup=True),
+                    chain_action(
+                        "T1558.004", "rubeus_asreproast",
+                        "Staged Rubeus asreproast attempts AS-REP roasting (memory only).",
+                        cleanup=True),
+                    chain_action(
+                        "T1550.003", "rubeus_ticket",
+                        "Staged Rubeus klist enumerates cached Kerberos tickets.",
+                        cleanup=True),
+                    chain_action(
+                        "T1003.006", "mimikatz_dcsync",
+                        "Staged Mimikatz DCSync attempt against krbtgt (memory only).",
+                        cleanup=True),
+                    chain_action(
+                        "T1098", "whisker_shadow_cred",
+                        "Staged Whisker lists msDS-KeyCredentialLink for this computer "
+                        "(read-only shadow-credentials reconnaissance).", cleanup=True),
+                    chain_action(
+                        "T1649", "certify_adcs",
+                        "Staged Certify enumerates vulnerable ADCS certificate "
+                        "templates (read-only).", cleanup=True),
+                ],
+                cleanup=True, post_delay=3.0),
+        ],
+    )
+
+
+def get_uac_fodhelper_story() -> Story:
+    """Standalone Fodhelper UAC bypass with a benign marker child. Writes the HKCU
+    ms-settings Shell\\Open\\command default + DelegateExecute, launches fodhelper.exe
+    so the auto-elevating binary runs the command, then removes the keys and marker
+    in cleanup."""
+    return Story(
+        id="xdr_uac_fodhelper",
+        name="XDR Privilege Escalation: Fodhelper UAC bypass -> benign marker child",
+        tactics=["Discovery", "Privilege Escalation"],
+        anchor_dhcp=True, anchor_logon=True,
+        steps=[
+            Step("Discovery - System Owner/User (whoami).", _wa("T1033")),
+            Step("Privilege Escalation - Abuse Elevation Control Mechanism: HKCU "
+                 "ms-settings Shell\\Open\\command hijack; fodhelper.exe launches the "
+                 "benign marker child; keys and marker removed after.",
+                 _builtin("T1548.002", "fodhelper_uac_bypass"),
+                 cleanup=True, post_delay=3.0),
+        ],
+    )
+
+
+def get_privesc_toolkit_story() -> Story:
+    """Privilege-escalation toolkit in ONE same-root PowerShell chain: alternative
+    auto-elevating UAC bypasses (computerdefaults, sdclt /K, SilentCleanup, and the
+    existing cmstp INF), staged PrintSpoofer/GodPotato token-impersonation attempts
+    (report a caveat unless running in a service-context token; `missing` if not
+    staged), a read-only service-registry ACL scan, and a temporary unquoted
+    service-path create/start/delete test. All registry edits and artifacts are
+    restored immediately and again in cleanup."""
+    return Story(
+        id="xdr_privesc_toolkit",
+        name="XDR Privilege Escalation Toolkit: UAC variants -> token impersonation -> unquoted service path",
+        tactics=["Discovery", "Privilege Escalation", "Persistence"],
+        anchor_dhcp=True, anchor_logon=True,
+        steps=[
+            Step("Discovery - System Owner/User (whoami).", _wa("T1033")),
+            Step(
+                "Privilege Escalation - same-root escalation toolkit: one powershell.exe "
+                "root runs computerdefaults/sdclt/SilentCleanup/cmstp UAC bypass variants, "
+                "staged PrintSpoofer and GodPotato token-impersonation attempts, a "
+                "read-only service-registry ACL scan, and an unquoted service-path "
+                "create/start/delete test; every registry change and artifact is "
+                "restored/removed in cleanup.",
+                chain=[
+                    chain_action(
+                        "T1548.002", "uac_computerdefaults",
+                        "HKCU ms-settings command hijack launched via computerdefaults.exe; "
+                        "key removed immediately and in cleanup.", cleanup=True),
+                    chain_action(
+                        "T1548.002", "uac_sdclt",
+                        "HKCU Folder shell open command hijack launched via sdclt.exe /K; "
+                        "key removed immediately and in cleanup.", cleanup=True),
+                    chain_action(
+                        "T1548.002", "uac_silentcleanup",
+                        "HKCU Environment windir override with the SilentCleanup scheduled "
+                        "task; original windir restored immediately and in cleanup.",
+                        cleanup=True),
+                    chain_action(
+                        "T1218.003", "cmstp_inf",
+                        "cmstp silent INF install whose RunPreSetupCommands spawns cmd "
+                        "(UAC auto-elevation variant); INF/marker removed in cleanup.",
+                        cleanup=True),
+                    chain_action(
+                        "T1134.001", "printspoofer_token",
+                        "Staged PrintSpoofer attempts token impersonation; reports a "
+                        "service-context caveat when not privileged.", cleanup=True),
+                    chain_action(
+                        "T1068", "godpotato_token",
+                        "Staged GodPotato attempts token impersonation; reports a "
+                        "service-context caveat when not privileged.", cleanup=True),
+                    chain_action(
+                        "T1574.011", "service_registry_perms",
+                        "Read-only scan of service registry key ACLs for non-privileged "
+                        "write rights.", cleanup=True),
+                    chain_action(
+                        "T1574.009", "unquoted_service_path",
+                        "Scan existing unquoted service ImagePaths, then create/start/delete "
+                        "a temporary unquoted service with a spaced ImagePath.",
+                        cleanup=True),
+                ],
+                cleanup=True, post_delay=3.0),
+        ],
+    )
+
+
+def get_dpapi_harvest_story() -> Story:
+    """DPAPI + browser credential harvest in ONE same-root PowerShell chain: staged
+    ProcDump grabs LSASS memory (dump deleted at once), staged SharpDPAPI runs its
+    machine triage, staged SharpChrome extracts browser logins (both summarize output
+    in memory only), then cmdkey/vaultcmd enumerate the credential stores, staged 7zr
+    packages benign host data into an encrypted archive (paired with a synthetic
+    exfil DNS tunnel + egress), and cleanup removes the archive/scratch files. The
+    three staged tools report `missing` if the Kickstarter did not stage them."""
+    exfil_domain = "browser-creds-drop.net"
+    return Story(
+        id="xdr_dpapi_harvest",
+        name="XDR DPAPI/Browser Harvest: LSASS -> SharpDPAPI -> SharpChrome -> vault enum -> 7z -> exfil",
+        tactics=["Discovery", "Credential Access", "Collection", "Exfiltration"],
+        anchor_dhcp=True, anchor_logon=True,
+        steps=[
+            Step("Discovery - System Owner/User (whoami).", _wa("T1033")),
+            Step(
+                "Credential Access - same-root DPAPI/browser harvest chain: one "
+                "powershell.exe root dumps LSASS via staged ProcDump, runs staged "
+                "SharpDPAPI machinetriage and SharpChrome logins (output summarized in "
+                "memory), enumerates cmdkey/vaultcmd stores, packages a benign host "
+                "snapshot with staged 7zr, and pairs the archive with a synthetic exfil "
+                "DNS tunnel/egress; all artifacts cleaned up after.",
+                chain=[
+                    chain_action(
+                        "T1003.001", "procdump_lsass",
+                        "Staged ProcDump dumps LSASS memory; the dump is deleted at once.",
+                        cleanup=True),
+                    chain_action(
+                        "T1555.004", "sharpdpapi",
+                        "Staged SharpDPAPI machinetriage harvests DPAPI machine "
+                        "masterkeys/credentials (output inspected in memory only).",
+                        cleanup=True),
+                    chain_action(
+                        "T1555.003", "sharpchrome",
+                        "Staged SharpChrome logins extracts browser login data "
+                        "(output inspected in memory only).", cleanup=True),
+                    chain_action(
+                        "T1555.004", "cred_store_enum",
+                        "cmdkey /list and vaultcmd /listcreds enumerate credential "
+                        "stores (read-only).", cleanup=True),
+                    chain_action(
+                        "T1560.001", "archive_collected",
+                        "Staged 7zr packages a benign host snapshot into a "
+                        "password-protected archive; paired with synthetic exfil.",
+                        network=[
+                            NetworkEvent("Zscaler Web Gateway", "data_exfil",
+                                         context={"domain": exfil_domain}, external=True),
+                            NetworkEvent("Infoblox NIOS", "DNS_TUNNEL"),
+                            *_fw_egress(exfil_domain),
+                        ],
+                        cleanup=True),
+                ],
+                cleanup=True, post_delay=3.0),
+        ],
+    )
+
 
 _STORY_BUILDERS = {
     "xdr_quick":       get_quick_story,
@@ -1688,6 +2381,16 @@ _STORY_BUILDERS = {
     "xdr_service_proxy":      get_service_proxy_story,
     "xdr_comsvcs_lsass":      get_comsvcs_lsass_story,
     "xdr_amsi_bypass":        get_amsi_bypass_story,
+    "xdr_same_root_chain":    get_same_root_chain_story,
+    "xdr_persistence_chain":  get_persistence_chain_story,
+    "xdr_chain_handoff_exec": get_handoff_exec_chain_story,
+    "xdr_chain_overlap_tamper": get_overlap_tamper_chain_story,
+    "xdr_uac_fodhelper":      get_uac_fodhelper_story,
+    "xdr_dpapi_harvest":      get_dpapi_harvest_story,
+    "xdr_kerberos_ad":        get_kerberos_ad_story,
+    "xdr_privesc_toolkit":    get_privesc_toolkit_story,
+    "xdr_lolbin_highint":         get_lolbin_highint_story,
+    "xdr_lolbin_highint_svc":     get_lolbin_highint_svc_story,
 }
 # YAML stories add to / override the built-ins (user-authored canon lives in files).
 _STORY_BUILDERS.update(load_yaml_stories())
@@ -1707,11 +2410,13 @@ def list_stories() -> list:
             "id": s.id,
             "name": s.name,
             "steps": len(s.steps),
-            "techniques": [st.technique["id"] for st in s.steps],
+            "techniques": [t.get("id") for st in s.steps
+                           for t in step_technique_specs(st) if t.get("id")],
             "tactics": list(s.tactics),
             # with the default vendor set (PAN NGFW only)
             "expectations": len(collect_expectations(s, vendors=list(DEFAULT_NETWORK_VENDORS))),
-            "network_vendors": sorted({ne.module for st in s.steps for ne in st.network}),
+            "network_vendors": sorted({ne.module for st in s.steps
+                                       for ne in step_network_events(st)}),
         })
     return out
 
@@ -1724,13 +2429,15 @@ def mitre_coverage() -> dict:
     for sid, build in _STORY_BUILDERS.items():
         s = _annotate(build())
         for st in s.steps:
-            m = st.mitre or {}
-            tac = m.get("tactic") or "Unmapped"
-            tid = m.get("technique_id") or (st.technique or {}).get("id")
-            bucket = tactics.setdefault(tac, {})
-            row = bucket.setdefault(tid, {"technique": m.get("technique"), "stories": []})
-            if s.id not in row["stories"]:
-                row["stories"].append(s.id)
+            units = st.chain if is_chain_step(st) else [st]
+            for unit in units:
+                m = unit.mitre or {}
+                tac = m.get("tactic") or "Unmapped"
+                tid = m.get("technique_id") or (unit.technique or {}).get("id")
+                bucket = tactics.setdefault(tac, {})
+                row = bucket.setdefault(tid, {"technique": m.get("technique"), "stories": []})
+                if s.id not in row["stories"]:
+                    row["stories"].append(s.id)
     # Flatten to a stable, display-friendly structure.
     out = []
     for tac in sorted(tactics):
@@ -1751,27 +2458,30 @@ def override_domain(story: Story, new_domain: str) -> Story:
     if not new_domain:
         return story
     for step in story.steps:
-        old = step.params.get("domain")
-        if old:
-            step.params["domain"] = new_domain
-        ia = step.params.get("input_args")
-        if isinstance(ia, dict) and old:
-            for k, v in list(ia.items()):
-                if isinstance(v, str) and old in v:
-                    ia[k] = v.replace(old, new_domain)
-        for ne in step.network:
-            if ne.context.get("domain"):
-                ne.context = {**ne.context, "domain": new_domain}
+        for unit in _domain_units(step):
+            old = unit.params.get("domain")
+            if old:
+                unit.params["domain"] = new_domain
+            ia = unit.params.get("input_args")
+            if isinstance(ia, dict) and old:
+                for k, v in list(ia.items()):
+                    if isinstance(v, str) and old in v:
+                        ia[k] = v.replace(old, new_domain)
+            for ne in unit.network:
+                if ne.context.get("domain"):
+                    ne.context = {**ne.context, "domain": new_domain}
     return story
 
 
 def story_domains(story: Story) -> list:
-    """Every distinct C2/exfil domain the story uses (step params + network contexts)."""
+    """Every distinct C2/exfil domain the story uses (step/action params + network)."""
     out = []
     for step in story.steps:
-        for d in [step.params.get("domain")] + [ne.context.get("domain") for ne in step.network]:
-            if d and d not in out:
-                out.append(d)
+        for unit in _domain_units(step):
+            for d in ([unit.params.get("domain")]
+                      + [ne.context.get("domain") for ne in unit.network]):
+                if d and d not in out:
+                    out.append(d)
     return out
 
 
@@ -1794,19 +2504,22 @@ def freshen_domains(story: Story, token: str) -> dict:
     Returns {old: new}."""
     mapping = {d: fresh_domain(d, token) for d in story_domains(story)}
     for step in story.steps:
-        d = step.params.get("domain")
-        if d in mapping:
-            step.params["domain"] = mapping[d]
-        for holder in (step.params.get("input_args"), (step.technique or {}).get("input_args")):
-            if isinstance(holder, dict):
-                for k, v in list(holder.items()):
-                    if isinstance(v, str):
-                        for old, new in mapping.items():
-                            v = v.replace(old, new)
-                        holder[k] = v
-        for ne in step.network:
-            if ne.context.get("domain") in mapping:
-                ne.context = {**ne.context, "domain": mapping[ne.context["domain"]]}
+        for unit in _domain_units(step):
+            d = unit.params.get("domain")
+            if d in mapping:
+                unit.params["domain"] = mapping[d]
+            for holder in (unit.params.get("input_args"),
+                           (unit.technique or {}).get("input_args")):
+                if isinstance(holder, dict):
+                    for k, v in list(holder.items()):
+                        if isinstance(v, str):
+                            for old, new in mapping.items():
+                                v = v.replace(old, new)
+                            holder[k] = v
+            for ne in unit.network:
+                if ne.context.get("domain") in mapping:
+                    ne.context = {**ne.context,
+                                  "domain": mapping[ne.context["domain"]]}
     return mapping
 
 
@@ -1818,10 +2531,12 @@ def all_technique_ids() -> list:
     ids = []
     for build in _STORY_BUILDERS.values():
         for st in build().steps:
-            if (st.technique or {}).get("executor") == "builtin":
-                continue
-            if st.technique["id"] not in ids:
-                ids.append(st.technique["id"])
+            for t in step_technique_specs(st):
+                if t.get("executor") == "builtin":
+                    continue
+                tid = t.get("id")
+                if tid and tid not in ids:
+                    ids.append(tid)
     return ids
 
 
@@ -1836,17 +2551,17 @@ def all_atomic_tests() -> list:
     by_id = {}            # id -> list of test-number tokens, in first-seen order
     for build in _STORY_BUILDERS.values():
         for st in build().steps:
-            t = st.technique or {}
-            if t.get("executor") == "builtin":
-                continue
-            tid = t.get("id")
-            if not tid:
-                continue
-            seen = by_id.setdefault(tid, [])
-            for tok in str(t.get("test_numbers") or "1").split(","):
-                tok = tok.strip()
-                if tok and tok not in seen:
-                    seen.append(tok)
+            for t in step_technique_specs(st):
+                if t.get("executor") == "builtin":
+                    continue
+                tid = t.get("id")
+                if not tid:
+                    continue
+                seen = by_id.setdefault(tid, [])
+                for tok in str(t.get("test_numbers") or "1").split(","):
+                    tok = tok.strip()
+                    if tok and tok not in seen:
+                        seen.append(tok)
     return [{"id": tid, "test_numbers": ",".join(toks)} for tid, toks in by_id.items()]
 
 
@@ -1858,9 +2573,9 @@ def all_builtin_payloads() -> list:
     out = []
     for build in _STORY_BUILDERS.values():
         for st in build().steps:
-            t = st.technique or {}
-            if t.get("executor") == "builtin" and t.get("payload") and t["payload"] not in out:
-                out.append(t["payload"])
+            for t in step_technique_specs(st):
+                if t.get("executor") == "builtin" and t.get("payload") and t["payload"] not in out:
+                    out.append(t["payload"])
     return out
 
 

@@ -2,7 +2,7 @@
 
 **Type:** Coordinator / scenario (not a `generate_log` data-source module)
 **Transport:** WinRM to the target box (pywinrm) + LogSim's existing network transports
-**Status:** Phase 4 - 34 stories (33 Python + 1 YAML), 70 builtin payloads and 73 catalogued techniques, validated against a live Cortex-agent box
+**Status:** Phase 4 - 42 stories (41 Python + 1 YAML), 95 builtin payloads and 91 catalogued techniques, validated against a live Cortex-agent box. Stable counts exclude the pre-existing WIP (`lolbin_elevated_powershell`, `lolbin_svc_powershell`, their two `xdr_lolbin_highint*` stories and the `T1548` catalog row); including that WIP the registries hold 44 stories, 97 builtin payloads and 92 catalogued techniques.
 
 Unlike every other module, this one does **not** fake telemetry. It triggers *real* [Atomic Red Team](https://github.com/redcanaryco/invoke-atomicredteam) techniques on a *real* Windows workstation running the **Cortex XDR agent** — so XSIAM's agent-bound **endpoint** behavioral analytics genuinely fire — while LogSim emits **synthetic network logs pinned to that same box's real host/user/IP** and timed around the real activity. XSIAM then stitches endpoint + network into one coherent incident. An XSIAM management-API key can flip the agent between alerting and blocking.
 
@@ -280,7 +280,7 @@ Four multi-step **scenario** stories recombine the builtin palette (all self-con
 
 | id | Chain | New builtin techniques |
 |---|---|---|
-| `xdr_ransomware` | recon → LSASS dump (comsvcs) → **shadow-copy deletion** → **mass-encryption simulation** + ransom note | T1486 `ransomware_sim` (scratch dir only), reuses T1490 |
+| `xdr_ransomware` | same-root chain: loopback `certutil_urlcache` → hash-verified `staged_exec` → ProcDump LSASS dump → **sustained firewall disable** → **shadow-copy deletion** → **sustained recovery disable** → **VSS service stop** → **mass-encryption simulation** + ransom note, paired with synthetic leak-exfil network (`ransom-leak-drop.top`) | T1486 `ransomware_sim` (scratch dir only), T1489 `backup_service_stop`, reuses T1490/T1562.004/T1003.001/T1105/T1204.002 |
 | `xdr_cred_theft` | LOLBin ingress → **Mimikatz** → **SAM/SYSTEM/SECURITY hive dump** → **LaZagne** → HTTP exfil (aligned synthetic net) | T1003.001 `mimikatz`, T1003.002 `sam_hive_dump`, T1555 `lazagne` |
 | `xdr_evasion` | **Squiblydoo** → **mshta** → **MSBuild inline task** → **disable Defender** (reverted) → **clear event log** | T1218.005 `mshta_proxy`, T1127.001 `msbuild_inline`, T1562.001 `disable_defender`, T1070.001 `clear_event_log` |
 | `xdr_persistence_sweep` | Run key → scheduled task (Atomic) → **new service** → **WMI event subscription** → **Startup-folder .lnk** | T1543.003 `new_service`, T1546.003 `wmi_subscription`, T1547.001 `startup_folder` |
@@ -289,9 +289,63 @@ Non-destructive by design: `ransomware_sim` only rewrites files it creates in a 
 
 **Mimikatz and LaZagne** are staged by the Kickstarter (`EXTRA_TOOLS`, GitHub "latest" asset URLs) and run from the staged copy. The agent may quarantine them on download — that's itself a detection — in which case those steps report "not staged" and the LOLBin `sam_hive_dump` still fires. All P4 `expected_alerts` are **best-effort**; tune them against the tenant after the first run.
 
+### Same-root chain steps (one PowerShell root)
+
+A story step can declare a `chain:` of builtin actions instead of a single technique. This is different from the Scenario chains above, whose steps each get a fresh `powershell.exe`: every action in a chain step is composed into **one** PowerShell script and executed by **one** root `powershell.exe`, so all processes the actions spawn share one causal root in Cortex XDR.
+
+`get_same_root_chain_story()` (story id `xdr_same_root_chain`) runs `masquerade_copy` (T1036.005) -> `certutil_decode` (T1140) -> `csc_compile` (T1027.004) under one root. `executor.compose_builtin_chain_script()` concatenates the reviewed payload scripts, each inside its own child script block (`& { ... }`) of the same process, captures each action's JSON output separately, and emits one combined compact JSON line. `WinRMAtomicExecutor.run_builtin_chain()` parses that line into one `ExecResult` per action, preserving each action's `outputs` for gated network events.
+
+Two more stories exercise the chain-native activities from Tranche 7 below in the same one-root model: `get_persistence_chain_story()` (`xdr_persistence_chain`) chains `registry_run_key` (T1547.001) -> `powershell_profile_persist` (T1546.013) -> `netsh_helper_dll` (T1546.007) -> `root_ca_install` (T1553.004), and `get_uac_fodhelper_story()` (`xdr_uac_fodhelper`) runs the standalone `fodhelper_uac_bypass` payload (T1548.002). Every action reports explicit outcome fields, and the chain step's cleanup reverts each action's artifacts.
+
+Two further chain stories exercise stateful hand-off, concurrency, repeated payload isolation and sustained tamper windows:
+
+- `xdr_chain_handoff_exec` (`get_handoff_exec_chain_story`) repeats `certutil_urlcache` (T1105) -> `staged_exec` (T1204.002) twice. Action 1 downloads a benign `.cmd` from a **loopback-only** HTTP server (no external URL), verifies its SHA-256, and reports `path` / `sha256` / `marker`; action 2 consumes those outputs through hand-off refs, verifies the hash, and executes that exact file. Actions 3-4 repeat the same two payloads with distinct per-action tags so artifacts stay isolated; cleanup removes all files/markers and resolves the same refs.
+- `xdr_chain_overlap_tamper` (`get_overlap_tamper_chain_story`) disables firewall profiles (held until cleanup), starts `pktmon_capture` (T1040) as a **background** same-process runspace so its 6 s capture overlaps `forced_auth_scf` (T1187) and the event-channel/audit-policy tamper actions, then restores each target's captured original state in cleanup.
+
+**Stateful hand-off.** A chain action's `params` may reference an output field of an earlier action using `{"from": 1, "output": "path"}` or `handoff(1, "path")`. The composed script keeps each action's parsed JSON in `$__logsim_state` and resolves references at runtime through `$__logsim_ref`; cleanup and dry-run resolve the same references in Python from the execute outputs (so cleanup addresses the exact artifact the action produced). Validation rejects forward/self references, invalid action numbers, unsafe output names, references to/from background actions, and hand-off use for `tag` or `url`.
+
+**Concurrent telemetry.** Set `background=True` on `ChainAction` (or `chain_action(..., background=True)`, or `background: true` in YAML) to start an action in a same-process `[powershell]::Create()` runspace and continue with the next chain action immediately. Background jobs are joined before the final compact JSON result is emitted, with a 180 s guard (`_BACKGROUND_TIMEOUT_MS`) that stops a hung runspace; cleanup always runs sequentially. Background actions cannot consume hand-off references, and their outputs are only available after join.
+
+**Sustained tamper window.** In a chain the orchestrator marks every action with internal `__logsim_chain`. `firewall_disable`, `event_channel_disable`, `auditpol_disable`, `bcdedit_recovery` and `backup_service_stop` capture the original state into `logsim-<tag>-*.state.json` (firewall / event-channel / auditpol / bcdedit / backup-service), apply the change, and defer restoring it until cleanup (cleanup restores the captured state idempotently and removes the state file). Standalone they keep the previous immediate-revert behavior; `sustain: true` opts into deferral outside a chain and `sustain: false` opts out inside one.
+
+**Per-action artifact isolation.** When the same payload repeats in a chain and an action does not set an explicit `tag`, the orchestrator derives `run_tag[:16 - len(suffix)] + f"s{step}a{action}"` (always matching `^[a-z0-9]{1,16}$`). An explicit `tag` param still wins. This keeps derived keys, files, markers and cleanup paths distinct per action.
+
+**Chain payloads.** `certutil_urlcache` is now local-only: it serves a benign `.cmd` from an in-process loopback HTTP server and runs `certutil -urlcache -f` against `http://127.0.0.1:<port>/...` (no `example.com` or external dependency), reports `path`, `sha256`, `expected_sha256`, `hash_match`, `bytes`, `served`, `url`, `marker`, and cleans `.cmd`/legacy `.txt`/marker. `staged_exec` takes hand-off `path`, expected `sha256` and optional `marker`, verifies the hash, executes `.cmd`/`.bat` via `cmd /c`, `.ps1` via `powershell -File`, or the file directly, reports `executed` / `exit_code` / `marker_created`, and removes its marker in cleanup. Both register in `ACTIVITY_PAYLOADS` with explicit outcome JSON and judges.
+
+Authoring (Python):
+
+```python
+Step(
+    "Defense Evasion - same-root chain",
+    chain=[
+        chain_action("T1036.005", "masquerade_copy", "masquerade", cleanup=True),
+        chain_action("T1140", "certutil_decode", cleanup=True),
+        chain_action("T1027.004", "csc_compile", cleanup=True),
+    ],
+    cleanup=True,
+)
+```
+
+YAML:
+
+```yaml
+steps:
+  - narrative: "same-root chain: masquerade -> certutil decode -> csc compile"
+    cleanup: true
+    chain:
+      - {id: T1036.005, payload: masquerade_copy, cleanup: true}
+      - {id: T1140, payload: certutil_decode, cleanup: true}
+      - {id: T1027.004, payload: csc_compile, cleanup: true}
+```
+
+- Chain actions must use `executor: builtin` and a reviewed payload from `PAYLOADS`. `validate.py` checks every action's technique id, payload, params, hand-off refs and network events. A chain step must not also declare a step-level `technique` or step-level `network`; declare network events on the action so they align with that action's outputs.
+- `ChainAction.cleanup` cleans up that action. `Step.cleanup: true` cleans up every action in the chain; cleanup is composed the same way, resolves hand-off refs from execute outputs, and its results are recorded alongside execute results.
+- Each action produces its own execute `ExecResult` and ledger technique row. The scorecard creates endpoint expectations per action and filters network expectations per action using `summary["network_emitted"]["<step>.<action>"]` (the step-level aggregate is also recorded), so a gated-off event on one action is never scored as a miss.
+- Offline check (no box): `python _local_validation/xdr_chain_check.py` (covers hand-off validation/scripts, background concurrency, sustained tamper/cleanup, per-action tags, the new stories, cleanup JSON and dry-run orchestration).
+
 ### Advanced activity payloads (`activities.py`)
 
-Twenty-five further payloads live in `modules/xdr_orchestration/activities.py` and register into the same `PAYLOADS` registry as the ones above (the executor and validator cannot tell them apart). They exist because the agent's strongest detections are behavioural, and the earlier stories covered only a slice of the techniques Cortex keys on. Five dashboard stories group them by intent (Tranches 2-4 add five more, below):
+The original twenty-five further payloads live in `modules/xdr_orchestration/activities.py` and register into the same `PAYLOADS` registry as the ones above (later tranches add more to the same file, below; the executor and validator cannot tell them apart). They exist because the agent's strongest detections are behavioural, and the earlier stories covered only a slice of the techniques Cortex keys on. Five dashboard stories group the original set by intent:
 
 | id | Category | Payloads (technique) |
 |---|---|---|
@@ -303,7 +357,7 @@ Twenty-five further payloads live in `modules/xdr_orchestration/activities.py` a
 
 Each payload follows the same contract as the rest of `payloads.py`: `execute(params)` returns fixed PowerShell that prints one compact JSON line, `cleanup(params)` removes what it created, and `judge(rc, out)` treats a blocked attempt as success. The only input is the validated run tag; every interpolated value goes through a single-quote escaper.
 
-**Reversibility.** Actions that must not linger are reverted *inside* the payload, not just in cleanup: the firewall is switched back on, the event channel re-enabled, the Everyone ACE removed, the portproxy rule deleted, and the previous wallpaper (and `WallpaperStyle`) restored. Files, scratch directories and tag-derived registry keys are removed by cleanup. `accessibility_backdoor` and `ifeo_debugger` set an IFEO `Debugger` value and **only that value** is deleted — an IFEO key that already existed for the image keeps its other values. `com_hijack` uses the scriptlet/`scrobj.dll` route (no compiler) under `HKCU\Software\Classes\CLSID\{<tag-derived GUID>}`, so cleanup cannot collide with a real CLSID.
+**Reversibility.** Actions that must not linger revert *inside* the payload when run standalone, and also restore in cleanup: the firewall is switched back on, the event channel re-enabled, the Everyone ACE removed, the portproxy rule deleted, and the previous wallpaper (and `WallpaperStyle`) restored. Inside a same-root chain, `firewall_disable`, `event_channel_disable` and `auditpol_disable` instead capture the original state and hold the change until chain cleanup restores it (so later chain actions observe the sustained tamper window). Files, scratch directories and tag-derived registry keys are removed by cleanup. `accessibility_backdoor` and `ifeo_debugger` set an IFEO `Debugger` value and **only that value** is deleted — an IFEO key that already existed for the image keeps its other values. `com_hijack` uses the scriptlet/`scrobj.dll` route (no compiler) under `HKCU\Software\Classes\CLSID\{<tag-derived GUID>}`, so cleanup cannot collide with a real CLSID.
 
 **Two operational choices.** `cmstp` is started without `-Wait`: an unsigned INF can raise a consent prompt, and session 0 cannot answer one, so the payload fires it, waits 8 s, then ends the process. `portproxy` listens on `127.0.0.1:47099` because `47001` is the WinRM listener and would fail to bind.
 
@@ -330,8 +384,8 @@ Notes that matter operationally:
 - `silent_process_exit` sets an IFEO `SilentProcessExit\MonitorProcess` **and** `GlobalFlag=0x200`, saves any prior `GlobalFlag`, and restores it; the IFEO key is only deleted when the payload created it empty.
 - `installutil_proxy` / `regasm_proxy` compile with the .NET Framework v4 `csc.exe` and execute via the signed `InstallUtil.exe` / `RegAsm.exe`. If no compiler is present they report `compiled=false` with an explanation rather than scoring as a detector miss. InstallUtil writes a `<assembly>.InstallState` side file; cleanup removes it along with the source, DLL, PDB and marker.
 - `eicar_drop` writes the canonical inert EICAR string and **leaves it** for the agent's local analysis (like the WildFire test PE); the next run deletes stale copies first.
-- `auditpol_disable` and `bcdedit_recovery` revert **inside** the payload; a failed revert sets `exec_error` so the step is visible.
-- `certutil_urlcache` and `pktmon_capture` clean up their output file; `bits_job` cancels its job.
+- `auditpol_disable` captures the original Logon policy and reverts it immediately standalone or holds it until cleanup in a chain (same model as `firewall_disable` / `event_channel_disable`); `bcdedit_recovery` does the same for the recovery setting and removes its state file on restore. Failed restores are reported explicitly so cleanup can retry.
+- `certutil_urlcache` serves its benign file from a loopback listener and verifies SHA-256 (no external network); `certutil_urlcache` and `pktmon_capture` clean up their output file; `bits_job` cancels its job.
 
 ### Tranche 3 — staged hacktools (`activities.py`)
 
@@ -512,6 +566,81 @@ All three names are in the T1003.001 `expected_alerts` (the comsvcs name is now 
 
 The bypass name now leads the T1562.001 `expected_alerts`. Its technique tag is T1059.001, so the scorecard matches the row **by name** rather than by MITRE id — the generic descriptor is why the name is the only reliable needle.
 
+### Tranche 7 — chain-native persistence, trust and privilege escalation (`activities.py`)
+
+Five builtin payloads designed to compose cleanly into one same-root PowerShell chain step (and usable standalone). They follow the same contract as the rest — fixed reviewed scripts, one compact JSON line, explicit outcome fields, a `judge`, and idempotent cleanup — and add the missing catalog rows `T1546.007`, `T1546.013` and `T1553.004` (T1547.001 and T1548.002 already existed).
+
+| Payload | Technique | What it does |
+|---|---|---|
+| `registry_run_key` | T1547.001 | Writes a tag-derived `LogSim-<tag>-Run` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` pointing at a benign marker-writing command, reads the value back to verify it, runs the command, and reports `key_set` / `marker_created`. Cleanup removes the value from `Run` and `RunOnce` and deletes the marker. |
+| `powershell_profile_persist` | T1546.013 | Saves the existing `Documents\WindowsPowerShell\profile.ps1` (or records that it was absent), appends a benign marker command, launches a child `powershell.exe` without `-NoProfile` so the profile loads, then restores/removes the profile immediately. Cleanup restores from the backup/state and deletes the marker, backup and state files. |
+| `fodhelper_uac_bypass` | T1548.002 | Writes the `HKCU\Software\Classes\ms-settings\Shell\Open\command` default command plus `DelegateExecute`, launches `fodhelper.exe` so it auto-elevates the benign marker command, then reports whether the marker appeared. Cleanup deletes the `ms-settings` key and marker only when its `LogSimTag` (or exact default command) matches this run, so a pre-existing key is never overwritten. |
+| `root_ca_install` | T1553.004 | Creates a benign self-signed Root CA in `Cert:\CurrentUser\My`, exports the `.cer`, installs it into `Cert:\LocalMachine\Root` (with `certutil -f -addstore root` fallback), checks presence and builds an `X509Chain` with revocation checks disabled. If installation fails, the cert and `.cer` are rolled back immediately; when installed, cleanup removes matching certs from `CurrentUser\My`, `CurrentUser\Root`, `LocalMachine\Root` and `LocalMachine\My` and deletes the `.cer`. |
+| `netsh_helper_dll` | T1546.007 | Compiles a tiny benign C# helper DLL with `csc.exe /target:library` (falling back to a copy of the signed `version.dll`) under `C:\Users\Public\Downloads`, registers it with `netsh.exe add helper`, confirms the `HKLM\SOFTWARE\Microsoft\NetSh` entry and invokes `netsh interface show interface` to load helpers. Cleanup runs `netsh delete helper` and removes matching NetSh registry values plus the `.dll`/`.cs` artifacts. |
+
+Notes:
+
+- **Target elevation matters.** The box is normally prepped with `LocalAccountTokenFilterPolicy=1`, so WinRM steps run with a full admin token: `Import-Certificate Cert:\LocalMachine\Root` and `netsh add helper` succeed there. Unelevated runs fail gracefully (reported as `blocked/failed` by the judge): `root_ca_install` rolls back its cert and `.cer` immediately, and cleanup removes the staged helper DLL/source.
+- **No user-root UI hang.** `root_ca_install` deliberately installs into `LocalMachine\Root` first rather than `CurrentUser\Root`; importing into the user Root store can raise a modal Security Warning dialog in an interactive session and block. `fodhelper_uac_bypass` and `root_ca_install` are still best-effort probes — a Defender/agent block is a detection, not a script error.
+- **Profile edits are restored inside execute** as well as in cleanup, so the profile is not left modified while the run continues.
+- **Stories:** `xdr_persistence_chain` (one-root chain over the four persistence/trust payloads above) and `xdr_uac_fodhelper` (standalone Fodhelper UAC bypass). Pre-existing WIP (`lolbin_elevated_powershell`/`lolbin_svc_powershell` payloads, `xdr_lolbin_highint*` stories, the T1548 catalog row) is untouched and excluded from the stable counts above.
+- **Offline check:** `python _local_validation/xdr_chain_check.py` covers registration, param validation, composed execute/cleanup script parsing, cleanup JSON shape, both new stories, hand-off/concurrency/tamper chains and dry-run orchestration/cleanup for all five payloads.
+
+### Tranche 8 — deeper single-host stories (`activities.py`)
+
+Nineteen more builtin payloads deepen the same-root chain model, exercised by three new single-host stories plus an in-place upgrade of `xdr_ransomware`. Every payload follows the same contract as the rest — fixed reviewed scripts, one compact JSON line, explicit outcome fields, a `judge`, and idempotent cleanup — and uses the same one-root chain execution described above.
+
+| id | Story arc (same-root chain after the T1033 whoami step) | Network half |
+|---|---|---|
+| `xdr_ransomware` (upgraded) | `certutil_urlcache` (T1105) -> `staged_exec` (T1204.002, hand-off-verified) -> `procdump_lsass` (T1003.001) -> `firewall_disable` (T1562.004, sustained) -> `vss_shadow_delete` (T1490, net-zero) -> `bcdedit_recovery` (T1490, sustained) -> `backup_service_stop` (T1489, sustained) -> `ransomware_sim` (T1486) | synthetic leak exfil on the final action to `ransom-leak-drop.top` (Zscaler `data_exfil` + firewall `C2_EGRESS`, PAN derived) |
+| `xdr_dpapi_harvest` | `procdump_lsass` (T1003.001) -> `sharpdpapi` (T1555.004) -> `sharpchrome` (T1555.003) -> `cred_store_enum` (T1555.004) -> `archive_collected` (T1560.001) | synthetic exfil on the final action to `browser-creds-drop.net` (Zscaler `data_exfil` + Infoblox `DNS_TUNNEL` + firewall `C2_EGRESS`, PAN derived) |
+| `xdr_kerberos_ad` | `sharphound_recon` (T1087.002) -> `domain_trust_recon` (T1482) -> `domain_group_enum` (T1069.002) -> `rubeus_kerberoast` (T1558.003) -> `rubeus_asreproast` (T1558.004) -> `rubeus_ticket` (T1550.003) -> `mimikatz_dcsync` (T1003.006) -> `whisker_shadow_cred` (T1098) -> `certify_adcs` (T1649) | endpoint-only |
+| `xdr_privesc_toolkit` | `uac_computerdefaults` (T1548.002) -> `uac_sdclt` (T1548.002) -> `uac_silentcleanup` (T1548.002) -> `cmstp_inf` (T1218.003) -> `printspoofer_token` (T1134.001) -> `godpotato_token` (T1068) -> `service_registry_perms` (T1574.011) -> `unquoted_service_path` (T1574.009) | endpoint-only |
+
+New payloads:
+
+| Payload | Technique | What it does |
+|---|---|---|
+| `backup_service_stop` | T1489 | Captures the VSS service start mode/running state, sets it disabled and stops it; holds the change until chain cleanup in a chain (immediate revert standalone). Cleanup restores the captured state and removes the state file. |
+| `sharpdpapi` | T1555.004 | Runs staged SharpDPAPI `machinetriage` and summarizes the output in memory only (never writes secrets to disk). Reports `missing` if unstaged. |
+| `sharpchrome` | T1555.003 | Runs staged SharpChrome `logins` and summarizes output in memory only. Reports `missing` if unstaged. |
+| `sharphound_recon` | T1087.002 | Runs staged SharpHound Default collection into a per-tag output directory (removed in cleanup), summarizes in memory, and records `domain_joined`. Off-domain failure is handled gracefully; reports `missing` if unstaged. |
+| `domain_trust_recon` | T1482 | `nltest /domain_trusts /all_trusts` and `/dclist` trust/DC discovery, read-only. |
+| `domain_group_enum` | T1069.002 | `net group` enumeration of Domain Admins, Enterprise Admins and domain groups, read-only. |
+| `rubeus_kerberoast` | T1558.003 | Runs staged Rubeus `kerberoast`; TGS output is inspected in memory only. Reports `missing` if unstaged. |
+| `rubeus_asreproast` | T1558.004 | Runs staged Rubeus `asreproast`; output is inspected in memory only. Reports `missing` if unstaged. |
+| `rubeus_ticket` | T1550.003 | Runs staged Rubeus `klist` to enumerate the Kerberos ticket cache (Pass-the-Ticket prep), read-only. Reports `missing` if unstaged. |
+| `mimikatz_dcsync` | T1003.006 | Runs staged Mimikatz `lsadump::dcsync` for `krbtgt`; output is inspected in memory only and fails gracefully off-domain. Reports `missing` if unstaged. |
+| `whisker_shadow_cred` | T1098 | Runs staged Whisker for a read-only list of this computer's `msDS-KeyCredentialLink` values (Shadow Credentials prep). Reports `missing` if unstaged. |
+| `certify_adcs` | T1649 | Runs staged Certify `find /vulnerable` to enumerate ADCS certificate templates, read-only. Reports `missing` if unstaged. |
+| `uac_computerdefaults` | T1548.002 | Writes the `HKCU\Software\Classes\ms-settings\Shell\Open\command` hijack, launches `computerdefaults.exe` to run the benign marker command, then removes the key and marker immediately and in cleanup. |
+| `uac_sdclt` | T1548.002 | Writes the `HKCU\Software\Classes\Folder\shell\open\command` hijack, launches `sdclt.exe /K`, then removes the key and marker immediately and in cleanup. |
+| `uac_silentcleanup` | T1548.002 | Saves and overrides the HKCU `Environment\windir` variable, triggers the DiskCleanup SilentCleanup scheduled task, and restores the original value immediately and in cleanup using `logsim-<tag>-silentcleanup.state.json`. |
+| `printspoofer_token` | T1134.001 | Runs staged PrintSpoofer to attempt token impersonation; reports a service-context caveat when not running in a privileged service-context token. Reports `missing` if unstaged. |
+| `godpotato_token` | T1068 | Runs staged GodPotato to attempt token impersonation with the same service-context caveat and `missing` handling. |
+| `service_registry_perms` | T1574.011 | Read-only scan of service registry key ACLs for non-privileged write rights. |
+| `unquoted_service_path` | T1574.009 | Scans existing services for unquoted `ImagePath` values with spaces, then creates, starts and deletes a temporary unquoted service pointing at a spaced scratch directory. Cleanup removes its artifacts and the service. |
+
+The eight new staged tools are appended to `kickstarter.EXTRA_TOOLS` and mapped from payload names in `Stage-Tools`'s `$payloadTools`; `Stage-ExtraTools` stages them on Kickstarter first run/refresh. As in Tranche 3, a tool that the agent quarantines or that was never staged makes its payload report `missing: true` and judge False — never a detector miss.
+
+| Extra tool | Staged file under `C:\ProgramData\LogSim` | Source | Payloads |
+|---|---|---|---|
+| `sharpdpapi` | `SharpDPAPI.exe` | `r3motecontrol/Ghostpack-CompiledBinaries` (raw GitHub) | `sharpdpapi` |
+| `sharpchrome` | `SharpChrome.exe` | `r3motecontrol/Ghostpack-CompiledBinaries` (raw GitHub) | `sharpchrome` |
+| `rubeus` | `Rubeus.exe` | `r3motecontrol/Ghostpack-CompiledBinaries` (raw GitHub) | `rubeus_kerberoast`, `rubeus_asreproast`, `rubeus_ticket` |
+| `sharphound` | `SharpHound.exe` | SpecterOps SharpHound v2.18.0 Windows zip, member `SharpHound.exe` | `sharphound_recon` |
+| `certify` | `Certify.exe` | `r3motecontrol/Ghostpack-CompiledBinaries` (raw GitHub) | `certify_adcs` |
+| `whisker` | `Whisker.exe` | `Flangvik/SharpCollection` (NetFramework_4.7_x64) | `whisker_shadow_cred` |
+| `printspoofer` | `PrintSpoofer64.exe` | `itm4n/PrintSpoofer` v1.0 release | `printspoofer_token` |
+| `godpotato` | `GodPotato-NET4.exe` | `BeichenDream/GodPotato` V1.20 release | `godpotato_token` |
+
+Notes:
+
+- **AD lab dependency.** `xdr_kerberos_ad` needs a domain-joined workstation plus Cortex-agent coverage on the DC/CA; off-domain payloads record `domain_joined: false` and fail gracefully. All credential/AD tool output is inspected in memory only — no harvested secrets are written to disk. SharpHound's per-tag output directory is removed in cleanup.
+- **Reversible UAC/token probes.** The UAC payloads remove their HKCU keys/overrides immediately after launching the auto-elevating binary and again in cleanup; `uac_silentcleanup` saves its original value in `logsim-<tag>-silentcleanup.state.json` and restores it. `printspoofer_token` and `godpotato_token` report a service-context caveat when the WinRM session is not running in an impersonation-capable service token. Admin-required paths report blocked/no-change gracefully on an unelevated box.
+- **Service probe scope.** `service_registry_perms` is read-only. `unquoted_service_path` creates a temporary service beneath a spaced scratch directory only to exercise the unquoted-path launch shape, then stops/deletes it and removes its artifacts in cleanup; any existing unquoted services are only reported.
+- **Sustained tamper.** In `xdr_ransomware`, `firewall_disable`, `bcdedit_recovery` and `backup_service_stop` hold their changes until chain cleanup restores the captured originals (same model as the sustained-tamper chains above); `vss_shadow_delete` still only deletes a shadow copy the payload created itself.
+
 ### Atomic-test-backed stages (vetted, by test number)
 
 For techniques better served by a community-reviewed test than a bespoke payload, a story step just references an **Atomic Red Team** test by pinned number (`_wa("T1548.002", "4")`); the executor runs `Invoke-AtomicTest` on the box. Nothing offensive is authored here — the technique content is Atomic's, installed by the Kickstarter, and prereqs resolve **only** for the pinned test number (so the heavier variants' downloads, e.g. the UACME/WinPwn tests under T1548.002, are never pulled).
@@ -602,7 +731,7 @@ To turn it off, untick **Fresh C2 domain each run** in the console, or send `fre
 
 ## The Kickstarter (console-generated one-shot installer)
 
-`modules/xdr_orchestration/kickstarter.py` renders a self-contained PowerShell script from the running console's own values (its IP/URL, a scoped token, exactly the atomics the stories need, and the builtin-payload tooling they need). Download it from the screen's **Workstation installer** button or `GET /api/v1/attack/kickstarter`. Run it **elevated** on a bare box and it: enables WinRM (firewall scoped to the console IP + `LocalAccountTokenFilterPolicy`), installs Invoke-AtomicRedTeam + the story prereqs **unattended** (NuGet/PSGallery/powershell-yaml pre-satisfied), **stages builtin-payload tooling** (currently ProcDump plus the Tranche-3 hacktools — `PsExec64`, `nmap`, `7zr`, `plink`, `winPEASx64` — into `C:\ProgramData\LogSim`, staged only when a story in the live manifest names the payload), verifies the Cortex agent, self-checks (mirrors preflight), checks outbound connectivity for the run-time download stages, and phones home readiness to `/api/v1/attack/register`. Idempotent; ships with `-Uninstall` (which also removes the staged tools). Lab-only, watermarked.
+`modules/xdr_orchestration/kickstarter.py` renders a self-contained PowerShell script from the running console's own values (its IP/URL, a scoped token, exactly the atomics the stories need, and the builtin-payload tooling they need). Download it from the screen's **Workstation installer** button or `GET /api/v1/attack/kickstarter`. Run it **elevated** on a bare box and it: enables WinRM (firewall scoped to the console IP + `LocalAccountTokenFilterPolicy`), installs Invoke-AtomicRedTeam + the story prereqs **unattended** (NuGet/PSGallery/powershell-yaml pre-satisfied), **stages builtin-payload tooling** — ProcDump plus the `EXTRA_TOOLS` payload binaries: Tranche-3 (`PsExec64`, `nmap`, `7zr`, `plink`, `winPEASx64`), credential-theft (`mimikatz.exe`, `LaZagne.exe`) and Tranche-8 (`SharpDPAPI`, `SharpChrome`, `Rubeus`, `SharpHound`, `Certify`, `Whisker`, `PrintSpoofer64`, `GodPotato-NET4`) — into `C:\ProgramData\LogSim`; `$payloadTools` maps each payload name to its tool and staging uses the live manifest. It also verifies the Cortex agent, self-checks (mirrors preflight), checks outbound connectivity for the run-time download stages, and phones home readiness to `/api/v1/attack/register`. Idempotent; ships with `-Uninstall` (which also removes the staged tools). Lab-only, watermarked.
 
 **What the box needs for each stage, and who provides it:** the Atomic steps use Invoke-AtomicRedTeam + `-GetPrereqs` (installed). `procdump_lsass` needs ProcDump — **staged** by the Kickstarter (`all_builtin_payloads()` tells it which tools to stage), and the payload copies the staged copy at run time, falling back to a live download from `live.sysinternals.com` if the box was not kickstarted. `squiblydoo` (regsvr32 + scrobj.dll) and `vss_shadow_delete` (vssadmin) use **built-in Windows binaries** — nothing to download. The admin's full token for LSASS access (SeDebugPrivilege) comes from `LocalAccountTokenFilterPolicy=1`. The only stage that cannot be pre-staged is `wildfire_pe`: it must download a **fresh-hash** test PE from `wildfire.paloaltonetworks.com` (plain HTTP) every run, so the Kickstarter instead verifies that host is reachable (warn-only — not every run uses it).
 
@@ -618,17 +747,34 @@ The Kickstarter is built so a **single run sticks** — you should not have to r
 
 A new tool-based stage added later just needs its staging branch in the Kickstarter's `Stage-Tools` function; the manifest already carries its payload name, so kickstarted boxes stage it automatically on their next refresh.
 
-### Extra lab tools (staged, not auto-fired)
+### Staged tools and extra lab tools (`EXTRA_TOOLS`)
 
-Beyond the tools a stage needs, the Kickstarter stages a short list of **extra lab tools** — present on the box for an operator (or a future stage) to call, but not fired by any current stage. It's defined by `kickstarter.EXTRA_TOOLS`, served in the manifest as `extra_tools`, staged by `Stage-ExtraTools`, reported in the inventory, and removed by `-Uninstall` with the rest of `C:\ProgramData\LogSim`.
+All staged tooling is declared in `kickstarter.EXTRA_TOOLS` (name, on-disk file, URL, and — for a `.zip` — the `member` to extract or `dir` for a portable tree). It is baked into the generated script and served in the manifest as `extra_tools`; `Stage-Tools` maps a payload name to its tool via `$payloadTools`, `Stage-ExtraTools` performs the idempotent, non-fatal download/extract, the inventory reports which tools are staged, and `-Uninstall` removes `C:\ProgramData\LogSim` with the rest. On a prevention-mode box the agent may quarantine a tool on write; that is itself a detection and leaves the tool unstaged.
 
-- **Process Hacker** (`ProcessHacker.exe`). A process/credential-inspection hacktool with no clean headless CLI, so it's staged for **manual** use (e.g. dumping lsass by hand in a demo, which the Cortex agent flags) and as a ready dependency for a future Process-Hacker stage — it is **not** auto-fired. It's pulled from `downloads.sourceforge.net` (SourceForge's mirror **redirector**, which picks a healthy mirror — deliberately not a single pinned mirror host like the `versaweb.dl.sourceforge.net` that fails DNS), the `processhacker-2.39-bin.zip` is expanded, and the x64 `ProcessHacker.exe` is copied into `C:\ProgramData\LogSim`. Staging is idempotent and non-fatal; on a prevention-mode box the agent may quarantine it on write (in which case it just isn't staged).
+| Tool | Staged file (`C:\ProgramData\LogSim\...`) | Source | Used by / purpose |
+|---|---|---|---|
+| `processhacker` | `ProcessHacker.exe` | SourceForge redirector, `processhacker-2.39-bin.zip` (`x64/ProcessHacker.exe`) | Manual/operator use only (e.g. dumping LSASS by hand); not auto-fired |
+| `mimikatz` | `mimikatz.exe` | `gentilkiwi/mimikatz` latest `mimikatz_trunk.zip` (`x64/mimikatz.exe`) | `mimikatz` (`xdr_cred_theft`), `mimikatz_dcsync` (`xdr_kerberos_ad`) |
+| `lazagne` | `LaZagne.exe` | `AlessandroZ/LaZagne` latest release | `lazagne` (`xdr_cred_theft`) |
+| `psexec` | `PsExec64.exe` | Sysinternals `PSTools.zip` | `psexec_local` (`xdr_staged_tools`) |
+| `nmap` | `nmap\nmap.exe` (portable tree) | `nmap-7.92-win32.zip` (`dir: nmap`, last Windows zip) | `nmap_scan` (`xdr_staged_tools`) |
+| `7zr` | `7zr.exe` | `7-zip.org/a/7zr.exe` | `archive_collected` |
+| `plink` | `plink.exe` | PuTTY `w64/plink.exe` | `plink_auth` (`xdr_staged_tools`) |
+| `winpeas` | `winPEASx64.exe` | `carlospolop/PEASS-ng` latest release | `winpeas_recon` (`xdr_staged_tools`) |
+| `sharpdpapi` | `SharpDPAPI.exe` | `r3motecontrol/Ghostpack-CompiledBinaries` (raw) | `sharpdpapi` (`xdr_dpapi_harvest`) |
+| `sharpchrome` | `SharpChrome.exe` | `r3motecontrol/Ghostpack-CompiledBinaries` (raw) | `sharpchrome` (`xdr_dpapi_harvest`) |
+| `rubeus` | `Rubeus.exe` | `r3motecontrol/Ghostpack-CompiledBinaries` (raw) | `rubeus_kerberoast`, `rubeus_asreproast`, `rubeus_ticket` (`xdr_kerberos_ad`) |
+| `sharphound` | `SharpHound.exe` | SpecterOps SharpHound v2.18.0 Windows zip (`SharpHound.exe`) | `sharphound_recon` (`xdr_kerberos_ad`) |
+| `certify` | `Certify.exe` | `r3motecontrol/Ghostpack-CompiledBinaries` (raw) | `certify_adcs` (`xdr_kerberos_ad`) |
+| `whisker` | `Whisker.exe` | `Flangvik/SharpCollection` (`NetFramework_4.7_x64`) | `whisker_shadow_cred` (`xdr_kerberos_ad`) |
+| `printspoofer` | `PrintSpoofer64.exe` | `itm4n/PrintSpoofer` v1.0 release | `printspoofer_token` (`xdr_privesc_toolkit`) |
+| `godpotato` | `GodPotato-NET4.exe` | `BeichenDream/GodPotato` V1.20 release | `godpotato_token` (`xdr_privesc_toolkit`) |
 
-Adding another lab tool is one entry in `EXTRA_TOOLS` (name, on-disk file, URL, and — for a `.zip` — the member to extract); kickstarted boxes stage it on their next refresh with no regenerate.
+ProcDump is staged separately (not in `EXTRA_TOOLS`) for `procdump_lsass` from `live.sysinternals.com`, with a run-time download fallback. Adding another tool is one entry in `EXTRA_TOOLS` and, if a payload needs it, one `$payloadTools` mapping; kickstarted boxes stage it on their next refresh with no regenerate.
 
 ## Roadmap
 
 - **Phase 1 (done):** `connection.py` ✅ → `executor.py` (WinRMAtomic + DryRun) → one reference story → `orchestrator.py`; `/api/v1/attack/*` routes.
-- **Phase 4 (done):** 34 stories, 70 builtin payloads, 73 catalogued techniques. The 25 original advanced activities plus the 28 Tranche 2/3/4/5/6 payloads in `activities.py` use only built-in Windows binaries apart from the five Tranche-3 hacktools, which the Kickstarter stages into `C:\ProgramData\LogSim`; the manifest lists every payload like any other builtin.
+- **Phase 4 (done):** 42 stories, 95 builtin payloads, 91 catalogued techniques (stable counts; 44/97/92 including the pre-existing `lolbin` WIP). The 17 payloads in `payloads.py` plus the 78 in `activities.py` — the 25 original advanced activities, the 28 Tranche 2/3/4/5/6 payloads, the `staged_exec` hand-off payload, the 5 Tranche 7 chain-native payloads and the 19 Tranche 8 deeper single-host payloads — use only built-in Windows binaries apart from the staged hacktools and directive tools the Kickstarter places in `C:\ProgramData\LogSim` (Tranche-3 `PsExec64`/`nmap`/`7zr`/`plink`/`winPEASx64`, `mimikatz.exe`/`LaZagne.exe`, and the Tranche-8 `SharpDPAPI`/`SharpChrome`/`Rubeus`/`SharpHound`/`Certify`/`Whisker`/`PrintSpoofer64`/`GodPotato-NET4`); the manifest lists every payload like any other builtin.
 - **Phase 2:** data-driven story files, closed-loop incident pull-back, tighter time alignment, MCP tools, the Kickstarter installer.
 - **Phase 3:** more executors (Caldera, SSH/Kali), multi-host lateral-movement stories — see the design note [Two-Agent Lateral Movement](xdr-two-agent-lateral-design.md) for the seams a real A→B pivot between two differently-named Cortex-agent boxes would need.
