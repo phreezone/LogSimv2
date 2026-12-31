@@ -2,6 +2,7 @@
 # Simulates Zscaler NSS feed logs in CEF format for web proxy, cloud firewall,
 # DLP, sandbox, and network threat detection events for XSIAM Broker VM.
 
+from integrations.org import ORG
 import random
 import time
 from datetime import datetime, timezone
@@ -486,10 +487,10 @@ def _generate_benign_saas_upload(config, user, dept, internal_host_ip, device_in
     """
     zscaler_conf = config.get('zscaler_config', {})
     saas_destinations = [
-        ("examplecorp-my.sharepoint.com", "13.107.136.0/22", "Cloud Storage"),
-        ("examplecorp.sharepoint.com",    "13.107.136.0/22", "Office 365"),
+        (f"{ORG}-my.sharepoint.com", "13.107.136.0/22", "Cloud Storage"),
+        (f"{ORG}.sharepoint.com",    "13.107.136.0/22", "Office 365"),
         ("upload.box.com",                "74.112.186.0/24", "Cloud Storage"),
-        ("examplecorp.box.com",           "74.112.184.0/22", "Cloud Storage"),
+        (f"{ORG}.box.com",           "74.112.184.0/22", "Cloud Storage"),
     ]
     dest_name, dest_cidr, url_cat = random.choice(saas_destinations)
     # Pinned in the shared resolver (inside the provider's range), so Infoblox
@@ -3220,7 +3221,7 @@ def _format_nss_weblog_cef(fields, user, dept, rt_ms):
         ("sourceTranslatedAddress", fields.get("sourceTranslatedAddress")),
         ("requestClientApplication", fields.get("useragent")),
         ("requestMethod", method),
-        ("suser", fields.get("suser") or (user if "@" in user else f"{user}@examplecorp.com")),
+        ("suser", fields.get("suser") or (user if "@" in user else f"{user}@{ORG}.com")),
         # %s{location}. Generators carry the location in flexString1.
         ("spriv", fields.get("location") or fields.get("flexString1")),
         ("externalId", random.randint(1000000, 9999999999)),
@@ -3321,7 +3322,7 @@ def _format_nss_fwlog_cef(fields, user, dept, rt_ms):
     tunnel = "GRE" if fields.get("_location_traffic") else "Z-Tunnel 2.0"
     ext = [
         ("act", action),
-        ("suser", fields.get("suser") or (user if "@" in user else f"{user}@examplecorp.com")),
+        ("suser", fields.get("suser") or (user if "@" in user else f"{user}@{ORG}.com")),
         ("src", fields.get("srcip")),
         ("spt", fields.get("sport") or 0),
         ("dst", dst),

@@ -13,12 +13,18 @@ export interface ModuleMetrics {
   total_threats: number;
   rate_per_sec: number;
   last_threat: string | null;
+  /** XSIAM console URL of that threat's alert; "" until the alert is found. */
+  last_threat_url?: string;
   /** Seconds between generator calls; the rate is 1 / event_interval per second. */
   event_interval: number;
   /** Unix seconds when "run for" stops this module, or null. */
   stop_at: number | null;
+  /** Set while a running source is paused. */
+  paused_at?: number | null;
   threat_breakdown: Record<string, number>;
   on_demand_threats: number;
+  /** Why the source may not be started (missing .env settings), or "". */
+  blocked?: string;
 }
 
 export interface Metrics {
@@ -77,7 +83,7 @@ export interface ThreatSchedulerStatus {
   threats_per_day: Record<string, number> | null;
 }
 
-export type BatchAction = 'start' | 'stop' | 'update' | 'scale';
+export type BatchAction = 'start' | 'stop' | 'update' | 'scale' | 'pause' | 'resume';
 
 export interface BatchRequest {
   names: string[];
@@ -159,6 +165,54 @@ export interface TechniqueSample {
   threat: string;
   techniques: string[];
   text: string;
+}
+
+export interface TechniqueAlert {
+  /** False while XSIAM_API_* is not set in .env, so alerts cannot be looked up. */
+  configured: boolean;
+  url: string;
+  name: string;
+  t: number;
+  /** "name": an alert LogSim's events should raise. "technique": only tagged with the same technique. */
+  by?: 'name' | 'technique';
+}
+
+export interface BadUserAlert {
+  url: string;
+  name: string;
+  t: number;
+  severity: string;
+  source: string;
+  /** What in the alert names the user: "user", "host", "address". */
+  matched: string[];
+  /** The events XSIAM attached to the alert, empty fields left out (the first 50). */
+  logs: Record<string, string | number | boolean>[];
+  log_count: number;
+}
+
+export interface BadUserAlerts {
+  configured: boolean;
+  run: { username: string; display_name: string; started_at: number; ended_at: number | null } | null;
+  alerts: BadUserAlert[] | null;
+  error: string;
+}
+
+export interface LogLine {
+  n: number;
+  t: number;
+  source: string;
+  log: string;
+  /** XSIAM dataset the log is bound for, or "" when unknown. */
+  dataset?: string;
+  /** Part of an attack (a threat or a scenario's attack step). */
+  malicious?: boolean;
+}
+
+export interface LogsResponse {
+  last: number;
+  /** Lines that arrived faster than one reply carries. */
+  skipped: number;
+  lines: LogLine[];
 }
 
 export interface FireResult {
@@ -302,6 +356,8 @@ export interface NewJob {
 export interface Scenario {
   id: string;
   name: string;
+  /** Why it may not be run (a source it needs is not configured), or "". */
+  blocked?: string;
 }
 
 export interface ScenarioRun {
@@ -354,6 +410,7 @@ export interface BadUserCandidate {
   department: string;
   primary_os: string;
   has_aws: boolean;
+  has_gcp?: boolean;
 }
 
 export interface PlaybookStep {

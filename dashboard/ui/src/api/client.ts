@@ -26,7 +26,7 @@ import type {
   Scenario,
   ScenarioRun,
   ScheduleJob,
-  TechniqueSample,
+  BadUserAlerts, LogsResponse, TechniqueAlert, TechniqueSample,
   TechniquesResponse,
   ThreatSchedulerStatus,
   Timeline,
@@ -124,6 +124,10 @@ export const api = {
     getJson<EventsResponse>(`/api/v1/events?window=${windowS}&buckets=${buckets}`),
   techniqueSample: (id: string) =>
     getJson<TechniqueSample>(`/api/v1/techniques/${encodeURIComponent(id)}/sample`),
+  techniqueAlert: (id: string) =>
+    getJson<TechniqueAlert>(`/api/v1/techniques/${encodeURIComponent(id)}/alert`),
+  logs: (after: number) => getJson<LogsResponse>(`/api/v1/logs?after=${after}&limit=5000`),
+  badUserAlerts: () => getJson<BadUserAlerts>('/api/v1/baduser/alerts'),
   fireTechnique: (technique?: string, module?: string) =>
     sendJson<FireResult>('POST', '/api/v1/techniques/fire', { technique, module }),
   plans: () => getJson<PlansResponse>('/api/v1/plans'),

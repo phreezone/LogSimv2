@@ -39,6 +39,10 @@ export const SCREENS: ScreenDef[] = [
     id: 'health', path: '/health', label: 'Health', group: 'System',
     doc: 'setup/5-check-data-is-flowing.md',
   },
+  {
+    id: 'logs', path: '/log-viewer', label: 'Log Viewer', group: 'System',
+    doc: 'using/1-dashboard-tour.md',
+  },
 ];
 
 export const GROUPS: ScreenDef['group'][] = ['Workspace', 'Simulate', 'System'];

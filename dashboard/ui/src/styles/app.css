@@ -267,6 +267,7 @@ button, input, select { font: inherit; color: inherit; }
 }
 .status-running { background: var(--ok); border-color: var(--ok); }
 .status-error { background: var(--warn); border-color: var(--warn); }
+.status-paused { background: var(--warn); border-color: var(--warn); }
 .status-pending { border-color: var(--accent); border-style: dashed; }
 .cell-select {
   max-width: 132px; padding: 4px 6px; border-radius: 6px; border: 1px solid transparent; background: transparent; color: var(--text);
@@ -436,7 +437,7 @@ button, input, select { font: inherit; color: inherit; }
 .detail-name { font-weight: 600; font-size: 15px; line-height: 1.3; }
 .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0; }
 .facts dt { font-size: 11.5px; color: var(--muted); }
-.facts dd { margin: 0; }
+.facts dd { margin: 0; display: block; overflow-wrap: anywhere; }
 .sample {
   margin: 6px 0 4px; padding: 10px; max-height: 260px; overflow: auto; border-radius: 6px;
   background: var(--code); color: var(--code-text); font-family: var(--mono); font-size: 11.5px;
@@ -601,8 +602,11 @@ button, input, select { font: inherit; color: inherit; }
 .health-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
 .health-head h3 { font-size: 13.5px; margin: 0; }
 .health-checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
-.health-checks li { display: grid; grid-template-columns: 16px minmax(140px, 34%) minmax(0, 1fr); gap: 8px; align-items: baseline; font-size: 13px; }
-.health-detail { overflow-wrap: anywhere; }
+.health-checks li { display: grid; grid-template-columns: 16px minmax(0, 1fr); column-gap: 8px; align-items: baseline; font-size: 13px; }
+/* The detail sits under the check name: long variable names would run into a side column. */
+.health-check, .health-detail { overflow-wrap: anywhere; }
+.health-detail { grid-column: 2; }
+.health-detail .not-set { color: var(--danger); font-weight: 600; }
 .health-mark { font-weight: 700; }
 .health-ok > .health-mark, .health-ok .health-head .health-mark, li.health-ok .health-mark { color: var(--ok); }
 .health-warn > .health-mark, .health-warn .health-head .health-mark, li.health-warn .health-mark { color: var(--warn); }
@@ -635,3 +639,14 @@ button, input, select { font: inherit; color: inherit; }
 .bar-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bar-track { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
 .bar-fill { display: block; height: 100%; background: var(--warn); }
+
+/* Log Viewer */
+.log-box { overflow: auto; }
+.log-row { --row-bg: var(--surf); display: flex; white-space: pre; line-height: 20px; background: var(--row-bg); }
+/* Count, time and source stay put; only the log text scrolls sideways. */
+.log-fixed { position: sticky; left: 0; z-index: 1; flex: none; display: grid; grid-template-columns: 56px 170px 170px 180px; gap: 10px; padding: 0 10px; background: var(--row-bg); }
+.log-text { flex: none; padding-right: 12px; }
+.log-count { text-align: right; }
+.log-source { overflow: hidden; text-overflow: ellipsis; }
+.log-row.malicious { color: var(--danger); --row-bg: color-mix(in srgb, var(--danger) 12%, var(--surf)); }
+.log-head { font-weight: 600; font-size: 12px; padding-top: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }

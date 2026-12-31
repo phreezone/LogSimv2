@@ -20,6 +20,7 @@
 #   IDS/IPS:      xdm.alert.severity (threat_level), xdm.alert.category (threat_category)
 #   URL filter:   xdm.target.url
 
+from integrations.org import ORG_UPPER
 import random
 import time
 from datetime import datetime, timedelta, timezone
@@ -76,7 +77,7 @@ def _ad_user(user):
     if not user or user == "N/A":
         return ""
     if "\\" not in user and "@" not in user:
-        return f"EXAMPLECORP\\{user}"
+        return f"{ORG_UPPER}\\{user}"
     return user
 
 

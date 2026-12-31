@@ -33,9 +33,9 @@ function respond(url: string): unknown {
   return {};
 }
 
-function renderSources() {
+function renderSources(metrics: Metrics = METRICS) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  qc.setQueryData(['metrics'], METRICS);
+  qc.setQueryData(['metrics'], metrics);
   return render(
     <QueryClientProvider client={qc}>
       <MemoryRouter>
@@ -73,6 +73,26 @@ describe('Sources screen', () => {
     renderSources();
     fireEvent.click(screen.getByRole('switch', { name: 'Start Cisco Duo' }));
     await waitFor(() => expect(batches()).toEqual([{ names: ['Cisco Duo'], action: 'start' }]));
+  });
+
+  it('pauses and resumes all running sources from the top bar', async () => {
+    renderSources({ ...METRICS, per_module: [mod('Okta SSO', 'running'), mod('Cisco Duo', 'running', { paused_at: 1 }), mod('AWS', 'stopped')] });
+    fireEvent.click(screen.getByRole('button', { name: 'Pause all' }));
+    await waitFor(() => expect(batches()).toEqual([{ names: ['Okta SSO'], action: 'pause' }]));
+  });
+
+  it('offers Resume all when something is paused', async () => {
+    renderSources({ ...METRICS, per_module: [mod('Cisco Duo', 'running', { paused_at: 1 })] });
+    expect(screen.queryByRole('button', { name: 'Pause all' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Resume all' }));
+    await waitFor(() => expect(batches()).toEqual([{ names: ['Cisco Duo'], action: 'resume' }]));
+  });
+
+  it('disables the switch of a blocked source and says why', () => {
+    const blocked = 'Set OKTA_KEY in .env';
+    renderSources({ ...METRICS, per_module: [mod('Okta SSO', 'stopped', { blocked })] });
+    expect(screen.getByRole('switch', { name: 'Start Okta SSO' })).toBeDisabled();
+    expect(screen.getByText(blocked)).toBeInTheDocument();
   });
 
   it('opens the start sheet for a selection and submits one batch', async () => {

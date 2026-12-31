@@ -67,6 +67,7 @@
 # (category / sub-category / technology / risk / default ports) is taken from Applipedia and
 # cross-checked against those rows.  No real IPs/users/hosts are copied in — shapes only.
 
+from integrations.org import ORG_UPPER
 import random
 import threading
 import time
@@ -806,7 +807,7 @@ def _format_cef(config, subtype, fields, log_type="TRAFFIC", severity=1, ts=None
         if uf == "users" and uv == merged.get("source_ip"):
             continue                    # no User-ID: the column holds the address
         if uv and "\\" not in str(uv) and "@" not in str(uv) and not keep_bare:
-            merged[uf] = f"EXAMPLECORP\\{uv}"
+            merged[uf] = f"{ORG_UPPER}\\{uv}"
     # Add the documented PAN key for each dataset column we already emit.  Done after the
     # username qualification so srcuser/dstuser carry the same qualified value.
     for pan_key, ds_key in _PAN_ALIASES.items():

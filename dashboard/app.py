@@ -14,6 +14,7 @@ import threading
 import queue as _queue
 import time
 import json
+import re
 import copy
 import ctypes
 import random
@@ -257,22 +258,19 @@ TOR_FETCH_STATE: dict = {"ok": False, "count": 0, "error": "not attempted", "geo
 
 
 def _fetch_tor_exit_nodes() -> list[dict]:
-    """Fetch the current Tor exit node list from the Tor Project bulk-exit URL.
+    """Fetch the current Tor exit node list (Tor Project, else the GitHub mirror).
 
     Returns a list of {ip, country, asn, isp, is_proxy, proxy_type} dicts on
     success, or empty list on failure.  The bulk list is IPs only; country/ASN
     come from Onionoo (see modules.tor_enrichment) so Tor-sourced events carry
     the real country and hosting AS a GeoIP-backed vendor would report.
     """
-    _TOR_BULK_URL = "https://check.torproject.org/torbulkexitlist"
     try:
-        import urllib.request
-        with urllib.request.urlopen(_TOR_BULK_URL, timeout=10) as resp:
-            ips = resp.read().decode("utf-8").strip().splitlines()
-        nodes = [{"ip": ip.strip()} for ip in ips if ip.strip()]
-        from modules.tor_enrichment import enrich_tor_nodes
+        from modules.tor_enrichment import enrich_tor_nodes, fetch_exit_ips
+        ips, source = fetch_exit_ips()
+        nodes = [{"ip": ip} for ip in ips]
         nodes, geo_stats = enrich_tor_nodes(nodes)
-        print(f"[dashboard] Fetched {len(nodes)} live Tor exit nodes from torproject.org")
+        print(f"[dashboard] Fetched {len(nodes)} live Tor exit nodes from {source}")
         if geo_stats["onionoo"]:
             print(f"[dashboard] Onionoo enriched {geo_stats['resolved']}/{geo_stats['total']} "
                   f"({geo_stats['join_rate']}%) with country + AS")
@@ -318,6 +316,9 @@ if not CONFIG.get("_static_tor_exit_nodes"):
 # config pool; /api/health reports it.
 from modules import domain_corpus
 from modules import threat_catalog
+from modules import alert_links
+from integrations.org import ORG_UPPER
+from integrations import live_log
 from modules import threat_scheduler
 from modules import attack_tags
 from modules import threat_events
@@ -472,6 +473,9 @@ class ModuleState:
         self.error_msg = ""
         # "Run for": epoch seconds at which the scheduler tick stops this module, or None.
         self.stop_at: float | None = None
+        # Epoch seconds since a running module was paused, else None. A paused module stays
+        # "running" (settings, session and worker are kept) but generates nothing.
+        self.paused_at: float | None = None
         self._thread: threading.Thread | None = None
         self._stop_event = threading.Event()
         self._lock = threading.Lock()
@@ -556,17 +560,29 @@ class ModuleState:
             bucket[1] += 1                        # one per event, not per log line
             bucket[3] += log_count
             if event_name and event_name in self.threat_names:
-                self.total_threats += 1           # one threat per event, not per log line
-                self._threat_timestamps.append(now)
-                self._threat_event_details.append((now, event_name))
-                self.last_threat = event_name
-                self._threat_counts[event_name] = self._threat_counts.get(event_name, 0) + 1
+                self._count_threat(event_name, now)
                 is_threat = True
             else:
                 bucket[2] += 1
                 is_threat = False
         if is_threat:
             EVENT_HISTORY.record(self.name, event_name, self.tags_for(event_name), sample, now)
+
+    def _count_threat(self, name: str, now: float):
+        """Add one threat to the Overview's counters. The caller holds self._lock."""
+        self.total_threats += 1           # one threat per event, not per log line
+        self._threat_timestamps.append(now)
+        self._threat_event_details.append((now, name))
+        self.last_threat = name
+        self._threat_counts[name] = self._threat_counts.get(name, 0) + 1
+
+    def record_threat(self, name: str, techniques: list, sample=None):
+        """A threat sent outside the module loop (scenario, Bad User): count it and put it on
+        the storyboard. Its log lines are not part of the source's rate."""
+        now = time.time()
+        with self._lock:
+            self._count_threat(name, now)
+        EVENT_HISTORY.record(self.name, name, techniques, sample, now)
 
     def get_rate(self, window: int = 10) -> float:
         """Log lines/s over the last *window* complete seconds -- what total_logs counts.
@@ -588,6 +604,15 @@ class ModuleState:
             self._threat_event_details.clear()
             self._threat_counts.clear()
 
+    def last_threat_url(self) -> str:
+        """XSIAM console URL of the last threat's alert, or "" while there is none."""
+        with self._lock:
+            if not self.last_threat or not self._threat_event_details:
+                return ""
+            fired_at, threat = self._threat_event_details[-1]
+        self.tags_for(threat)          # loads self._detections
+        return alert_links.link(self.name, threat, fired_at, self._detections.get(threat))
+
     # ── Serialisation ─────────────────────────────────────────────────────────
 
     def to_dict(self) -> dict:
@@ -601,11 +626,20 @@ class ModuleState:
             "total_threats": self.total_threats,
             "rate_per_sec": self.get_rate(),
             "last_threat": self.last_threat,
+            "last_threat_url": self.last_threat_url(),
             "event_interval": self.event_interval,
             "stop_at": self.stop_at,
+            "paused_at": self.paused_at,
             "threat_breakdown": dict(self._threat_counts),
             "on_demand_threats": len(self.on_demand),
+            "blocked": _blocked_reason(self),
         }
+
+
+def _blocked_reason(state: "ModuleState") -> str:
+    """Why this source may not be started (integrations/transport.py send gate), or ""."""
+    from integrations import transport as _transport
+    return _transport.blocked_reason(state.module, CONFIG)
 
 
 # Instantiate states for every loaded module
@@ -651,12 +685,10 @@ def _record_story_fire(module, threat, sample=None):
         if key is None:
             tags = attack_tags.scenario_step_tags(st.module_key, threat)
             if tags is not None or rules:
-                EVENT_HISTORY.record(st.name, threat, attack_tags.with_rules(rules, tags),
-                                     sample, time.time())
+                st.record_threat(threat, attack_tags.with_rules(rules, tags), sample)
             return
         threat = key
-    EVENT_HISTORY.record(st.name, threat, attack_tags.with_rules(rules, st.tags_for(threat)),
-                         sample, time.time())
+    st.record_threat(threat, attack_tags.with_rules(rules, st.tags_for(threat)), sample)
 
 
 threat_events.set_listener(_record_story_fire)
@@ -1010,11 +1042,36 @@ def _start_baduser(username, duration_minutes, threat_level, event_interval,
         if _playbooks.get(playbook) is None:
             return False, f"Unknown playbook '{playbook}'"
 
+    from integrations import transport as _transport
+    blocked = {name: _transport.blocked_reason(mod, CONFIG) for name, mod in MODULES.items()}
+    blocked = {name: why for name, why in blocked.items() if why}
+    if selected_modules:
+        refused = [m for m in selected_modules if m in blocked]
+    else:                       # no choice made: every source that is configured
+        selected_modules = [m for m in MODULES if m not in blocked]
+        refused = [] if selected_modules else list(blocked)
+    if refused:
+        return False, "Missing configuration: " + "; ".join(f"{m}: {blocked[m]}" for m in refused)
+
     context = _build_baduser_context(username)
     if context is None:
         return False, f"User '{username}' not found in session context"
 
     profile = SESSION_CONTEXT[username]
+    if playbook:
+        # A use case needs every source its steps use. Steps this user can never have
+        # (no Windows computer, no AWS IAM user) are skipped as before.
+        def _applies(module_name):
+            if module_name == "Windows Event Log":
+                return (profile.get("primary_os_type") or "").lower() == "windows"
+            if module_name == "aws":
+                return _build_baduser_aws_config(username, copy.deepcopy(CONFIG)) is not None
+            return True
+        needed = dict.fromkeys(s["module"] for s in _playbooks.get(playbook)["steps"])
+        refused = [m for m in needed if m in blocked and _applies(m)]
+        if refused:
+            return False, "Missing configuration: " + "; ".join(f"{m}: {blocked[m]}" for m in refused)
+
     duration_seconds = int(duration_minutes * 60)
     stop_event = threading.Event()
     # One public egress for the target -- their office NAT, as the Microsoft feeds compute
@@ -1157,6 +1214,17 @@ def _start_baduser(username, duration_minutes, threat_level, event_interval,
         _baduser_state["threads"].append(wd)
     wd.start()
 
+    # Kept after the run ends, so its alerts (which arrive later) can still be listed.
+    devices = [d for d in (profile.get("active_devices") or {}).values() if isinstance(d, dict)]
+    global _baduser_last_run
+    _baduser_last_run = {
+        "username": username, "display_name": profile.get("display_name", username),
+        "started_at": _baduser_state["started_at"], "ended_at": None,
+        "users": [username, profile.get("email"), profile.get("display_name"), profile.get("aws_iam_user")],
+        "hosts": [d.get("hostname") for d in devices],
+        "ips": [d.get("ip") for d in devices],      # not the office egress: everyone shares it
+    }
+
     n_threads = len(_baduser_state["threads"]) - 1  # exclude watchdog
     print(f"[bad-user] Started — {username} ({profile.get('display_name')}) | "
           f"{n_threads} threads | {duration_minutes}min | {threat_level} | "
@@ -1175,8 +1243,13 @@ def _private_module_copy(mod):
     return copy_mod
 
 
+_baduser_last_run: dict | None = None
+
+
 def _stop_baduser():
     """Stop all bad-user worker threads."""
+    if _baduser_last_run and _baduser_last_run["ended_at"] is None and _baduser_state["active"]:
+        _baduser_last_run["ended_at"] = time.time()
     with _baduser_lock:
         if not _baduser_state["active"]:
             return
@@ -1422,6 +1495,10 @@ def _module_worker(state: ModuleState, config: dict):
         next_due = _pace_wait(next_due, state._stop_event)
         if next_due is None:
             break
+        if state.paused_at:
+            state._stop_event.wait(timeout=0.5)
+            next_due = time.monotonic()          # no burst of missed calls on resume
+            continue
         # Read both live values each iteration so PATCH updates apply immediately.
         next_due += max(state.event_interval, _min_interval(state.module))
         current_level = state.threat_level
@@ -1474,7 +1551,7 @@ def _start_module_state(state: ModuleState, threat_level: str,
                         event_interval: float | None = None) -> None:
     """Start *state* if not already running. Caller holds no locks."""
     global _session_start
-    if state.status == "running":
+    if state.status == "running" or _blocked_reason(state):
         return
     if threat_level in THREAT_LEVELS:
         state.threat_level = threat_level
@@ -1482,6 +1559,7 @@ def _start_module_state(state: ModuleState, threat_level: str,
         state.event_interval = event_interval
     _notify_interval(state)
     state._stop_event.clear()
+    state.paused_at = None
     state.error_msg = ""
     if _session_start is None:
         _session_start = time.time()
@@ -1500,9 +1578,24 @@ def _stop_module_state(state: ModuleState) -> None:
     """Stop *state* and wait up to 5 s for the worker to exit."""
     state._stop_event.set()
     state.stop_at = None
+    state.paused_at = None
     if state._thread and state._thread.is_alive():
         state._thread.join(timeout=5)
     state.status = "stopped"
+
+
+def _pause_module_state(state: ModuleState) -> None:
+    """Hold a running module. Its "run for" time stops counting down until it resumes."""
+    if state.status in ("running", "error") and not state.paused_at:
+        state.paused_at = time.time()
+
+
+def _resume_module_state(state: ModuleState) -> None:
+    if not state.paused_at:
+        return
+    if state.stop_at:
+        state.stop_at += time.time() - state.paused_at
+    state.paused_at = None
 
 
 # ── Run control: snapshots, run log and undo ─────────────────────────────────
@@ -1529,7 +1622,7 @@ def _origin() -> str:
 def _snapshot(state: ModuleState) -> dict:
     return {"name": state.name, "running": state.status in ("running", "error"),
             "threat_level": state.threat_level, "event_interval": state.event_interval,
-            "stop_at": state.stop_at}
+            "stop_at": state.stop_at, "paused_at": state.paused_at}
 
 
 def _fmt_rate(iv: float) -> str:
@@ -1550,11 +1643,14 @@ def _describe(before: dict, after: dict) -> str:
     if before["running"] and not after["running"]:
         return "stopped"
     parts = []
+    if bool(before.get("paused_at")) != bool(after.get("paused_at")):
+        parts.append("paused" if after.get("paused_at") else "resumed")
     if before["threat_level"] != after["threat_level"]:
         parts.append(f"level {before['threat_level']} → {after['threat_level']}")
     if before["event_interval"] != after["event_interval"]:
         parts.append(f"rate {_fmt_rate(before['event_interval'])} → {_fmt_rate(after['event_interval'])}")
-    if before["stop_at"] != after["stop_at"]:
+    # Resuming moves the end time by the length of the pause; that is not a new run time.
+    if before["stop_at"] != after["stop_at"] and not (before.get("paused_at") and not after.get("paused_at")):
         parts.append(f"runs until {_fmt_clock(after['stop_at'])}" if after["stop_at"]
                      else "runs until stopped")
     return ", ".join(parts)
@@ -1660,8 +1756,11 @@ def _restore(snap: dict) -> None:
     _set_interval_live(state, snap["event_interval"])
     if snap["running"] and not running:
         _start_module_state(state, snap["threat_level"], snap["event_interval"])
-    stop_at = snap.get("stop_at")
+    stop_at, paused_at = snap.get("stop_at"), snap.get("paused_at")
+    if stop_at and paused_at:                    # keep the time that was left when paused
+        stop_at += time.time() - paused_at
     state.stop_at = stop_at if (snap["running"] and stop_at and stop_at > time.time()) else None
+    state.paused_at = time.time() if (snap["running"] and paused_at) else None
 
 
 def _parse_stop_at(body: dict) -> tuple[float | None, str | None]:
@@ -1689,7 +1788,7 @@ def _check_stop_timers() -> None:
     """Stop every module whose 'run for' time has ended (called once a second)."""
     now = time.time()
     for state in list(MODULE_STATES.values()):
-        if state.stop_at and state.stop_at <= now:
+        if state.stop_at and state.stop_at <= now and not state.paused_at:
             before = [_snapshot(state)]
             _stop_module_state(state)
             _record_change([state.name], before, origin="schedule", note="Run time ended. ")
@@ -1712,6 +1811,8 @@ def api_start_module(name: str):
         return jsonify({"error": f"Module '{name}' not found"}), 404
     if state.status == "running":
         return jsonify({"error": "Module is already running"}), 409
+    if _blocked_reason(state):
+        return jsonify({"error": _blocked_reason(state)}), 409
     if _training_state["active"]:
         return jsonify({"error": "A deterministic training run is active; "
                                  "try again after it finishes"}), 409
@@ -1848,7 +1949,7 @@ def api_set_threat_level(name: str):
 
 
 # ── Batch run control (the Sources screen) ───────────────────────────────────
-_BATCH_ACTIONS = ("start", "stop", "update", "scale")
+_BATCH_ACTIONS = ("start", "stop", "update", "scale", "pause", "resume")
 
 
 @app.post("/api/modules/batch")
@@ -1865,6 +1966,8 @@ def api_modules_batch():
               removes a run time.
       scale   multiplies the rate of the RUNNING modules among names by factor.
       stop    stops them.
+      pause   holds the running ones, keeping settings and remaining run time.
+      resume  continues the paused ones. start also resumes a paused one.
     """
     body = request.get_json(silent=True) or {}
     action = body.get("action")
@@ -1893,6 +1996,14 @@ def api_modules_batch():
     stop_at, err = _parse_stop_at(body)
     if err:
         return jsonify({"error": err}), 400
+
+    if action == "start":
+        blocked = [s for s in states if _blocked_reason(s)]
+        if blocked:
+            states = [s for s in states if s not in blocked]
+            names = [s.name for s in states]
+            if not states:
+                return jsonify({"error": _blocked_reason(blocked[0])}), 409
 
     if action == "start" and _training_state["active"] and \
             any(s.status not in ("running", "error") for s in states):
@@ -1935,6 +2046,7 @@ def api_modules_batch():
     if action == "start":
         for state in states:
             if state.status in ("running", "error"):
+                _resume_module_state(state)
                 if level:
                     _set_level_live(state, level)
                 if iv is not None:
@@ -1953,6 +2065,8 @@ def api_modules_batch():
                 state.stop_at = None
             elif stop_at and state.status in ("running", "error"):
                 state.stop_at = stop_at
+                if state.paused_at:              # the new run time counts from the resume
+                    state.paused_at = time.time()
     elif action == "scale":
         try:
             factor = float(body.get("factor"))
@@ -1963,6 +2077,12 @@ def api_modules_batch():
         for state in states:
             if state.status in ("running", "error"):
                 _set_interval_live(state, max(state.event_interval / factor, _min_interval(state.module)))
+    elif action == "pause":
+        for state in states:
+            _pause_module_state(state)
+    elif action == "resume":
+        for state in states:
+            _resume_module_state(state)
     else:  # stop
         for state in states:
             _stop_module_state(state)
@@ -2060,6 +2180,8 @@ def api_fire_threat(name: str):
 
 def _fire_threat(state: "ModuleState", event_name: str, include_correlation: bool = False):
     """Fire one on-demand threat now. Returns (json payload, status code)."""
+    if _blocked_reason(state):
+        return ({"error": f"Missing configuration: {_blocked_reason(state)}"}, 409)
     # Correlation-only threats fire only when the caller asks (the MCP fire_event tool).
     resolved = threat_catalog.resolve_on_demand(
         state.module, event_name, correlation=include_correlation)
@@ -2208,6 +2330,39 @@ def api_technique_sample(technique_id: str):
     return jsonify(sample)
 
 
+@app.get("/api/techniques/<technique_id>/alert")
+def api_technique_alert(technique_id: str):
+    """The newest XSIAM alert for what LogSim sent under this technique in the last 24 hours:
+    {"configured", "url", "name", "t"}. url is "" until one is found (checked every minute)."""
+    if not alert_links.configured():
+        return jsonify({"configured": False, "url": "", "name": "", "t": 0})
+    since: dict = {}
+    fired = EVENT_HISTORY.first_fired(technique_id)
+    for (module, threat), t in fired.items():
+        state = MODULE_STATES.get(module) or _DETACHED_STATES.get(module)
+        if state is None:
+            continue
+        state.tags_for(threat)                   # loads state._detections
+        for name in state._detections.get(threat, ()):
+            since[name] = min(t, since.get(name, t))
+    by_technique = (technique_id, min(fired.values())) \
+        if fired and technique_id != EVENT_HISTORY_UNMAPPED else None
+    hit = alert_links.watch(f"technique:{technique_id}", since, technique=by_technique)
+    return jsonify({"configured": True, **(hit or {"url": "", "name": "", "t": 0})})
+
+
+@app.get("/api/logs")
+def api_logs():
+    """The logs being sent, from memory (integrations/live_log.py). `after` is the last line
+    number already seen; `limit` (1 to 20000, default 2000) caps one reply."""
+    try:
+        after = max(0, int(request.args.get("after", 0)))
+        limit = max(1, min(live_log.MAX_LINES, int(request.args.get("limit", 2000))))
+    except (TypeError, ValueError):
+        return jsonify({"error": "after and limit must be whole numbers"}), 400
+    return jsonify(live_log.read(after, limit))
+
+
 @app.post("/api/techniques/fire")
 def api_fire_technique():
     """Fire one threat now. Body: {"technique": id} picks a threat tagged with it, preferring
@@ -2250,7 +2405,7 @@ def _get_scenarios():
         # Single source of truth: log_simulator.get_scenarios() (shared with the CLI
         # and the training engine), so the id→name→func map never drifts here.
         from log_simulator import get_scenarios
-        _SCENARIOS = [{"id": sid, "name": s["name"], "func": s["func"]}
+        _SCENARIOS = [{"id": sid, "name": s["name"], "func": s["func"], "sources": s["sources"]}
                       for sid, s in get_scenarios().items()]
     except Exception as e:
         print(f"[dashboard] Could not load scenarios from log_simulator: {e}")
@@ -2272,15 +2427,31 @@ def _campaign_scenarios():
         return lambda _modules, cfg: camp.run_campaign(
             name, cfg, context={"session_context": SESSION_CONTEXT})
 
+    from log_simulator import CRIBL_SOURCE
+    from modules import azuread_threat_sequences as seqs
+
+    def sources(name):
+        # Cloud records go to the Cribl receiver; some campaigns also send Windows events.
+        windows = any(src == seqs.WIN_SRC for src, _, _ in seqs.build(name, CONFIG))
+        return [CRIBL_SOURCE] + (["Windows Event Log"] if windows else [])
+
     return [{"id": f"campaign-{name}", "name": f"Identity Campaign — {title}",
-             "func": runner(name)}
+             "func": runner(name), "sources": sources(name)}
             for name, title in camp.CAMPAIGN_TITLES.items()]
+
+
+def _scenario_blocked(scenario: dict) -> str:
+    """Why this scenario may not be run (a source it needs is not configured), or ""."""
+    from log_simulator import scenario_blocked
+    return scenario_blocked(scenario["sources"],
+                            {name: state.module for name, state in MODULE_STATES.items()}, CONFIG)
 
 
 @app.get("/api/scenarios")
 def api_get_scenarios():
     scenarios = _get_scenarios()
-    return jsonify([{"id": s["id"], "name": s["name"]} for s in scenarios])
+    return jsonify([{"id": s["id"], "name": s["name"], "blocked": _scenario_blocked(s)}
+                    for s in scenarios])
 
 
 @app.post("/api/scenarios/<scenario_id>/run")
@@ -2289,6 +2460,9 @@ def api_run_scenario(scenario_id: str):
     s = next((x for x in scenarios if x["id"] == scenario_id), None)
     if not s:
         return jsonify({"error": f"Scenario '{scenario_id}' not found"}), 404
+    blocked = _scenario_blocked(s)
+    if blocked:
+        return jsonify({"error": f"Missing configuration: {blocked}"}), 409
     cfg = copy.deepcopy(CONFIG)
     modules = {name: state.module for name, state in MODULE_STATES.items()}
     run_id = _new_run(scenario_id, s["name"])
@@ -2347,7 +2521,8 @@ def _random_campaign_worker(stop, wait):
     while True:
         if stop.wait(timeout=wait):
             return
-        camps = [s for s in _get_scenarios() if s["id"].startswith("campaign-")]
+        camps = [s for s in _get_scenarios() if s["id"].startswith("campaign-")
+                 and not _scenario_blocked(s)]
         if not camps:
             continue
         s = random.choice(camps)
@@ -2391,6 +2566,11 @@ def api_random_campaigns():
     body = request.get_json(silent=True) or {}
     if not isinstance(body.get("enabled"), bool):
         return jsonify({"error": "body must be {\"enabled\": true|false}"}), 400
+    if body["enabled"]:
+        camps = [s for s in _get_scenarios() if s["id"].startswith("campaign-")]
+        reasons = [_scenario_blocked(s) for s in camps]
+        if camps and all(reasons):
+            return jsonify({"error": f"Missing configuration: {reasons[0]}"}), 409
     with _RANDOM_CAMPAIGNS_LOCK:
         running = _RANDOM_CAMPAIGNS["enabled"]
         if body["enabled"] and not running:
@@ -2933,12 +3113,22 @@ def _parse_run_params(body):
     return num_students, seed, eps
 
 
+def _pack_blocked(pack: dict) -> str:
+    """Why a training pack's attack scenario may not be run, or ""."""
+    sid = str((pack.get("scenario") or {}).get("id"))
+    scenario = next((x for x in _get_scenarios() if x["id"] == sid), None)
+    return _scenario_blocked(scenario) if scenario else ""
+
+
 @app.post("/api/training/bulk")
 def api_training_bulk():
     body = request.get_json(silent=True) or {}
     pack = _find_pack(body.get("pack"))
     if not pack:
         return jsonify({"error": "pack not found"}), 404
+    blocked = _pack_blocked(pack)
+    if blocked:
+        return jsonify({"error": f"Missing configuration: {blocked}"}), 409
     ok, resp, code = _guard_can_start_training()
     if not ok:
         return jsonify(resp), code
@@ -2955,6 +3145,9 @@ def api_training_stream():
     pack = _find_pack(body.get("pack"))
     if not pack:
         return jsonify({"error": "pack not found"}), 404
+    blocked = _pack_blocked(pack)
+    if blocked:
+        return jsonify({"error": f"Missing configuration: {blocked}"}), 409
     # Soft gate: warn (do not block) if no Bulk stage completed for this pack today.
     if not bool(body.get("confirm")):
         import datetime as _dt
@@ -2995,7 +3188,9 @@ def _execute_job(job: dict) -> None:
         before = [_snapshot(s) for s in MODULE_STATES.values()]
         if t == "module_start":
             state = MODULE_STATES.get(p["name"])
-            if state:
+            if state and _blocked_reason(state):
+                result = f"not started: {_blocked_reason(state)}"
+            elif state:
                 _start_module_state(state, p.get("threat_level", state.threat_level),
                                     p.get("event_interval"))
                 if p.get("stop_after"):
@@ -3015,7 +3210,9 @@ def _execute_job(job: dict) -> None:
         elif t == "scenario":
             scenarios = _get_scenarios()
             s = next((x for x in scenarios if x["id"] == p["scenario_id"]), None)
-            if s:
+            if s and _scenario_blocked(s):
+                result = f"not started: {_scenario_blocked(s)}"
+            elif s:
                 cfg = copy.deepcopy(CONFIG)
                 mods = {n: st.module for n, st in MODULE_STATES.items()}
                 threading.Thread(target=_run_scenario_and_flush, args=(s["func"], mods, cfg), daemon=True).start()
@@ -3115,6 +3312,30 @@ def _scheduler_tick() -> None:
 
 
 threading.Thread(target=_scheduler_tick, daemon=True, name="scheduler").start()
+
+
+def _alert_link_tick():
+    """Find the XSIAM alerts behind each source's last threat (modules/alert_links.py)."""
+    last_error = ""
+    while True:
+        time.sleep(ALERT_LINK_INTERVAL_S)
+        if not alert_links.configured():
+            continue
+        try:
+            for state in list(MODULE_STATES.values()):
+                state.last_threat_url()          # register, with or without a browser open
+            alert_links.resolve()
+            last_error = alert_links.last_error = ""
+        except Exception as exc:
+            error = f"{type(exc).__name__}: {exc}"
+            alert_links.last_error = error
+            if error != last_error:
+                print(f"[alert-links] XSIAM alert lookup failed: {error}", flush=True)
+                last_error = error
+
+
+ALERT_LINK_INTERVAL_S = 60
+threading.Thread(target=_alert_link_tick, daemon=True, name="alert-links").start()
 
 
 # ── Plans and the saved schedule ────────────────────────────────────────────────
@@ -3497,8 +3718,11 @@ def _job_params_error(job_type: str, params: dict) -> str | None:
                 return f"params.event_interval must be a number >= {_MIN_EVENT_INTERVAL}"
     if job_type == "scenario":
         sid = str(params.get("scenario_id") or "")
-        if not any(s["id"] == sid for s in _get_scenarios()):
+        scenario = next((s for s in _get_scenarios() if s["id"] == sid), None)
+        if not scenario:
             return "params.scenario_id must name a scenario"
+        if _scenario_blocked(scenario):
+            return f"Missing configuration: {_scenario_blocked(scenario)}"
     return None
 
 
@@ -3937,20 +4161,33 @@ def _run_health_checks() -> dict:
     # Account/project ids are read in any letter case (env_placeholders.env_get), the
     # way the config substitution reads them; unset, logs carry a stand-in id.
     _id_vars = {var: fb for var, fb in _env_placeholders.PLACEHOLDERS.values()}
+    # Settings without which the AWS or GCP source is disabled: missing is a failure.
+    required = {"S3_BUCKET_NAME", "GCP_PROJECT_ID", "GCP_PUBSUB_TOPIC"}
+    if not os.getenv("AWS_PROFILE"):
+        required |= {"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"}
+
+    def _setting_row(group, name, is_set, missing_status, missing_detail):
+        results.append({"group": group, "check": f"{name} defined",
+                        "status": "ok" if is_set else missing_status,
+                        "detail": "set" if is_set else missing_detail})
+
     for var, group in ENV_VARS.items():
         val = _env_placeholders.env_get(var) if var in _id_vars else os.getenv(var, "")
-        if val:
-            detail = "set"
+        if var in required:
+            _setting_row(group, var, val, "error", f"not set — the {group} source is disabled")
         elif var in _id_vars:
-            detail = f"not set — logs use the stand-in id {_id_vars[var]}"
+            _setting_row(group, var, val, "warn",
+                         f"not set — logs use the stand-in id {_id_vars[var]}")
         else:
-            detail = "not set — its sources fall back to Cribl (see Transport routing)"
-        results.append({
-            "group": group,
-            "check": f"{var} defined",
-            "status": "ok" if val else "warn",
-            "detail": detail,
-        })
+            _setting_row(group, var, val, "warn", "not set")
+    # Either one gives GCP its credentials: with one set, the other is not needed.
+    key_vars = ("GCP_SERVICE_ACCOUNT_KEY_JSON", "GOOGLE_APPLICATION_CREDENTIALS")
+    for var, other in (key_vars, key_vars[::-1]):
+        if os.getenv(other):
+            _setting_row("GCP", var, os.getenv(var), "skip", f"not needed — {other} is set")
+        else:
+            _setting_row("GCP", var, os.getenv(var), "error",
+                         f"not set — set it or {other}, else the GCP source is disabled")
 
     # ── XSIAM Public API credentials (read-back) ──────────────────────────────
     # OPTIONAL — every module SENDS without these. They are the READ side
@@ -4231,20 +4468,20 @@ def _run_health_checks() -> dict:
             try:
                 s3.head_bucket(Bucket=aws_bucket)
                 results.append({
-                    "group": "AWS S3", "check": f"bucket '{aws_bucket}' accessible",
+                    "group": "AWS", "check": f"bucket '{aws_bucket}' accessible",
                     "status": "ok", "detail": "head_bucket succeeded",
                 })
             except Exception as hb_exc:
                 hb_msg = str(hb_exc)
                 if "403" in hb_msg or "Forbidden" in hb_msg:
                     results.append({
-                        "group": "AWS S3", "check": f"bucket '{aws_bucket}' accessible",
+                        "group": "AWS", "check": f"bucket '{aws_bucket}' accessible",
                         "status": "warn",
                         "detail": "403 on head_bucket — s3:ListBucket not granted. PutObject check will still run.",
                     })
                 else:
                     results.append({
-                        "group": "AWS S3", "check": f"bucket '{aws_bucket}' accessible",
+                        "group": "AWS", "check": f"bucket '{aws_bucket}' accessible",
                         "status": "error", "detail": hb_msg,
                     })
             # The XSIAM S3 collector reads EVERY object in this bucket as a gzipped
@@ -4264,7 +4501,7 @@ def _run_health_checks() -> dict:
                 ContentEncoding="gzip", ContentType="application/json",
             )
             results.append({
-                "group": "AWS S3", "check": "s3:PutObject permission",
+                "group": "AWS", "check": "s3:PutObject permission",
                 "status": "ok", "detail": f"write succeeded ({test_key})",
             })
             # Best-effort cleanup. Write-only credentials are the expected case, so a
@@ -4274,27 +4511,20 @@ def _run_health_checks() -> dict:
                 s3.delete_object(Bucket=aws_bucket, Key=test_key)
             except Exception as del_exc:
                 results.append({
-                    "group": "AWS S3", "check": "s3:DeleteObject permission",
+                    "group": "AWS", "check": "s3:DeleteObject permission",
                     "status": "warn",
                     "detail": f"not granted — probe object left in place (harmless): {str(del_exc)[:120]}",
                 })
         except ImportError:
             results.append({
-                "group": "AWS S3", "check": "boto3 installed",
+                "group": "AWS", "check": "boto3 installed",
                 "status": "error", "detail": "not installed — run: pip install boto3",
             })
         except Exception as exc:
             results.append({
-                "group": "AWS S3", "check": "S3 access",
+                "group": "AWS", "check": "S3 access",
                 "status": "error", "detail": str(exc),
             })
-    else:
-        missing = [v for v in ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "S3_BUCKET_NAME"]
-                   if not os.getenv(v, "")]
-        results.append({
-            "group": "AWS S3", "check": "credentials present",
-            "status": "skip", "detail": f"not set: {', '.join(missing)}",
-        })
 
     # ── 5. GCP Pub/Sub permissions ────────────────────────────────────────────
     gcp_project = _env_placeholders.env_get("GCP_PROJECT_ID")
@@ -4317,29 +4547,19 @@ def _run_health_checks() -> dict:
             topic_path = publisher.topic_path(gcp_project, gcp_topic)
             publisher.get_topic(request={"topic": topic_path})
             results.append({
-                "group": "GCP Pub/Sub", "check": f"topic '{gcp_topic}' accessible",
+                "group": "GCP", "check": f"topic '{gcp_topic}' accessible",
                 "status": "ok", "detail": "get_topic succeeded",
             })
         except ImportError:
             results.append({
-                "group": "GCP Pub/Sub", "check": "google-cloud-pubsub installed",
+                "group": "GCP", "check": "google-cloud-pubsub installed",
                 "status": "error", "detail": "not installed — run: pip install google-cloud-pubsub",
             })
         except Exception as exc:
             results.append({
-                "group": "GCP Pub/Sub", "check": "Pub/Sub access",
+                "group": "GCP", "check": "Pub/Sub access",
                 "status": "error", "detail": str(exc),
             })
-    else:
-        missing = []
-        if not gcp_project: missing.append("GCP_PROJECT_ID")
-        if not gcp_topic:   missing.append("GCP_PUBSUB_TOPIC")
-        if not inline_key and not adc_path:
-            missing.append("GCP_SERVICE_ACCOUNT_KEY_JSON or GOOGLE_APPLICATION_CREDENTIALS")
-        results.append({
-            "group": "GCP Pub/Sub", "check": "credentials present",
-            "status": "skip", "detail": f"not set: {', '.join(missing)}" if missing else "skipped",
-        })
 
     # ── 6. Cribl receiver (direct-to-XSIAM) ───────────────────────────────────
     # The integrated Cribl receiver is the transport for the Microsoft / Entra /
@@ -4352,6 +4572,13 @@ def _run_health_checks() -> dict:
     # REQUIRED source, reported as an error (not a warning) when missing.
     from integrations import transport as _transport
     _routes = [_transport.describe(_m, CONFIG) for _m in MODULES.values()]
+    _disabled = {getattr(_m, "NAME", "?"): _transport.blocked_reason(_m, CONFIG)
+                 for _m in MODULES.values()}
+    _disabled = {n: why for n, why in _disabled.items() if why}
+    for name, why in sorted(_disabled.items()):
+        results.append({"group": "Transport routing", "check": name,
+                        "status": "warn", "detail": f"disabled: {why}"})
+    _routes = [r for r in _routes if r["module"] not in _disabled]
     cribl_sources = sorted(r["module"] for r in _routes
                            if r["preferred"] == "cribl"
                            or (not r["native_ready"] and r["fallback_enabled"]
@@ -4738,6 +4965,19 @@ def api_baduser_start():
     return jsonify(out)
 
 
+@app.get("/api/baduser/alerts")
+def api_baduser_alerts():
+    """XSIAM alerts naming the user of the current or last Bad User run, since it started.
+    "alerts" is null until the first lookup, which runs every minute while this is asked for."""
+    run = _baduser_last_run
+    view = None if run is None else {k: run[k] for k in ("username", "display_name", "started_at", "ended_at")}
+    if not alert_links.configured():
+        return jsonify({"configured": False, "run": view, "alerts": None, "error": ""})
+    found = None if run is None else alert_links.watch_person(
+        "baduser", run["started_at"], run["users"], run["hosts"], run["ips"])
+    return jsonify({"configured": True, "run": view, "alerts": found, "error": alert_links.last_error})
+
+
 @app.post("/api/baduser/stop")
 def api_baduser_stop():
     _stop_baduser()
@@ -4790,7 +5030,7 @@ _API_KEY_PLACEHOLDER = "__LOGSIM_API_KEY__"
 def _classic_page():
     # Option B: hand the browser the API token at page load so its fetch() wrapper can
     # attach it transparently — no login screen. Empty when auth is disabled (zero-config).
-    resp = make_response(render_template("index.html", api_key=_API_KEY))
+    resp = make_response(render_template("index.html", api_key=_API_KEY, org_upper=ORG_UPPER))
     resp.headers["Cache-Control"] = "no-store"
     return resp
 
@@ -4832,6 +5072,9 @@ def _register_v1_aliases():
         ("/api/v1/techniques",                "api_techniques",      ["GET"]),
         ("/api/v1/techniques/fire",           "api_fire_technique",  ["POST"]),
         ("/api/v1/techniques/<technique_id>/sample", "api_technique_sample", ["GET"]),
+        ("/api/v1/techniques/<technique_id>/alert", "api_technique_alert", ["GET"]),
+        ("/api/v1/logs",                      "api_logs",            ["GET"]),
+        ("/api/v1/baduser/alerts",            "api_baduser_alerts",  ["GET"]),
         ("/api/v1/events",                    "api_events",          ["GET"]),
         ("/api/v1/modules/start_all",         "api_start_all",       ["POST"]),
         ("/api/v1/modules/stop_all",          "api_stop_all",        ["POST"]),

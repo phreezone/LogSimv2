@@ -29,6 +29,11 @@ XSIAM_PRODUCT = "infoblox"
 CONFIG_KEY = "infoblox_config"
 SOURCE_IDENTIFIER = "af01292940d7426594d3d3e55ae17ee0"   # Cribl generic UUID -> <vendor>_<product>_raw
 
+# The Threat Protect and RPZ lines carry CEF headers naming the products "NIOS Threat"
+# and "NIOS". They belong in infoblox_infoblox_raw like everything else, so the header
+# must not pick the dataset (integrations/transport.py, cef_route).
+CEF_HEADER_NAMES_DATASET = False
+
 # Cortex publishes no analytics for Infoblox data, so no threat has an analytic target.
 # Each threat is offered on demand with the correlation rule that catches it as the target
 # (modules/threat_catalog.py). Two names = tiered rules on the same clock bins: one fires.

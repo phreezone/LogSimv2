@@ -3,7 +3,7 @@ import { DocHint } from '../../docs/DocHint';
 import { formatClock, formatCount } from '../../lib/format';
 import { displayName } from '../sources/catalog';
 import { formatAge } from './storyLogic';
-import { useSample } from './useStoryboard';
+import { useAlert, useSample } from './useStoryboard';
 
 interface Props {
   technique: TechniqueStat | undefined;
@@ -15,6 +15,7 @@ interface Props {
 /** The selected technique: where it comes from, the last raw event, and a Fire button. */
 export function TechniqueDetail({ technique: t, now, firing, onFire }: Props) {
   const sample = useSample(t?.id ?? null, t?.last_seen);
+  const alert = useAlert(t?.id ?? null, t?.last_seen).data;
 
   if (!t) {
     return (
@@ -50,6 +51,25 @@ export function TechniqueDetail({ technique: t, now, firing, onFire }: Props) {
           <div>
             <dt>Last seen</dt>
             <dd>{t.last_seen ? `${formatAge(t.last_seen, now)} (${formatClock(t.last_seen)})` : 'Not in 24 hours'}</dd>
+            {t.last_seen && alert && (
+              <dd className="small">
+                {alert.url ? (
+                  <>
+                    <a href={alert.url} target="_blank" rel="noopener noreferrer">
+                      Last alert in XSIAM ({formatClock(alert.t)}) ↗
+                    </a>
+                    <div className="muted">
+                      {alert.name}
+                      {alert.by === 'technique' && ` · matched by technique ${t.id} only, so it may not be from LogSim`}
+                    </div>
+                  </>
+                ) : (
+                  <span className="muted">
+                    {alert.configured ? 'No XSIAM alert found yet' : 'Set XSIAM_API_* in .env to link alerts'}
+                  </span>
+                )}
+              </dd>
+            )}
           </div>
         </dl>
         {t.seen_sources.length > 0 && (

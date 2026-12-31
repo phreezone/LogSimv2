@@ -1,3 +1,4 @@
+from integrations.org import ORG
 import socket
 import time
 import random
@@ -89,6 +90,7 @@ def _tprint(*args, **kwargs):
 
 # Native pipe when configured, else the Cribl receiver (integrations/transport.py).
 from integrations import transport as _transport
+from integrations import live_log as _live_log
 from integrations import env_placeholders as _env_placeholders
 from modules import threat_scheduler
 from modules import threat_events
@@ -96,14 +98,11 @@ _transport.set_logger(_tprint)
 
 def fetch_tor_exit_nodes():
     """Fetches the current list of Tor exit node IP addresses."""
-    url = "https://check.torproject.org/torbulkexitlist"
-    print(f"\nAttempting to fetch live Tor exit node list from {url}...")
+    print("\nAttempting to fetch live Tor exit node list...")
     try:
-        response = requests.get(url, timeout=10)
-        response.raise_for_status()  # Raise an exception for bad status codes (4xx or 5xx)
-        
-        ips = response.text.strip().splitlines()
-        tor_nodes = [{"ip": ip.strip()} for ip in ips if ip.strip()]
+        from modules.tor_enrichment import fetch_exit_ips
+        ips, source = fetch_exit_ips()
+        tor_nodes = [{"ip": ip} for ip in ips]
 
         # The bulk list is IPs only.  Onionoo supplies the country and hosting AS
         # that a GeoIP-backed vendor would report for an exit node, so events do
@@ -111,7 +110,7 @@ def fetch_tor_exit_nodes():
         from modules.tor_enrichment import enrich_tor_nodes
         tor_nodes, geo_stats = enrich_tor_nodes(tor_nodes)
 
-        print(f"Successfully fetched {len(tor_nodes)} live Tor exit nodes.")
+        print(f"Successfully fetched {len(tor_nodes)} live Tor exit nodes from {source}")
         if geo_stats["onionoo"]:
             print(f"  Onionoo enriched {geo_stats['resolved']}/{geo_stats['total']} "
                   f"({geo_stats['join_rate']}%) with country + AS.")
@@ -119,7 +118,7 @@ def fetch_tor_exit_nodes():
             print("  WARNING: Onionoo enrichment unavailable — Tor events will carry a "
                   "null country and no ASN.")
         return tor_nodes
-    except requests.exceptions.RequestException as e:
+    except RuntimeError as e:
         # config.json no longer ships a static fallback list (it went stale — only 1 of
         # 25 entries was still a real exit node). An empty list makes every Tor generator
         # silently fall back to a random external IP while still labelling the event as
@@ -917,7 +916,7 @@ def _get_wec_client(config):
             broker_url = os.getenv("WEC_BROKER_URL") or wec_cfg.get("wec_broker_url", "")
             pfx_path = os.getenv("WEC_PFX_PATH") or wec_cfg.get("wec_pfx_path", "")
             pfx_password = os.getenv("WEC_PFX_PASSWORD") or wec_cfg.get("wec_pfx_password", "")
-            machine_id = wec_cfg.get("wec_machine_id", "logsim.examplecorp.local")
+            machine_id = wec_cfg.get("wec_machine_id", f"logsim.{ORG}.local")
             if not broker_url or not pfx_path:
                 _tprint("Error: WEC transport requires WEC_BROKER_URL and WEC_PFX_PATH. "
                         "Set them in .env or config.json.")
@@ -1477,7 +1476,7 @@ def process_and_send(log_content, module, config, event_name=None):
             # Run-manifest bookkeeping only -- must never block the send, but a
             # persistent failure means the emitted manifest is wrong.
             _tprint(f"[run-collector] record failed: {type(exc).__name__}: {exc}")
-    if _dry_run:
+    if _dry_run or _transport.send_blocked(module, config):
         return
     # A scenario's threats reach the dashboard storyboard here (no-op outside a scenario run).
     threat_events.scenario_send(module, event_name, log_content)
@@ -1489,12 +1488,32 @@ def process_and_send(log_content, module, config, event_name=None):
         _transmit(log_content, module, config, event_name)
 
 
+_THREAT_NAMES: dict = {}      # module -> its threat names, lower-cased
+
+
+def _is_threat(module, event_name) -> bool:
+    """True when a send is part of an attack: one of the module's threats, or a scenario's
+    attack step (context steps such as BENIGN_TRAFFIC are not)."""
+    if not event_name:
+        return False
+    names = _THREAT_NAMES.get(module)
+    if names is None:
+        get = getattr(module, "get_threat_names", None)
+        names = _THREAT_NAMES[module] = {n.lower() for n in get()} if callable(get) else set()
+    if event_name.lower() in names:
+        return True
+    from modules import attack_tags
+    key = getattr(module, "__name__", "").rsplit(".", 1)[-1]
+    return attack_tags.scenario_step_tags(key, event_name) is not None
+
+
 def _transmit(log_content, module, config, event_name=None):
     """Send a payload (or list of payloads) on the module's transport and count it."""
     # The module's native pipe when it is set up and working, else the Cribl receiver.
     transport = _transport.resolve(module, config)
     module_config = _transport.module_conf(module, config)
     event_str = f" ({event_name})" if event_name else ""
+    _live_log.record(getattr(module, "NAME", "?"), log_content, _is_threat(module, event_name), module=module)
 
     if transport == "cribl":
         if isinstance(log_content, (list, dict, str, bytes)):
@@ -2068,11 +2087,11 @@ def run_phishing_kill_chain_scenario(modules, config):
         victim_info = None
 
     if victim_info:
-        victim_email  = victim_info.get("email", "victim@examplecorp.com")
+        victim_email  = victim_info.get("email", f"victim@{ORG}.com")
         victim_ip     = victim_info.get("ip", f"10.{random.randint(1,10)}.{random.randint(1,254)}.{random.randint(1,254)}")
         victim_user   = victim_info.get("username", "victim.user")
     else:
-        victim_email  = "victim@examplecorp.com"
+        victim_email  = f"victim@{ORG}.com"
         victim_ip     = f"10.{random.randint(1,10)}.{random.randint(1,254)}.{random.randint(1,254)}"
         victim_user   = "victim.user"
 
@@ -2298,12 +2317,12 @@ def run_insider_threat_scenario(modules, config):
 
     if insider_info:
         insider_username = insider_info.get("username", "insider.user")
-        insider_email    = insider_info.get("email", "insider@examplecorp.com")
+        insider_email    = insider_info.get("email", f"insider@{ORG}.com")
         insider_ip       = insider_info.get("ip", f"10.{random.randint(1,10)}.{random.randint(1,254)}.{random.randint(1,254)}")
         insider_aws_name = insider_info.get("aws_iam_user") or insider_username
     else:
         insider_username = "insider.user"
-        insider_email    = "insider@examplecorp.com"
+        insider_email    = f"insider@{ORG}.com"
         insider_ip       = f"10.{random.randint(1,10)}.{random.randint(1,254)}.{random.randint(1,254)}"
         insider_aws_name = insider_username
 
@@ -3223,10 +3242,10 @@ def run_aitm_session_hijack_scenario(modules, config):
         victim_info = None
 
     if victim_info:
-        victim_email = victim_info.get("email", "victim@examplecorp.com")
+        victim_email = victim_info.get("email", f"victim@{ORG}.com")
         victim_user  = victim_info.get("username", "victim.user")
     else:
-        victim_email = "victim@examplecorp.com"
+        victim_email = f"victim@{ORG}.com"
         victim_user  = "victim.user"
 
     attacker_ip = _fresh_attacker_ip()   # fresh per run — avoids source-IP alert suppression
@@ -3388,12 +3407,12 @@ def run_ransomware_precursor_scenario(modules, config):
         victim_info = None
 
     if victim_info:
-        victim_email = victim_info.get("email", "victim@examplecorp.com")
+        victim_email = victim_info.get("email", f"victim@{ORG}.com")
         victim_user  = victim_info.get("username", "victim.user")
         victim_ip    = victim_info.get("ip", f"10.{random.randint(1,10)}.{random.randint(1,254)}.{random.randint(2,254)}")
         victim_host  = victim_info.get("hostname")
     else:
-        victim_email = "victim@examplecorp.com"
+        victim_email = f"victim@{ORG}.com"
         victim_user  = "victim.user"
         victim_host  = None
         victim_ip    = f"10.{random.randint(1,10)}.{random.randint(1,254)}.{random.randint(2,254)}"
@@ -3560,7 +3579,7 @@ def run_domain_dominance_scenario(all_modules, config):
         return
 
     victim_user  = victim.get("username", victim_key)
-    default_dom  = config.get("proofpoint_config", {}).get("internal_domain", "examplecorp.com")
+    default_dom  = config.get("proofpoint_config", {}).get("internal_domain", f"{ORG}.com")
     victim_email = victim.get("email") or f"{victim_user}@{default_dom}"
     victim_ip    = victim.get("ip")
     victim_host  = victim.get("hostname")
@@ -4338,7 +4357,58 @@ def get_scenarios():
             "func": _run_xdr_fullchain_story
         },
     }
+    for sid, scenario in scenarios.items():
+        scenario["sources"] = list(_SCENARIO_SOURCES[sid])
     return scenarios
+
+
+# Every source each scenario sends to (from dry runs). All of them must be configured before
+# it may run: a missing one would silently drop that stage of the attack.
+_ASA, _FP, _CP = "Cisco ASA Firewall", "Cisco Firepower", "Check Point Firewall"
+_PAN, _FGT, _ZS = "Palo Alto Networks NGFW", "Fortinet FortiGate", "Zscaler Web Gateway"
+_IBX, _PP, _OKTA = "Infoblox NIOS", "Proofpoint Email Gateway", "Okta SSO"
+_WIN, _ENTRA, _HTTPD = "Windows Event Log", "Azure AD Sign-ins", "Apache httpd"
+_FIREWALLS = (_ASA, _FP, _CP, _PAN, _FGT, _ZS)
+CRIBL_SOURCE = "Cribl receiver"   # a requirement that is not a module
+
+_SCENARIO_SOURCES = {
+    "1": ("aws",),
+    "2": (_PP, _IBX, _ZS, _ASA, _FP, _OKTA),
+    "3": ("aws", _IBX, _ASA, _ZS, _OKTA),
+    "4": ("Google Cloud Compute",),
+    "5": (_HTTPD, *_FIREWALLS),
+    "6": (*_FIREWALLS, _OKTA, _ENTRA),
+    "7": (_PP, _OKTA, _ENTRA, "aws"),
+    "8": (_PP, _OKTA, *_FIREWALLS, "aws"),
+    "9": (_IBX, *_FIREWALLS),
+    "10": (_IBX, *_FIREWALLS),
+    **{str(n): (_IBX,) for n in range(11, 18)},
+    "18": (_PP, _WIN, _IBX, *_FIREWALLS),
+    "19": (_WIN, _IBX, _FP, _FGT, _ZS, _CP),
+    "20": (_HTTPD, _IBX, *_FIREWALLS, "aws"),
+    "21": ("aws",),
+    "22": (_HTTPD, *_FIREWALLS),
+    "23": (_OKTA, _ENTRA, "aws"),
+    # XDR orchestration: PAN NGFW by default, plus the Windows logon that ties it to the user.
+    **{str(n): (_PAN, _WIN) for n in range(24, 30)},
+}
+
+
+def scenario_blocked(sources, all_modules, config) -> str:
+    """Why a scenario needing *sources* may not run, or "" when it may."""
+    missing = {}                                    # reason -> source names
+    for name in sources:
+        module = all_modules.get(name)
+        if name != CRIBL_SOURCE and module is None:
+            why = "not loaded"
+        else:
+            if module:
+                why = _transport.blocked_reason(module, config)
+            else:                                   # CRIBL_SOURCE
+                why = "" if _transport.cribl_configured() else "CRIBL_COLLECTOR_URL / CRIBL_TOKEN not set"
+        if why:
+            missing.setdefault(why, []).append(name)
+    return "; ".join(f"{', '.join(names)}: {why}" for why, names in missing.items())
 
 
 def _run_xdr_reference_story(all_modules, config):
@@ -4390,7 +4460,11 @@ def select_scenario_mode(all_modules, config):
 
     choice = input(f"Enter choice (1-{len(scenarios)}): ")
 
-    if choice in scenarios:
+    blocked = choice in scenarios and scenario_blocked(
+        scenarios[choice]["sources"], all_modules, config)
+    if blocked:
+        print(f"Cannot run this scenario. Missing configuration: {blocked}")
+    elif choice in scenarios:
         try:
             scenarios[choice]["func"](all_modules, config)
         finally:
@@ -4479,6 +4553,9 @@ def main():
         print("\nNo modules found. Exiting.")
         return
 
+    # Before anything can send: which sources are missing configuration.
+    _transport.health_check(list(all_modules.values()), config)
+
     _start_dashboard()
 
     # --- Build session context: stable user→device→IP mapping for this run ---
@@ -4513,7 +4590,8 @@ def main():
             break
         elif mode == '1':
             threat_level     = select_threat_level(config)
-            selected_modules = select_product_log_mode(all_modules)
+            selected_modules = [m for m in select_product_log_mode(all_modules) or []
+                                if not _transport.send_blocked(m, config)]
             if not selected_modules:
                 continue
             print("\nExecution mode:")
@@ -4567,8 +4645,8 @@ def _run_headless():
         print("\nNo console input and no dashboard running. Exiting.")
         return
     port = int(os.getenv("DASHBOARD_PORT", "5000"))
-    print(f"\nNo console input: running headless. Control LogSim from the dashboard "
-          f"on port {port}.", flush=True)
+    print(f"\nNo console input: running headless. Control LogSim from the dashboard: "
+          f"browse to http://localhost:{port}", flush=True)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     try:
         _dashboard_proc.wait()
@@ -4620,7 +4698,8 @@ def _start_dashboard():
 
         time.sleep(2)  # Give Flask time to bind
         if proc.poll() is None:
-            print(f"--- Dashboard started -> http://localhost:{port} ---\n")
+            print(f"--- Dashboard started: browse to http://localhost:{port} ---\n",
+                  flush=True)
         else:
             print(f"WARNING: Dashboard process exited early (code {proc.returncode})")
     except Exception as e:

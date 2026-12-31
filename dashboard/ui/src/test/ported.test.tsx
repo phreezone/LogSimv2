@@ -9,6 +9,7 @@ import { ThemeProvider } from '../lib/ThemeProvider';
 import { BadUser } from '../screens/baduser/BadUser';
 import { Health } from '../screens/health/Health';
 import { Overview } from '../screens/Overview';
+import { LogViewer } from '../screens/LogViewer';
 import { Plans } from '../screens/plans/Plans';
 import { Scenarios } from '../screens/scenarios/Scenarios';
 import { XdrAttack } from '../screens/xdr/XdrAttack';
@@ -20,7 +21,7 @@ const mod = (name: string, status: ModuleMetrics['status'] = 'stopped'): ModuleM
 });
 const METRICS: Metrics = {
   total_logs: 0, total_threats: 0, total_rate_per_sec: 0, modules_running: 0, modules_total: 3, session_start: null,
-  per_module: [mod('Okta SSO'), mod('Windows Event Log'), { ...mod('aws'), total_threats: 5, threat_breakdown: { root_login: 2, iam_change: 3 } }],
+  per_module: [mod('Okta SSO'), { ...mod('Windows Event Log'), last_threat: 'kerberoast', last_threat_url: 'https://t.example/issue-view/7' }, { ...mod('aws'), total_threats: 5, threat_breakdown: { root_login: 2, iam_change: 3 } }],
 };
 const ACTIVE: BadUserStatus = {
   active: true, username: 'a.avalos', display_name: 'Aaron Avalos', department: 'Finance', threat_level: 'Extreme',
@@ -36,6 +37,9 @@ const ACTIVE: BadUserStatus = {
 let calls: { url: string; method: string; body: unknown }[] = [];
 let badUser: BadUserStatus = { active: false };
 function respond(url: string, method: string): unknown {
+  if (url.includes('/logs')) {
+    return { last: 1, skipped: 0, lines: [{ n: 1, t: 1000, source: 'Okta SSO', log: '{"eventType":"x"}', malicious: true, dataset: 'okta_sso_raw' }] };
+  }
   if (url.includes('/metrics')) return METRICS;
   if (url.includes('/timeline')) return { labels: ['', ''], modules: { aws: { benign: [4, 6], threats: [0, 2], threat_names: [[], ['root_login']] } } };
   if (url.includes('/threat_levels')) return ['Benign Traffic Only', 'Realistic', 'Elevated', 'Extreme'];
@@ -52,12 +56,16 @@ function respond(url: string, method: string): unknown {
       finished_at: 1010, error: null, emitted: { total_events: 42, by_module: { a: 40, b: 2 }, by_event: {} } }];
   }
   if (url.includes('/scenarios/') && method === 'POST') return { started: true, scenario: 'AWS Pentest', run_id: 'r2' };
-  if (url.includes('/scenarios')) return [{ id: '1', name: 'AWS Pentest & Defense Evasion' }, { id: '2', name: 'Phishing Kill Chain' }];
+  if (url.includes('/scenarios')) return [{ id: '1', name: 'AWS Pentest & Defense Evasion' }, { id: '2', name: 'Phishing Kill Chain', blocked: 'Okta SSO: OKTA_KEY not set' }];
   if (url.includes('/campaigns/random')) {
     return { enabled: method === 'POST', fired: 0, mean_hours: 12, min_gap_hours: 2, next_ts: null, last_name: null, last_ts: null, last_run_id: null };
   }
+  if (url.includes('/baduser/alerts')) {
+    return { configured: true, error: '', run: { username: 'a.avalos', display_name: 'Aaron Avalos', started_at: 1000, ended_at: null },
+      alerts: [{ url: 'https://t.example/issue-view/8', name: 'Rare sign-in', t: 1100, severity: 'SEV_030_MEDIUM', source: 'XDR Analytics', matched: ['user'], logs: [{ user_name: 'a.avalos' }], log_count: 1 }] };
+  }
   if (url.includes('/baduser/users')) {
-    return { Finance: [{ username: 'a.avalos', display_name: 'Aaron Avalos', department: 'Finance', primary_os: 'macOS', has_aws: false }] };
+    return { Finance: [{ username: 'a.avalos', display_name: 'Aaron Avalos', department: 'Finance', primary_os: 'macOS', has_aws: false, has_gcp: true }] };
   }
   if (url.includes('/baduser/playbooks')) return [];
   if (url.includes('/baduser/status')) return badUser;
@@ -139,6 +147,64 @@ describe('ported screens', () => {
     expect([...bars.querySelectorAll('.bar-name')].map((n) => n.textContent)).toEqual(['iam_change', 'root_login']);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(await screen.findByRole('img', { name: /Events per second by source.*aws 4\.00\/s/ })).toBeInTheDocument();
+  });
+
+  it('Overview links the last threat to its XSIAM alert', () => {
+    renderIn(<Overview />);
+    const link = screen.getByRole('link', { name: 'kerberoast' });
+    expect(link).toHaveAttribute('href', 'https://t.example/issue-view/7');
+    expect(link).toHaveAttribute('target', '_blank');
+  });
+
+  it('Bad User cannot tick a source that is not configured', async () => {
+    METRICS.per_module[0].blocked = 'OKTA_KEY not set';
+    try {
+      renderIn(<BadUser />);
+      expect(await screen.findByRole('checkbox', { name: /Okta SSO/ })).toBeDisabled();
+      expect(screen.getByText('OKTA_KEY not set')).toBeInTheDocument();
+      expect(screen.getByText('2 of 3 ticked')).toBeInTheDocument();
+    } finally {
+      delete METRICS.per_module[0].blocked;
+    }
+  });
+
+  it('Scenarios disables Run for a scenario with missing sources', async () => {
+    renderIn(<Scenarios />);
+    const run = await screen.findByRole('button', { name: 'Run Phishing Kill Chain' });
+    expect(run).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Run AWS Pentest & Defense Evasion' })).toBeEnabled();
+  });
+
+  it('Overview shows the threat count without a link', () => {
+    renderIn(<Overview />);
+    expect(screen.getByText('Threats sent')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /threats sent/i })).not.toBeInTheDocument();
+  });
+
+  it('Log Viewer shows each log with its source', async () => {
+    renderIn(<LogViewer />);
+    expect(await screen.findByText('{"eventType":"x"}')).toBeInTheDocument();
+    expect(screen.getByText('Okta SSO')).toBeInTheDocument();
+    expect(screen.getByText('Count')).toBeInTheDocument();
+    expect(screen.getByText('okta_sso_raw')).toBeInTheDocument();
+    expect(screen.getByRole('log')).toHaveTextContent(/\d\d:\d\d \(UTC [+-] \d{4}\)/);
+    expect(screen.getByRole('log').querySelector('.log-count')).toHaveTextContent('1');
+    expect(screen.getByRole('log').querySelector('.log-row')).toHaveClass('malicious');
+  });
+
+  it('Bad User lists the alerts that name the user', async () => {
+    renderIn(<BadUser />);
+    expect(await screen.findByRole('link', { name: 'Rare sign-in' })).toHaveAttribute('href', 'https://t.example/issue-view/8');
+    expect(screen.getByRole('cell', { name: 'MEDIUM' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show 1' }));
+    expect(screen.getByText(/"user_name": "a.avalos"/)).toBeInTheDocument();
+  });
+
+  it('Bad User labels each user with OS and cloud accounts', async () => {
+    renderIn(<BadUser />);
+    await screen.findByRole('option', { name: /Finance/ });
+    fireEvent.change(screen.getByLabelText('Department'), { target: { value: 'Finance' } });
+    expect(screen.getByRole('option', { name: 'Aaron Avalos (a.avalos) — macOS · GCP' })).toBeInTheDocument();
   });
 
   it('Scenarios fires one threat and runs a scenario', async () => {

@@ -1,4 +1,4 @@
-import { Fragment, useState } from 'react';
+import { Fragment, type ReactNode, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { ModuleMetrics } from '../api/types';
 import { DocHint } from '../docs/DocHint';
@@ -25,7 +25,10 @@ export function Overview() {
       <section className="tiles" aria-label="Totals">
         <Tile label="Events per second" value={formatRate(data.total_rate_per_sec)} />
         <Tile label="Sources running" value={`${data.modules_running} of ${data.modules_total}`} />
-        <Tile label="Threats sent" value={formatCount(data.total_threats)} />
+        <Tile
+          label="Threats sent"
+          value={formatCount(data.total_threats)}
+        />
         <Tile label="Logs sent" value={formatCount(data.total_logs)} sub={runningFor === null ? undefined : `in ${formatDuration(runningFor)}`} />
       </section>
 
@@ -89,7 +92,15 @@ export function Overview() {
                       formatCount(m.total_threats)
                     )}
                   </td>
-                  <td className="mono small">{m.last_threat || '–'}</td>
+                  <td className="mono small">
+                    {m.last_threat && m.last_threat_url ? (
+                      <a href={m.last_threat_url} target="_blank" rel="noopener noreferrer">
+                        {m.last_threat}
+                      </a>
+                    ) : (
+                      m.last_threat || '–'
+                    )}
+                  </td>
                 </tr>
                 {open === m.name && (
                   <tr className="breakdown-row">
@@ -127,7 +138,7 @@ export function ThreatBreakdown({ breakdown }: { breakdown: Record<string, numbe
   );
 }
 
-function Tile({ label, value, sub }: { label: string; value: string; sub?: string }) {
+function Tile({ label, value, sub }: { label: string; value: ReactNode; sub?: string }) {
   return (
     <div className="tile">
       <div className="tile-label">{label}</div>

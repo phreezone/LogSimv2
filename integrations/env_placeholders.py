@@ -21,13 +21,14 @@ a configured cloud: `is_fallback` lets transport keep S3 / Pub/Sub "not configur
 """
 from __future__ import annotations
 
+from integrations.org import ORG, PLACEHOLDERS as ORG_PLACEHOLDERS
 import os
 from typing import Callable, Dict, Optional
 
 # placeholder in config.json -> (.env variable, fallback when unset)
 PLACEHOLDERS: Dict[str, tuple] = {
     "PLACEHOLDER_AWS_ACCOUNT_ID":     ("AWS_ACCOUNT_ID",     "418263950174"),
-    "PLACEHOLDER_GCP_PROJECT_ID":     ("GCP_PROJECT_ID",     "examplecorp-sim-prod"),
+    "PLACEHOLDER_GCP_PROJECT_ID":     ("GCP_PROJECT_ID",     f"{ORG}-sim-prod"),
     "PLACEHOLDER_GCP_PROJECT_NUMBER": ("GCP_PROJECT_NUMBER", "583920174625"),
 }
 
@@ -92,6 +93,8 @@ def aws_account_id(default: Optional[str] = None) -> str:
 
 def substitute(config_str: str, warn: Optional[Callable[[str], None]] = None) -> str:
     """Replace every PLACEHOLDER_* in raw config text; `warn` is told about fallbacks."""
+    for ph, val in ORG_PLACEHOLDERS.items():       # the organisation name (integrations/org.py)
+        config_str = config_str.replace(ph, val)
     for ph, (val, from_env) in resolve().items():
         if ph not in config_str:
             continue
@@ -128,7 +131,7 @@ def resolve_config(config):
     is safe. Cheap when already resolved (one sentinel lookup); returns `config`."""
     if not _needs_resolve(config):
         return config
-    values = {ph: val for ph, (val, _) in resolve().items()}
+    values = {**ORG_PLACEHOLDERS, **{ph: val for ph, (val, _) in resolve().items()}}
 
     def fix(s: str) -> str:
         for ph, val in values.items():

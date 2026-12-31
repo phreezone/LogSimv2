@@ -97,6 +97,8 @@ def build_rows(config=None):
 
 
 _SEED_IP = "0.0.0.0"
+# The seed query only needs some existing dataset to select one row from.
+_SEED_SOURCES = ("infoblox_infoblox_raw", "cisco_asa_raw", "linux_linux_raw", "xdr_data")
 
 
 def _ensure_dataset(c, out=print):
@@ -108,8 +110,14 @@ def _ensure_dataset(c, out=print):
     except Exception:
         pass
     cols = ", ".join(f'{f} = "{_SEED_IP if f == "ip" else "seed"}"' for f in FIELDS)
-    c.xql_query(f"dataset = infoblox_infoblox_raw | limit 1 | alter {cols} | fields {', '.join(FIELDS)}"
-                f" | target type = lookup {LOOKUP}", minutes_back=1440, limit=1)
+    for n, source in enumerate(_SEED_SOURCES, 1):
+        try:
+            c.xql_query(f"dataset = {source} | limit 1 | alter {cols} | fields {', '.join(FIELDS)}"
+                        f" | target type = lookup {LOOKUP}", minutes_back=1440, limit=1)
+            break
+        except Exception:
+            if n == len(_SEED_SOURCES):     # none of them exists: report the last reason
+                raise
     out(f"created lookup {LOOKUP}")
 
 

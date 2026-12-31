@@ -25,6 +25,7 @@ Okta emits null for those whenever its provider cannot place the address.
 """
 
 import gzip
+import ipaddress
 import json
 import urllib.request
 
@@ -42,6 +43,34 @@ _UA = "LogSim/2.0 (+tor-exit-enrichment)"
 # generators (sweeps, one-shot verification scripts) read the same current list
 # instead of a shipped static snapshot, which goes stale within weeks.
 _BULK_EXIT_URL = "https://check.torproject.org/torbulkexitlist"
+# Third-party mirror, used when the Tor Project cannot be reached.
+_MIRROR_EXIT_URL = ("https://raw.githubusercontent.com/alireza-rezaee/tor-nodes/"
+                    "main/latest.exits.csv")
+
+
+def fetch_exit_ips(timeout=10):
+    """(IPv4 exit addresses, source URL): the Tor Project's list, else the mirror.
+
+    The bulk list is one address per line; the mirror is "fingerprint, ipaddr, port" CSV
+    with IPv6 rows too. Only IPv4 addresses are kept, as the bulk list has only those.
+    Raises RuntimeError naming both failures when neither source gives an address.
+    """
+    errors = []
+    for url, column in ((_BULK_EXIT_URL, 0), (_MIRROR_EXIT_URL, 1)):
+        try:
+            ips = []
+            for line in _get(url, timeout).decode("utf-8", "replace").splitlines():
+                cells = line.split(",")
+                try:
+                    ips.append(str(ipaddress.IPv4Address(cells[column].strip())))
+                except (IndexError, ValueError):
+                    continue
+            if ips:
+                return list(dict.fromkeys(ips)), url
+            errors.append(f"{url}: no addresses")
+        except Exception as exc:
+            errors.append(f"{url}: {exc}")
+    raise RuntimeError("; ".join(errors))
 
 
 def fetch_live_exit_nodes(timeout=30, enrich=True):
@@ -51,10 +80,10 @@ def fetch_live_exit_nodes(timeout=30, enrich=True):
     unavailable" rather than substituting a non-Tor address.
     """
     try:
-        raw = _get(_BULK_EXIT_URL, timeout).decode("utf-8", "replace")
-    except Exception:
+        ips, _ = fetch_exit_ips(timeout)
+    except RuntimeError:
         return []
-    nodes = [{"ip": ln.strip()} for ln in raw.splitlines() if ln.strip()]
+    nodes = [{"ip": ip} for ip in ips]
     if enrich and nodes:
         nodes, _ = enrich_tor_nodes(nodes, timeout=timeout)
     return nodes

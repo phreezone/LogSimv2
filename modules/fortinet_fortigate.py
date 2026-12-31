@@ -62,6 +62,7 @@
 #   fname                                   → xdm.source.process.executable.filename
 #   requestClientApplication               → xdm.source.user_agent
 
+from integrations.org import ORG, ORG_UPPER
 import random
 import time
 import uuid
@@ -363,8 +364,8 @@ _WEBCAT_BY_APP = {
 }
 _WEBCAT_BY_DOMAIN = {
     "weather.com": 36, "bbc.co.uk": 36, "cnn.com": 36, "nytimes.com": 36,
-    "cdnjs.cloudflare.com": 82, "git.examplecorp.com": 52, "one.one.one.one": 52,
-    "rdp-gw.examplecorp.com": 52, "rdp.internal.examplecorp.local": 52,
+    "cdnjs.cloudflare.com": 82, f"git.{ORG}.com": 52, "one.one.one.one": 52,
+    f"rdp-gw.{ORG}.com": 52, f"rdp.internal.{ORG}.local": 52,
 }
 
 
@@ -417,7 +418,7 @@ _SAAS_APPS = [
     # Microsoft 365 / identity / cloud
     ("Office365",              "Collaboration",  "low",    "outlook.office365.com office365.com office.com office.net outlook.com outlook.live.com"),
     ("Teams",                  "Collaboration",  "low",    "teams.microsoft.com teams.live.com"),
-    ("Microsoft.OneDrive",     "Cloud.Storage",  "medium", "examplecorp-my.sharepoint.com onedrive.live.com 1drv.com"),
+    ("Microsoft.OneDrive",     "Cloud.Storage",  "medium", f"{ORG}-my.sharepoint.com onedrive.live.com 1drv.com"),
     ("Microsoft.SharePoint",   "Collaboration",  "low",    "sharepoint.com"),
     ("Microsoft.Authentication","Cloud.IT",      "low",    "login.microsoftonline.com login.live.com"),
     ("Microsoft.Graph.API",    "Cloud.IT",       "low",    "graph.microsoft.com"),
@@ -940,7 +941,7 @@ def _format_fortinet_cef(config, logid, log_type, subtype, log_level, extensions
         for _ufield in ("suser", "duser", "FTNTFGTxauthuser"):
             _uval = merged.get(_ufield)
             if _uval and "\\" not in _uval and "@" not in _uval:
-                merged[_ufield] = f"EXAMPLECORP\\{_uval}"
+                merged[_ufield] = f"{ORG_UPPER}\\{_uval}"
 
     ext_string = " ".join(
         f"{k}={_cef_escape(v)}" for k, v in merged.items() if v is not None

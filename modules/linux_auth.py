@@ -29,6 +29,7 @@
 # users (SSSD-joined to AD, short names, UIDs from the user's domain RID), drawn only from
 # the departments that administer each kind of server.
 
+from integrations.org import ORG
 import base64
 import hashlib
 import random
@@ -1383,7 +1384,7 @@ def _b_ufw_noise(config, ctx):
 
 def _ntp_sources(config):
     """The site DCs the servers sync time from: (ip, fqdn)."""
-    domain = _conf(config).get("ad_domain", "corp.examplecorp.local")
+    domain = _conf(config).get("ad_domain", f"corp.{ORG}.local")
     dcs = [(h["ip"], f"{n.lower()}.{domain}")
            for n, h in sorted((config.get("domain_controller_hosts") or {}).items())
            if isinstance(h, dict) and h.get("site") == "Columbus" and h.get("ip")]
@@ -1637,7 +1638,7 @@ def _b_postfix(config, ctx):
     """A cron job's output or an alert mailed through the local Postfix to the Exchange
     relay: pickup, cleanup, qmgr, smtp, removed (facility mail)."""
     host = random.choice(_hosts(config))
-    domain = config.get("dns_domain") or "examplecorp.local"
+    domain = config.get("dns_domain") or f"{ORG}.local"
     relay_ip = (config.get("server_roles") or {}).get("exchange", "10.0.20.40")
     fqdn = f"{host['hostname']}.{domain}"
     qid = _queue_id()
@@ -1650,7 +1651,7 @@ def _b_postfix(config, ctx):
     seq.gap(0.05, 0.4)
     d = [random.uniform(0.01, 0.05), random.uniform(0.001, 0.02), random.uniform(0.01, 0.1), random.uniform(0.02, 0.3)]
     seq.add(_MAIL, _INFO, f"postfix/smtp[{_pid()}]",
-            f"{qid}: to=<linux-alerts@examplecorp.com>, relay=exchange.{domain}[{relay_ip}]:25, "
+            f"{qid}: to=<linux-alerts@{ORG}.com>, relay=exchange.{domain}[{relay_ip}]:25, "
             f"delay={sum(d):.2g}, delays={'/'.join(f'{x:.2g}' for x in d)}, dsn=2.0.0, status=sent "
             f"(250 2.6.0 <{qid}@{fqdn}> Queued mail for delivery)")
     seq.add(_MAIL, _INFO, qmgr, f"{qid}: removed")

@@ -39,6 +39,7 @@
 #   not offered on-demand. Note the account-manipulation / evasion TTPs ALSO surface as
 #   uncommon commands when run from the shell — which is the analytic path above.
 
+from integrations.org import ORG
 import random
 import time
 import zlib
@@ -313,7 +314,7 @@ def _vcenter(config):
     """(name, ip) of the managing vCenter. vpxa is present on these hosts, so they ARE
     vCenter-managed; vCenter drives the host through the built-in 'vpxuser' account."""
     c = _conf(config)
-    return (c.get("vcenter_name", "vcenter.corp.examplecorp.local"),
+    return (c.get("vcenter_name", f"vcenter.corp.{ORG}.local"),
             c.get("vcenter_ip", "10.0.20.20"))
 
 
@@ -1173,7 +1174,7 @@ def _b_config_change(config, host, session_context):
             body = f"NTP server list updated to [{servers}] on {host}"
         else:
             body = (f"DNS configuration changed on {host}: servers 10.0.10.10, 10.0.20.10, "
-                    f"search domain corp.examplecorp.local")
+                    f"search domain corp.{ORG}.local")
         return _hostd_line(config, host, "info", "Hostsvc", body, opid=_opid(), user=user)
     if kind == "portgroup":
         # Hardening a port group from the shell (ESXi 8 logs no event for this, only the

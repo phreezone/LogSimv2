@@ -223,6 +223,15 @@ class EventHistory:
                 s["threats"][(module, threat)] += 1
         return stats
 
+    def first_fired(self, technique: str, now: float | None = None) -> dict:
+        """{(module, threat): earliest time} among retained events tagged with `technique`."""
+        now = time.time() if now is None else now
+        out: dict = {}
+        for t, module, threat, tech in self._since(now - self.retain_s):
+            if technique in (tech or (UNMAPPED,)):
+                out.setdefault((module, threat), t)
+        return out
+
     def lanes(self, window_s: float, buckets: int, limit: int, now: float | None = None) -> dict:
         """Events of the last window_s seconds for the lanes: per-module counts in `buckets`
         equal slices (oldest first), the newest `limit` events, and whether that list is cut."""

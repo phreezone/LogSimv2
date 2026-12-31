@@ -51,6 +51,7 @@
 # This module only generates synthetic events for log-ingestion and
 # detection-rule testing. It never touches a real Windows machine.
 
+from integrations.org import ORG, ORG_DISPLAY, ORG_UPPER
 import os
 import random
 import re
@@ -1691,29 +1692,29 @@ _LOGON_PROCESS_NAMES = {
 
 # Known service account and computer account name patterns
 _SERVICE_ACCOUNT_SPNS = [
-    "MSSQLSvc/sql01.examplecorp.local:1433",
-    "MSSQLSvc/sql02.examplecorp.local:1433",
-    "MSSQLSvc/sql03.examplecorp.local:1433",
-    "MSSQLSvc/reportserver.examplecorp.local",
-    "MSSQLSvc/crmdb.examplecorp.local:1433",
-    "MSSQLSvc/datawarehouse.examplecorp.local:1433",
-    "HTTP/intranet.examplecorp.local",
-    "HTTP/sharepoint.examplecorp.local",
-    "HTTP/jenkins.examplecorp.local",
-    "HTTP/confluence.examplecorp.local",
-    "HTTP/jira.examplecorp.local",
-    "HTTP/gitlab.examplecorp.local",
-    "HTTP/exchange.examplecorp.local",
-    "LDAP/dc01.examplecorp.local",
-    "LDAP/dc02.examplecorp.local",
-    "cifs/fs01.examplecorp.local",
-    "cifs/fs02.examplecorp.local",
-    "cifs/backup01.examplecorp.local",
-    "TERMSRV/rdp-gw01.examplecorp.local",
-    "TERMSRV/rdp-gw02.examplecorp.local",
-    "WSMAN/mgmt01.examplecorp.local",
-    "exchangeMDB/exchange01.examplecorp.local",
-    "SAPService/sap01.examplecorp.local",
+    f"MSSQLSvc/sql01.{ORG}.local:1433",
+    f"MSSQLSvc/sql02.{ORG}.local:1433",
+    f"MSSQLSvc/sql03.{ORG}.local:1433",
+    f"MSSQLSvc/reportserver.{ORG}.local",
+    f"MSSQLSvc/crmdb.{ORG}.local:1433",
+    f"MSSQLSvc/datawarehouse.{ORG}.local:1433",
+    f"HTTP/intranet.{ORG}.local",
+    f"HTTP/sharepoint.{ORG}.local",
+    f"HTTP/jenkins.{ORG}.local",
+    f"HTTP/confluence.{ORG}.local",
+    f"HTTP/jira.{ORG}.local",
+    f"HTTP/gitlab.{ORG}.local",
+    f"HTTP/exchange.{ORG}.local",
+    f"LDAP/dc01.{ORG}.local",
+    f"LDAP/dc02.{ORG}.local",
+    f"cifs/fs01.{ORG}.local",
+    f"cifs/fs02.{ORG}.local",
+    f"cifs/backup01.{ORG}.local",
+    f"TERMSRV/rdp-gw01.{ORG}.local",
+    f"TERMSRV/rdp-gw02.{ORG}.local",
+    f"WSMAN/mgmt01.{ORG}.local",
+    f"exchangeMDB/exchange01.{ORG}.local",
+    f"SAPService/sap01.{ORG}.local",
 ]
 
 _SERVICE_ACCOUNT_SAMS = [
@@ -1723,22 +1724,22 @@ _SERVICE_ACCOUNT_SAMS = [
 ]
 
 _SPN_TO_SERVICE_ACCOUNT = {
-    "MSSQLSvc/sql01.examplecorp.local:1433":      "svc_sql_prod",
-    "MSSQLSvc/sql02.examplecorp.local:1433":      "svc_sql_dev",
-    "MSSQLSvc/sql03.examplecorp.local:1433":      "svc_sql_prod",
-    "MSSQLSvc/reportserver.examplecorp.local":     "svc_reporting",
-    "MSSQLSvc/crmdb.examplecorp.local:1433":       "svc_crm",
-    "MSSQLSvc/datawarehouse.examplecorp.local:1433":"svc_etl",
-    "HTTP/intranet.examplecorp.local":             "svc_iis",
-    "HTTP/sharepoint.examplecorp.local":           "svc_sharepoint",
-    "HTTP/jenkins.examplecorp.local":              "svc_jenkins",
-    "HTTP/confluence.examplecorp.local":           "svc_iis",
-    "HTTP/jira.examplecorp.local":                 "svc_iis",
-    "HTTP/gitlab.examplecorp.local":               "svc_iis",
-    "HTTP/exchange.examplecorp.local":             "svc_iis",
-    "exchangeMDB/exchange01.examplecorp.local":    "svc_iis",
-    "SAPService/sap01.examplecorp.local":          "svc_crm",
-    "WSMAN/mgmt01.examplecorp.local":              "svc_monitoring",
+    f"MSSQLSvc/sql01.{ORG}.local:1433":      "svc_sql_prod",
+    f"MSSQLSvc/sql02.{ORG}.local:1433":      "svc_sql_dev",
+    f"MSSQLSvc/sql03.{ORG}.local:1433":      "svc_sql_prod",
+    f"MSSQLSvc/reportserver.{ORG}.local":     "svc_reporting",
+    f"MSSQLSvc/crmdb.{ORG}.local:1433":       "svc_crm",
+    f"MSSQLSvc/datawarehouse.{ORG}.local:1433":"svc_etl",
+    f"HTTP/intranet.{ORG}.local":             "svc_iis",
+    f"HTTP/sharepoint.{ORG}.local":           "svc_sharepoint",
+    f"HTTP/jenkins.{ORG}.local":              "svc_jenkins",
+    f"HTTP/confluence.{ORG}.local":           "svc_iis",
+    f"HTTP/jira.{ORG}.local":                 "svc_iis",
+    f"HTTP/gitlab.{ORG}.local":               "svc_iis",
+    f"HTTP/exchange.{ORG}.local":             "svc_iis",
+    f"exchangeMDB/exchange01.{ORG}.local":    "svc_iis",
+    f"SAPService/sap01.{ORG}.local":          "svc_crm",
+    f"WSMAN/mgmt01.{ORG}.local":              "svc_monitoring",
 }
 
 
@@ -1753,62 +1754,62 @@ _SPN_TO_SERVICE_ACCOUNT = {
 #   2. no entry resolves to a computer account — every published 4769
 #      Kerberoasting rule discards ServiceName values ending in "$".
 _KERBEROAST_SERVICE_ACCOUNTS = [
-    ("svc_mssql_fin",     "MSSQLSvc/fin-sql01.examplecorp.local:1433"),
-    ("svc_mssql_hr",      "MSSQLSvc/hr-sql01.examplecorp.local:1433"),
-    ("svc_mssql_crm",     "MSSQLSvc/crm-sql01.examplecorp.local:1433"),
-    ("svc_mssql_erp",     "MSSQLSvc/erp-sql01.examplecorp.local:1433"),
-    ("svc_mssql_dw",      "MSSQLSvc/dw-sql01.examplecorp.local:1433"),
-    ("svc_mssql_rpt",     "MSSQLSvc/rpt-sql01.examplecorp.local:1433"),
-    ("svc_mssql_dev",     "MSSQLSvc/dev-sql01.examplecorp.local:1433"),
-    ("svc_mssql_qa",      "MSSQLSvc/qa-sql01.examplecorp.local:1433"),
-    ("svc_mssql_stage",   "MSSQLSvc/stg-sql01.examplecorp.local:1433"),
-    ("svc_mssql_arch",    "MSSQLSvc/arch-sql01.examplecorp.local:1433"),
-    ("svc_oracle_fin",    "oracle/fin-ora01.examplecorp.local:1521"),
-    ("svc_oracle_erp",    "oracle/erp-ora01.examplecorp.local:1521"),
-    ("svc_postgres_app",  "postgres/app-pg01.examplecorp.local:5432"),
-    ("svc_iis_intranet",  "HTTP/intranet-app.examplecorp.local"),
-    ("svc_iis_portal",    "HTTP/portal.examplecorp.local"),
-    ("svc_iis_extranet",  "HTTP/extranet.examplecorp.local"),
-    ("svc_sp_prod",       "HTTP/sp-prod.examplecorp.local"),
-    ("svc_sp_dr",         "HTTP/sp-dr.examplecorp.local"),
-    ("svc_jenkins_build", "HTTP/jenkins-build.examplecorp.local"),
-    ("svc_jenkins_deploy","HTTP/jenkins-deploy.examplecorp.local"),
-    ("svc_gitlab_web",    "HTTP/gitlab-web.examplecorp.local"),
-    ("svc_gitlab_runner", "HTTP/gitlab-runner.examplecorp.local"),
-    ("svc_confluence",    "HTTP/confluence-app.examplecorp.local"),
-    ("svc_jira",          "HTTP/jira-app.examplecorp.local"),
-    ("svc_bamboo",        "HTTP/bamboo.examplecorp.local"),
-    ("svc_nexus",         "HTTP/nexus.examplecorp.local"),
-    ("svc_artifactory",   "HTTP/artifactory.examplecorp.local"),
-    ("svc_grafana",       "HTTP/grafana.examplecorp.local"),
-    ("svc_kibana",        "HTTP/kibana.examplecorp.local"),
-    ("svc_splunk_web",    "HTTP/splunk-web.examplecorp.local"),
-    ("svc_tableau",       "HTTP/tableau.examplecorp.local"),
-    ("svc_powerbi_gw",    "HTTP/pbi-gateway.examplecorp.local"),
-    ("svc_adfs_farm",     "HTTP/adfs-farm.examplecorp.local"),
-    ("svc_wsus",          "HTTP/wsus.examplecorp.local"),
-    ("svc_sccm_mp",       "HTTP/sccm-mp.examplecorp.local"),
-    ("svc_vcenter",       "HTTP/vcenter.examplecorp.local"),
-    ("svc_netapp_mgmt",   "HTTP/netapp-mgmt.examplecorp.local"),
-    ("svc_nessus_scan",   "HTTP/nessus.examplecorp.local"),
-    ("svc_exchange_ews",  "HTTP/ews.examplecorp.local"),
-    ("svc_exchange_owa",  "HTTP/owa.examplecorp.local"),
-    ("svc_exchange_ab",   "exchangeAB/exch-ab01.examplecorp.local"),
-    ("svc_exchange_rfr",  "exchangeRFR/exch-rfr01.examplecorp.local"),
-    ("svc_exchange_mdb",  "exchangeMDB/exch-mdb01.examplecorp.local"),
-    ("svc_sap_prod",      "SAPService/sap-prod01.examplecorp.local"),
-    ("svc_sap_dev",       "SAPService/sap-dev01.examplecorp.local"),
-    ("svc_termsrv_farm",  "TERMSRV/rds-farm01.examplecorp.local"),
-    ("svc_termsrv_gw",    "TERMSRV/rds-gw01.examplecorp.local"),
-    ("svc_wsman_mgmt",    "WSMAN/wsman-mgmt01.examplecorp.local"),
-    ("svc_wsman_auto",    "WSMAN/wsman-auto01.examplecorp.local"),
-    ("svc_ftp_edi",       "ftp/edi-ftp01.examplecorp.local"),
-    ("svc_smtp_relay",    "SMTP/smtp-relay01.examplecorp.local"),
-    ("svc_ldap_proxy",    "ldap/ldap-proxy01.examplecorp.local"),
-    ("svc_kafka",         "kafka/kafka01.examplecorp.local:9092"),
-    ("svc_mongodb",       "mongodb/mongo01.examplecorp.local:27017"),
-    ("svc_rabbitmq",      "amqp/mq01.examplecorp.local:5672"),
-    ("svc_veeam_backup",  "VeeamBackupSvc/veeam01.examplecorp.local"),
+    ("svc_mssql_fin",     f"MSSQLSvc/fin-sql01.{ORG}.local:1433"),
+    ("svc_mssql_hr",      f"MSSQLSvc/hr-sql01.{ORG}.local:1433"),
+    ("svc_mssql_crm",     f"MSSQLSvc/crm-sql01.{ORG}.local:1433"),
+    ("svc_mssql_erp",     f"MSSQLSvc/erp-sql01.{ORG}.local:1433"),
+    ("svc_mssql_dw",      f"MSSQLSvc/dw-sql01.{ORG}.local:1433"),
+    ("svc_mssql_rpt",     f"MSSQLSvc/rpt-sql01.{ORG}.local:1433"),
+    ("svc_mssql_dev",     f"MSSQLSvc/dev-sql01.{ORG}.local:1433"),
+    ("svc_mssql_qa",      f"MSSQLSvc/qa-sql01.{ORG}.local:1433"),
+    ("svc_mssql_stage",   f"MSSQLSvc/stg-sql01.{ORG}.local:1433"),
+    ("svc_mssql_arch",    f"MSSQLSvc/arch-sql01.{ORG}.local:1433"),
+    ("svc_oracle_fin",    f"oracle/fin-ora01.{ORG}.local:1521"),
+    ("svc_oracle_erp",    f"oracle/erp-ora01.{ORG}.local:1521"),
+    ("svc_postgres_app",  f"postgres/app-pg01.{ORG}.local:5432"),
+    ("svc_iis_intranet",  f"HTTP/intranet-app.{ORG}.local"),
+    ("svc_iis_portal",    f"HTTP/portal.{ORG}.local"),
+    ("svc_iis_extranet",  f"HTTP/extranet.{ORG}.local"),
+    ("svc_sp_prod",       f"HTTP/sp-prod.{ORG}.local"),
+    ("svc_sp_dr",         f"HTTP/sp-dr.{ORG}.local"),
+    ("svc_jenkins_build", f"HTTP/jenkins-build.{ORG}.local"),
+    ("svc_jenkins_deploy",f"HTTP/jenkins-deploy.{ORG}.local"),
+    ("svc_gitlab_web",    f"HTTP/gitlab-web.{ORG}.local"),
+    ("svc_gitlab_runner", f"HTTP/gitlab-runner.{ORG}.local"),
+    ("svc_confluence",    f"HTTP/confluence-app.{ORG}.local"),
+    ("svc_jira",          f"HTTP/jira-app.{ORG}.local"),
+    ("svc_bamboo",        f"HTTP/bamboo.{ORG}.local"),
+    ("svc_nexus",         f"HTTP/nexus.{ORG}.local"),
+    ("svc_artifactory",   f"HTTP/artifactory.{ORG}.local"),
+    ("svc_grafana",       f"HTTP/grafana.{ORG}.local"),
+    ("svc_kibana",        f"HTTP/kibana.{ORG}.local"),
+    ("svc_splunk_web",    f"HTTP/splunk-web.{ORG}.local"),
+    ("svc_tableau",       f"HTTP/tableau.{ORG}.local"),
+    ("svc_powerbi_gw",    f"HTTP/pbi-gateway.{ORG}.local"),
+    ("svc_adfs_farm",     f"HTTP/adfs-farm.{ORG}.local"),
+    ("svc_wsus",          f"HTTP/wsus.{ORG}.local"),
+    ("svc_sccm_mp",       f"HTTP/sccm-mp.{ORG}.local"),
+    ("svc_vcenter",       f"HTTP/vcenter.{ORG}.local"),
+    ("svc_netapp_mgmt",   f"HTTP/netapp-mgmt.{ORG}.local"),
+    ("svc_nessus_scan",   f"HTTP/nessus.{ORG}.local"),
+    ("svc_exchange_ews",  f"HTTP/ews.{ORG}.local"),
+    ("svc_exchange_owa",  f"HTTP/owa.{ORG}.local"),
+    ("svc_exchange_ab",   f"exchangeAB/exch-ab01.{ORG}.local"),
+    ("svc_exchange_rfr",  f"exchangeRFR/exch-rfr01.{ORG}.local"),
+    ("svc_exchange_mdb",  f"exchangeMDB/exch-mdb01.{ORG}.local"),
+    ("svc_sap_prod",      f"SAPService/sap-prod01.{ORG}.local"),
+    ("svc_sap_dev",       f"SAPService/sap-dev01.{ORG}.local"),
+    ("svc_termsrv_farm",  f"TERMSRV/rds-farm01.{ORG}.local"),
+    ("svc_termsrv_gw",    f"TERMSRV/rds-gw01.{ORG}.local"),
+    ("svc_wsman_mgmt",    f"WSMAN/wsman-mgmt01.{ORG}.local"),
+    ("svc_wsman_auto",    f"WSMAN/wsman-auto01.{ORG}.local"),
+    ("svc_ftp_edi",       f"ftp/edi-ftp01.{ORG}.local"),
+    ("svc_smtp_relay",    f"SMTP/smtp-relay01.{ORG}.local"),
+    ("svc_ldap_proxy",    f"ldap/ldap-proxy01.{ORG}.local"),
+    ("svc_kafka",         f"kafka/kafka01.{ORG}.local:9092"),
+    ("svc_mongodb",       f"mongodb/mongo01.{ORG}.local:27017"),
+    ("svc_rabbitmq",      f"amqp/mq01.{ORG}.local:5672"),
+    ("svc_veeam_backup",  f"VeeamBackupSvc/veeam01.{ORG}.local"),
 ]
 
 _KERBEROAST_SPNS = [spn for _acct, spn in _KERBEROAST_SERVICE_ACCOUNTS]
@@ -2355,11 +2356,11 @@ def _cf(config):
 
 
 def _get_domain(config):
-    return _cf(config).get("domain_name", "EXAMPLECORP")
+    return _cf(config).get("domain_name", f"{ORG_UPPER}")
 
 
 def _get_dns_domain(config):
-    return _cf(config).get("dns_domain", "examplecorp.local")
+    return _cf(config).get("dns_domain", f"{ORG}.local")
 
 
 # Set by a workstation worker while it generates for a new hire: that user's site DC
@@ -2373,7 +2374,7 @@ def _get_dc_hostname(config):
     site = getattr(_DC_TLS, "dc", None)
     if site:
         return _fqdn(site, config)
-    return _cf(config).get("domain_controller_hostname", "DC01.examplecorp.local")
+    return _cf(config).get("domain_controller_hostname", f"DC01.{ORG}.local")
 
 
 def _get_dc_short(config):
@@ -2390,7 +2391,7 @@ def _get_spoof_dc_fqdn(config):
     matches, so the spoof has to name a DC that exists in the graph.
     """
     return (_cf(config).get("spoof_dc_fqdn")
-            or "ExampleCorp-DC1.corp.examplecorp.com")
+            or f"{ORG_DISPLAY}-DC1.corp.{ORG}.com")
 
 
 def _domain_dn(config):
@@ -5236,12 +5237,12 @@ _BENIGN_DOCS = [
 ]
 
 _BENIGN_URLS = [
-    "https://intranet.examplecorp.local/dashboard",
-    "https://sharepoint.examplecorp.local/sites/team",
+    f"https://intranet.{ORG}.local/dashboard",
+    f"https://sharepoint.{ORG}.local/sites/team",
     "https://outlook.office365.com/mail",
     "https://teams.microsoft.com",
-    "https://confluence.examplecorp.local/wiki",
-    "https://jira.examplecorp.local/browse/PROJ-1234",
+    f"https://confluence.{ORG}.local/wiki",
+    f"https://jira.{ORG}.local/browse/PROJ-1234",
 ]
 
 _BENIGN_PROCESS_TABLE = [
@@ -5326,7 +5327,7 @@ _BENIGN_PROCESS_TABLE = [
      1),
     ("C:\\Windows\\System32\\mstsc.exe",
      "C:\\Windows\\explorer.exe",
-     "\"C:\\Windows\\System32\\mstsc.exe\" /v:rdp-gw01.examplecorp.local",
+     f"\"C:\\Windows\\System32\\mstsc.exe\" /v:rdp-gw01.{ORG}.local",
      1),
     ("C:\\Windows\\System32\\mmc.exe",
      "C:\\Windows\\explorer.exe",
@@ -8342,7 +8343,7 @@ def _threat_priv_group_add_remove(config, session_context):
         ("C:\\Windows\\System32\\net.exe",
          "net group \"Enterprise Admins\" /domain"),
         ("C:\\Windows\\System32\\nltest.exe",
-         "nltest /dclist:examplecorp.local"),
+         f"nltest /dclist:{ORG}.local"),
         ("C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
          "powershell.exe -c \"Get-ADUser -Filter * -Properties AdminCount "
          "| Where-Object {$_.AdminCount -eq 1}\""),
@@ -9338,7 +9339,7 @@ def _mailbox_ps_threat(session_context, config, script, action):
     if not op:
         return None
     tgt = _pick_windows_user(session_context) or op
-    exch = random.choice(_EXCHANGE_HOSTS) + ".examplecorp.local"
+    exch = random.choice(_EXCHANGE_HOSTS) + f".{ORG}.local"
     line = script(tgt)
     t = time.time()
     logs = []
@@ -9372,7 +9373,7 @@ def _threat_mailbox_export(config, session_context):
     exch = random.choice(_EXCHANGE_HOSTS)
     return _mailbox_ps_threat(
         session_context, config,
-        lambda t: (f'New-MailboxExportRequest -Mailbox "{t["username"]}@examplecorp.com" '
+        lambda t: (f'New-MailboxExportRequest -Mailbox "{t["username"]}@{ORG}.com" '
                    rf'-FilePath "\\{exch}\PSTExport$\{t["username"]}.pst"'),
         "Execute a Remote Command")
 
@@ -9392,7 +9393,7 @@ def _threat_mailbox_cas_change(config, session_context):
     XSIAM: 'Mailbox Client Access Setting (CAS) changed'."""
     return _mailbox_ps_threat(
         session_context, config,
-        lambda t: (f'Set-CASMailbox -Identity "{t["username"]}@examplecorp.com" '
+        lambda t: (f'Set-CASMailbox -Identity "{t["username"]}@{ORG}.com" '
                    f'-OWAEnabled $true -ImapEnabled $true -PopEnabled $true '
                    f'-ActiveSyncEnabled $true'),
         "Execute a Remote Command")

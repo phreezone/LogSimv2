@@ -1,6 +1,7 @@
 # modules/apache_httpd.py
 # Simulates Apache httpd access and error logs for XSIAM.
 
+from integrations.org import ORG
 import base64
 import random
 import string
@@ -77,7 +78,7 @@ def _server_host(config):
     for h in (config.get("linux_auth_config") or {}).get("hosts") or []:
         if h.get("ip") == ip and h.get("hostname"):
             return h["hostname"]
-    return config.get(CONFIG_KEY, {}).get("server_name", "www.examplecorp.com")
+    return config.get(CONFIG_KEY, {}).get("server_name", f"www.{ORG}.com")
 
 
 def _random_external_ip():
@@ -124,7 +125,7 @@ def _build_access_log_line(config, source_ip, method, url, status_code,
       - tls_protocol_version: TLSv... token
     """
     apache_conf = config.get(CONFIG_KEY, {})
-    server_name = apache_conf.get("server_name", "www.examplecorp.com")
+    server_name = apache_conf.get("server_name", f"www.{ORG}.com")
     local_port   = apache_conf.get("local_port", 443)
     local_ip     = _server_ip(config)
 
@@ -628,7 +629,7 @@ def _generate_attack_burst(config, session_context=None, forced_type=None, src_i
     ws_upload_count    = random.randint(1, 3)
     ws_upload_endpoint = random.choice(_WEBSHELL_UPLOAD_ENDPOINTS)
     ws_shell_path      = random.choice(_WEBSHELL_PATHS)
-    ws_server_name     = config.get(CONFIG_KEY, {}).get("server_name", "www.examplecorp.com")
+    ws_server_name     = config.get(CONFIG_KEY, {}).get("server_name", f"www.{ORG}.com")
 
     if session_context:
         _session_username = random.choice(list(session_context.keys()))

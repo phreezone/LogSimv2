@@ -13,7 +13,7 @@ export const STATUS_WORD: Record<HealthStatus, string> = {
   ok: 'OK', warn: 'Warning', error: 'Failed', skip: 'Skipped',
 };
 
-export const STATUS_MARK: Record<HealthStatus, string> = { ok: '✓', warn: '!', error: '✗', skip: '–' };
+export const STATUS_MARK: Record<HealthStatus, string> = { ok: '✓', warn: '!', error: '!', skip: '–' };
 
 export function worstOf(statuses: HealthStatus[]): HealthStatus {
   return statuses.reduce<HealthStatus>((w, s) => (RANK[s] > RANK[w] ? s : w), 'skip');

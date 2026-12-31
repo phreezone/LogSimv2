@@ -22,11 +22,35 @@ The routing lives in `integrations/transport.py`; the Cribl wire format and cata
 A module's config section names its pipe in `transport`; `"auto"` or no value means the
 module's own `NATIVE_TRANSPORT`, else syslog. `"tcp"` means syslog.
 
+## Sources disabled for missing configuration
+
+At startup LogSim checks every source and lists the disabled ones. A disabled source cannot
+be started from the dashboard or the API, and sends nothing, on any pipe. The Cribl fallback
+does not stand in for missing settings.
+
+| Sources | Required |
+|---|---|
+| `syslog` | `SYSLOG_HOST` |
+| `s3` | `S3_BUCKET_NAME` and AWS credentials (`AWS_ACCESS_KEY_ID` + `AWS_SECRET_ACCESS_KEY`, or `AWS_PROFILE`) |
+| `wec` (Windows Event Log) | `WEC_BROKER_URL` and `WEC_PFX_PATH`, with the PFX file present |
+| `http` (Duo) | `DUO_KEY`, and `DUO_COLLECTOR_URL` or `HTTP_COLLECTOR_URL` |
+| `pubsub` (GCP) | `GCP_PROJECT_ID`, `GCP_PUBSUB_TOPIC`, credentials, and `google-cloud-pubsub` installed |
+| `cribl` (Microsoft, Entra, O365, Azure) | `CRIBL_COLLECTOR_URL` and `CRIBL_TOKEN` |
+| Okta, Proofpoint | `HTTP_COLLECTOR_URL`, `OKTA_KEY` and `PROOFPOINT_KEY`, all three (a per-collector URL does not replace `HTTP_COLLECTOR_URL`) |
+
+The same rule applies to everything that sends:
+
+- **Attack scenarios** cannot be run (dashboard, API, schedule, training pack or CLI) until every
+  source they send to is configured.
+- **Bad User** does not accept a disabled source. A use case needs every source its steps use.
+- **Fire one threat** is refused for a disabled source.
+
+Changes to `.env` take effect after a restart.
+
 ## When a send goes to Cribl
 
-1. **Not set up.** The pipe is missing a setting from the table above. The first send logs
-   one line, for example
-   `Okta SSO: http unavailable (no URL for HTTP collector 'okta_collector') -> Cribl receiver (okta_sso_raw)`.
+1. **Not set up.** A source missing its pipe's settings is disabled (see above) and does
+   not fall back to Cribl.
 2. **Broker port closed (syslog).** Before a syslog send, LogSim checks that `SYSLOG_HOST`
    accepts a TCP connection on the module's port: 514 for generic syslog, the module's own
    `syslog_port` otherwise (ASA 1514, Apache 1515, …). The result is reused for
@@ -100,7 +124,8 @@ copied into `cribl_direct.CATALOG`.
 The syslog sources have no dedicated catalog UUID, so they use the generic one. The vendor
 and product come from each CEF line's header (so Check Point's products and Zscaler's web
 and firewall logs each reach their own dataset), else from the module's `XSIAM_VENDOR` /
-`XSIAM_PRODUCT`: Cisco/ASA, Cisco/Firepower, infoblox/infoblox, apache/httpd, VMware/ESXi, linux/linux.
+`XSIAM_PRODUCT`. Infoblox ignores its CEF headers (Threat Protect and RPZ lines stay in
+`infoblox_infoblox_raw`). The values: Cisco/ASA, Cisco/Firepower, infoblox/infoblox, apache/httpd, VMware/ESXi, linux/linux.
 
 ### Caveats
 

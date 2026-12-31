@@ -31,6 +31,7 @@
 #   impostorScore, phishScore, malwareScore, spamScore, campaignId,
 #   headerFrom, replyToAddress, modulesRun, completelyRewritten
 
+from integrations.org import ORG
 import random
 import time
 import json
@@ -286,7 +287,7 @@ def _make_message_id(local_part="user", domain=None, sender=None):
         if sender and "@" in sender:
             domain = f"mail.{sender.split('@', 1)[1]}"
         else:
-            domain = "mail.examplecorp.com"
+            domain = f"mail.{ORG}.com"
     rand = random.randint(100000000, 999999999)
     return f"<{rand}.JavaMail.{local_part}@{domain}>"
 
@@ -361,13 +362,13 @@ def _get_all_emails(config, session_context):
             return emails
     fallback_users = list(config.get("zscaler_config", {}).get("users", {}).keys())
     if fallback_users:
-        return [f"{u}@examplecorp.com" for u in fallback_users]
-    return ["user.one@examplecorp.com", "user.two@examplecorp.com", "user.three@examplecorp.com"]
+        return [f"{u}@{ORG}.com" for u in fallback_users]
+    return [f"user.one@{ORG}.com", f"user.two@{ORG}.com", f"user.three@{ORG}.com"]
 
 
 def _pick_recipients(all_emails, count=None):
     if not all_emails:
-        return ["default.user@examplecorp.com"]
+        return [f"default.user@{ORG}.com"]
     n = count or random.randint(1, 3)
     return random.sample(all_emails, min(n, len(all_emails)))
 
@@ -378,13 +379,13 @@ def _cf(config):
 
 
 def _internal_domain(config):
-    return _cf(config).get("internal_domain", "examplecorp.com")
+    return _cf(config).get("internal_domain", f"{ORG}.com")
 
 
 def _cluster_id(config):
     # Default is a tenant-shaped name; "pharmtech_hosted" is the sample value from
     # Proofpoint's own API documentation and should not ship as our cluster.
-    return _cf(config).get("cluster_id", "examplecorp_hosted")
+    return _cf(config).get("cluster_id", f"{ORG}_hosted")
 
 
 def _campaign_id(config):
@@ -1137,7 +1138,7 @@ def _generate_click_blocked(config, session_context=None, guid_override=None,
     sign-ins and Zscaler sourceTranslatedAddress.
     """
     all_emails     = _get_all_emails(config, session_context)
-    recipient_email= target_email or (random.choice(all_emails) if all_emails else "user@examplecorp.com")
+    recipient_email= target_email or (random.choice(all_emails) if all_emails else f"user@{ORG}.com")
     guid           = guid_override or _make_guid()
 
     # clickIP is the address the click reached TAP URL Defense from -- the clicking user's
@@ -1199,7 +1200,7 @@ def _generate_click_permitted(config, session_context=None, guid_override=None,
     threatStatus='active' means still considered a threat.
     """
     all_emails     = _get_all_emails(config, session_context)
-    recipient_email= target_email or (random.choice(all_emails) if all_emails else "user@examplecorp.com")
+    recipient_email= target_email or (random.choice(all_emails) if all_emails else f"user@{ORG}.com")
     guid           = guid_override or _make_guid()
 
     # clickIP is the address the click reached TAP URL Defense from -- the clicking user's
@@ -1432,7 +1433,7 @@ def _pick_target_email(config, session_context=None):
         if u and u.get("email"):
             return u["email"]
     all_emails = _get_all_emails(config, session_context)
-    return random.choice(all_emails) if all_emails else "user@examplecorp.com"
+    return random.choice(all_emails) if all_emails else f"user@{ORG}.com"
 
 
 def _generate_targeted_phishing_repeat(config, session_context=None):

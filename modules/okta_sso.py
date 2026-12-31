@@ -3,6 +3,7 @@
 # Output is a structural match to the real Okta API so that Cribl can forward
 # it to XSIAM and have it parsed identically to native Okta data.
 
+from integrations.org import ORG
 import random
 import threading
 import time
@@ -23,7 +24,7 @@ SOURCE_IDENTIFIER = "5faf4c1fdb8443d9920d6a54815432c1"   # Cribl "Okta SSO" -> o
 INTEGRATION_IDENTIFIER = "logsim:okta_sso"
 
 last_threat_event_time = 0
-_okta_org_url = "https://examplecorp.okta.com"  # overridden from config in generate_log()
+_okta_org_url = f"https://{ORG}.okta.com"  # overridden from config in generate_log()
 
 # authenticationProvider string values per Okta API spec
 # PASSWORD logins → None; MFA factor events → "FACTOR_PROVIDER"
@@ -545,7 +546,7 @@ def _get_random_ip_and_context(config, source_list_key="benign_ingress_sources")
                     "state": None, "isp": None, "asn": None, "domain": None,
                     "is_proxy": True, "proxy_type": proxy_type}
         return {"ip": "203.0.113.1", "city": "New York", "country": "US",
-                "state": "New York", "isp": "ExampleISP", "asn": 65500, "domain": "examplecorp.com", "is_proxy": False}
+                "state": "New York", "isp": "ExampleISP", "asn": 65500, "domain": f"{ORG}.com", "is_proxy": False}
     source = random.choice(source_list)
     ip_range = source.get("ip_range")
     ip = source.get("ip")
@@ -615,7 +616,7 @@ def _build_actor(username, full_name):
     return {
         "id":          _stable_user_id(username),
         "type":        "User",
-        "alternateId": username if "@" in username else f"{username}@examplecorp.com",
+        "alternateId": username if "@" in username else f"{username}@{ORG}.com",
         "displayName": full_name,
         "detailEntry": None,
     }
@@ -630,7 +631,7 @@ def _build_admin_actor(config, session_context=None):
             return {
                 "id":          _stable_user_id(username),
                 "type":        "User",
-                "alternateId": username if "@" in username else f"{username}@examplecorp.com",
+                "alternateId": username if "@" in username else f"{username}@{ORG}.com",
                 "displayName": full_name,
                 "detailEntry": None,
             }
@@ -644,7 +645,7 @@ def _build_admin_actor(config, session_context=None):
     return {
         "id":          _stable_user_id(username),
         "type":        "User",
-        "alternateId": username if "@" in username else f"{username}@examplecorp.com",
+        "alternateId": username if "@" in username else f"{username}@{ORG}.com",
         "displayName": full_name,
         "detailEntry": None,
     }
@@ -815,7 +816,7 @@ def _build_security_context(ip_context):
     return {
         "asNumber": ip_context.get("asn"),
         "asOrg":    ip_context.get("isp"),
-        "domain":   ip_context.get("domain", "examplecorp.com"),
+        "domain":   ip_context.get("domain", f"{ORG}.com"),
         "isProxy":  ip_context.get("is_proxy", False),
         "isp":      ip_context.get("isp"),
     }
@@ -1107,7 +1108,7 @@ def _assemble(event_type, actor, client, outcome,
         authentication_context = dict(authentication_context, externalSessionId=session_id)
     if security_context is None:
         security_context = {"asNumber": None, "asOrg": None,
-                            "domain": "examplecorp.com", "isProxy": False, "isp": None}
+                            "domain": f"{ORG}.com", "isProxy": False, "isp": None}
     if debug_context is None:
         debug_context = _build_debug_context()
 
@@ -3299,7 +3300,7 @@ def _generate_sso_service_account(config, user_info, session_context=None):
     svc_actor = {
         "id":          _stable_user_id(svc_username),
         "type":        "User",
-        "alternateId": f"{svc_username}@examplecorp.com",
+        "alternateId": f"{svc_username}@{ORG}.com",
         "displayName": svc_fullname,
         "detailEntry": None,
     }
@@ -3317,7 +3318,7 @@ def _generate_sso_service_account(config, user_info, session_context=None):
                   "state": loc.get("state"), "isp": loc.get("isp"), "asn": loc.get("asn"),
                   "domain": None, "is_proxy": False}
     client = _build_client(ip_ctx, config, interactive_only=False,
-        username=f"{svc_username}@examplecorp.com",
+        username=f"{svc_username}@{ORG}.com",
         session_context=session_context)
     client["userAgent"]["rawUserAgent"] = ua_str
     client["userAgent"]["os"]           = "Unknown"
@@ -3813,7 +3814,7 @@ def _gen_user_account_lock_limit(config, user_info, session_context=None):
         outcome_result="FAILURE", outcome_reason="LOCKED_OUT", session_context=session_context)
 
 def _gen_user_account_update_primary_email(config, user_info, session_context=None):
-    new_email = f"new.{user_info['username']}@examplecorp.com"
+    new_email = f"new.{user_info['username']}@{ORG}.com"
     return _user_event(config, user_info, "user.account.update_primary_email",
         "User primary email updated",
         target=_target_user(user_info),
@@ -4794,7 +4795,7 @@ def _gen_security_session_roaming(config, user_info, session_context=None):
                      "risk": "{level=MEDIUM}"})
 
 def _gen_security_trusted_origin_create(config, user_info, session_context=None):
-    origins = ["https://app.examplecorp.com","https://internal.corp.net","https://dev.examplecorp.com"]
+    origins = [f"https://app.{ORG}.com","https://internal.corp.net",f"https://dev.{ORG}.com"]
     origin  = random.choice(origins)
     return _admin_event(config, "security.trusted_origin.create",
         f"Create trusted origin: {origin}",
@@ -4806,16 +4807,16 @@ def _gen_security_trusted_origin_delete(config, user_info, session_context=None)
     return _admin_event(config, "security.trusted_origin.delete",
         "Delete trusted origin", severity="WARN",
         target=[{"id": f"tos-{uuid.uuid4()}", "type": "TrustedOrigin",
-                 "displayName": "https://old.examplecorp.com",
-                 "alternateId": "https://old.examplecorp.com", "detailEntry": None}],
+                 "displayName": f"https://old.{ORG}.com",
+                 "alternateId": f"https://old.{ORG}.com", "detailEntry": None}],
         session_context=session_context)
 
 def _gen_security_trusted_origin_update(config, user_info, session_context=None):
     return _admin_event(config, "security.trusted_origin.update",
         "Update trusted origin configuration",
         target=[{"id": f"tos-{uuid.uuid4()}", "type": "TrustedOrigin",
-                 "displayName": "https://app.examplecorp.com",
-                 "alternateId": "https://app.examplecorp.com", "detailEntry": None}],
+                 "displayName": f"https://app.{ORG}.com",
+                 "alternateId": f"https://app.{ORG}.com", "detailEntry": None}],
         session_context=session_context)
 
 def _gen_security_events_provider(config, user_info, session_context=None):
@@ -5338,7 +5339,7 @@ def _generate_rogue_admin_creation(config, user_info, session_context=None):
         username=(user_info or {}).get('username'),
         session_context=session_context)
     sec_ctx = _build_security_context(ip_ctx)
-    new_username = f"svc.{uuid.uuid4().hex[:8]}@examplecorp.com"
+    new_username = f"svc.{uuid.uuid4().hex[:8]}@{ORG}.com"
     new_user_id = _stable_user_id(new_username)
     t_new = [{"id": new_user_id, "type": "User", "alternateId": new_username,
               "displayName": "New Service Account", "detailEntry": None}]
@@ -6459,7 +6460,7 @@ def _generate_ephemeral_account(config, user_info, session_context=None):
     dbg_ctx     = _build_debug_context("PASSWORD")
 
     # Generate a synthetic target user — not a real session user, just an account being created
-    fake_username = f"svc-temp-{uuid.uuid4().hex[:6]}@examplecorp.com"
+    fake_username = f"svc-temp-{uuid.uuid4().hex[:6]}@{ORG}.com"
     fake_fullname = f"Temp Service Account {uuid.uuid4().hex[:4].upper()}"
     target_actor  = _build_actor(fake_username, fake_fullname)
     target        = _build_target_user(target_actor)
@@ -6775,7 +6776,7 @@ def _generate_scim_bulk_create(config, user_info, session_context=None):
     for i in range(num_accounts):
         prefix   = random.choice(_SCIM_BACKDOOR_PFXS)
         suffix   = uuid.uuid4().hex[:6]
-        username = f"{prefix}{suffix}@examplecorp.com"
+        username = f"{prefix}{suffix}@{ORG}.com"
         backdoor_actor = _build_actor(username, f"Service Account {suffix}")
         logs.append(_assemble(
             "user.lifecycle.create", scim_actor, client,
@@ -6962,7 +6963,7 @@ def _generate_service_account_login_abuse(config, user_info, session_context=Non
     """
     print("    - Okta Module generating service account interactive login abuse...")
     svc_username, svc_fullname = random.choice(_SVC_ACCOUNTS)
-    svc_email = f"{svc_username}@examplecorp.com"
+    svc_email = f"{svc_username}@{ORG}.com"
     svc_actor = {
         "id":          _stable_user_id(svc_username),
         "type":        "User",
@@ -7261,7 +7262,7 @@ def _get_random_users_from_config(config, count=5):
     """Helper: pick N random users from config.user_profiles."""
     profiles = config.get("user_profiles", {})
     if not profiles:
-        return [{"username": f"user{i}@examplecorp.com", "full_name": f"User {i}"}
+        return [{"username": f"user{i}@{ORG}.com", "full_name": f"User {i}"}
                 for i in range(count)]
     keys = random.sample(list(profiles.keys()), k=min(count, len(profiles)))
     result = []
@@ -7556,7 +7557,7 @@ def generate_log(config, scenario=None, threat_level="Realistic",
     global last_threat_event_time, _okta_org_url
 
     # Set org URL from config (used by _build_debug_context for origin field)
-    _okta_org_url = config.get("okta_config", {}).get("okta_domain", "https://examplecorp.okta.com")
+    _okta_org_url = config.get("okta_config", {}).get("okta_domain", f"https://{ORG}.okta.com")
 
     # Extract session_context from the context dict passed by log_simulator.py
     session_context = (context or {}).get("session_context")

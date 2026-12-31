@@ -2,6 +2,7 @@
 # Simulates Check Point Firewall logs in CEF format, aligned with the XSIAM Data Model.
 # Includes advanced analytics-triggering events like large uploads, port scans, and lateral movement.
 
+from integrations.org import ORG, ORG_UPPER
 import random
 import re
 import time
@@ -535,7 +536,7 @@ def _format_checkpoint_cef(config, extensions_dict, device_product=None, event_t
         for _ufield in ("suser", "duser"):
             _uval = ext.get(_ufield)
             if _uval and "\\" not in _uval and "@" not in _uval:
-                ext[_ufield] = f"EXAMPLECORP\\{_uval}"
+                ext[_ufield] = f"{ORG_UPPER}\\{_uval}"
 
     extension_string = " ".join(
         f"{key}={_cef_escape(value)}" for key, value in ext.items() if value is not None
@@ -822,7 +823,7 @@ def _generate_benign_log(config, session_context=None):
             "cs3": "user", "cs3Label": "User Type",
             "cs5": "VPN", "cs5Label": "Authentication Method",
             "blade": "Identity Awareness",
-            "dhost": "vpn-gateway.examplecorp.com",
+            "dhost": f"vpn-gateway.{ORG}.com",
             "ifname": "eth0",
             "msg": f"VPN login for {user} from {home_ip}",
         }
@@ -850,7 +851,7 @@ def _generate_benign_log(config, session_context=None):
             "cs5": "VPN", "cs5Label": "Authentication Method",
             "blade": "Identity Awareness",
             "reason": random.choice(fail_reasons),
-            "dhost": "vpn-gateway.examplecorp.com",
+            "dhost": f"vpn-gateway.{ORG}.com",
             "ifname": "eth0",
             "msg": f"VPN auth failed for {user} from {home_ip}",
         }
@@ -1117,7 +1118,7 @@ def _simulate_auth_brute_force(config, src_ip, user, shost):
         auth_method = "LDAP"
     elif auth_port == 443:   # VPN-SSL → gateway
         dest_ip     = checkpoint_conf.get('gateway_ip', '203.0.113.10')
-        dhost       = "vpn-gateway.examplecorp.com"
+        dhost       = f"vpn-gateway.{ORG}.com"
         auth_method = "VPN"
     else:                    # RADIUS/1812 → dedicated RADIUS server
         ad          = resolver.internal_domain(config)
@@ -1323,7 +1324,7 @@ def _cp_vpn_auth(config, vpn_src_ip, user, event_time, success):
         "cs5": "VPN", "cs5Label": "Authentication Method",
         "blade": "Identity Awareness",
         "reason": "Authorization Succeeded" if success else "Authorization Failed",
-        "dhost": "vpn-gateway.examplecorp.com",
+        "dhost": f"vpn-gateway.{ORG}.com",
         "ifname": "eth0",
         "msg": (f"VPN authentication {'succeeded' if success else 'failed'} "
                 f"for {vpn_username(user)} from {vpn_src_ip}"),
@@ -1432,7 +1433,7 @@ def _simulate_vpn_new_country_login(config, user):
         "cs3": "user", "cs3Label": "User Type",
         "cs5": "VPN", "cs5Label": "Authentication Method",
         "blade": "Identity Awareness",
-        "dhost": "vpn-gateway.examplecorp.com",
+        "dhost": f"vpn-gateway.{ORG}.com",
         "ifname": "eth0",
         "msg": f"VPN login for {user} from {novel_ip}",
     }
@@ -1508,7 +1509,7 @@ def _simulate_vpn_tor_login(config, src_ip, user, shost):
         "cs3": "user", "cs3Label": "User Type",
         "cs5": "VPN", "cs5Label": "Authentication Method",
         "blade": "Identity Awareness",
-        "dhost": "vpn-gateway.examplecorp.com",
+        "dhost": f"vpn-gateway.{ORG}.com",
         "ifname": "eth0",
         "msg": f"VPN login for {user} from TOR exit node {tor_ip}",
     }
@@ -3193,7 +3194,7 @@ def generate_log(config, scenario=None, threat_level="Realistic", benign_only=Fa
     """Main log generation function for Check Point."""
     # The company's VPN gateway is a public name the grid also serves; pin it to
     # the gateway address so Infoblox and these VPN logs name the same host.
-    resolver.pin("vpn-gateway.examplecorp.com",
+    resolver.pin(f"vpn-gateway.{ORG}.com",
                  f"{config.get(CONFIG_KEY, {}).get('gateway_ip', '203.0.113.10')}/32")
     global last_threat_event_time
     session_context = (context or {}).get('session_context')

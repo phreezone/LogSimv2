@@ -1,3 +1,4 @@
+from integrations.org import ORG
 import json
 import datetime
 import random
@@ -16,7 +17,7 @@ try:
 except ImportError:  # module imported outside the repo root
     def _resolve_placeholders(config):
         return config
-    _FALLBACK_PROJECT_ID = "examplecorp-sim-prod"
+    _FALLBACK_PROJECT_ID = f"{ORG}-sim-prod"
 
 # --- Module Metadata ---
 NAME = "Google Cloud Compute"
@@ -336,7 +337,7 @@ def _get_random_principal(config, context=None, force_service_account=False):
         user = _gcp_user(session_context)
         if user:
             # Prefer gcp_iam_user if set, otherwise use email
-            email = user.get('gcp_iam_user') or user.get('email') or f"{user['username']}@examplecorp.com"
+            email = user.get('gcp_iam_user') or user.get('email') or f"{user['username']}@{ORG}.com"
             # Google sees a user's computer through its public egress -- never the device's
             # private address, which callerIp used to carry for every user. Same egress
             # function as their Entra/O365 activity (in Bad User mode: the target's office
@@ -638,7 +639,7 @@ def _get_corp_domain(config):
         email = user.get('email', '')
         if '@' in email and not email.endswith('.iam.gserviceaccount.com'):
             return email.split('@')[1]
-    return "examplecorp.com"
+    return f"{ORG}.com"
 
 
 def _build_log_entry(

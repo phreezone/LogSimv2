@@ -88,7 +88,11 @@ export function Health() {
                 <li key={`${c.check}-${i}`} className={`health-${c.status}`}>
                   <span className="health-mark small" aria-label={STATUS_WORD[c.status]}>{STATUS_MARK[c.status]}</span>
                   <span className="health-check">{c.check}</span>
-                  <span className="muted small health-detail">{c.detail}</span>
+                  <span className="muted small health-detail">
+                    {c.detail.split(/(not set)/).map((part, j) =>
+                      part === 'not set' ? <span key={j} className="not-set">{part}</span> : part,
+                    )}
+                  </span>
                 </li>
               ))}
             </ul>

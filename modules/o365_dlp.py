@@ -16,6 +16,7 @@ Benign baseline = low-severity notify-only matches (routine false positives). Sc
 DLP exfiltration: high-severity PII/PCI matches with BlockAccess on outbound mail/files, and
 bursts of matches (mass sensitive-data movement).
 """
+from integrations.org import ORG
 import random
 import time
 import uuid
@@ -31,7 +32,7 @@ INTEGRATION_IDENTIFIER = "logsim:o365_dlp"
 DATASET = "msft_o365_dlp_raw"
 EVENT_INTERVAL = 4.0   # default relative benign volume: DLP matches are infrequent
 ORG_ID = "09febfec-25f3-48fa-bd8c-9b4a44f896ec"
-SP_HOST = "examplecorp.sharepoint.com"
+SP_HOST = f"{ORG}.sharepoint.com"
 
 # Official Microsoft Sensitive Information Type entity GUIDs, extracted from the <Entity id="...">
 # rule XML in each SIT's entity definition page on learn.microsoft.com (verified 2026-10):
