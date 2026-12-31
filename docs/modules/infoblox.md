@@ -6,8 +6,8 @@ correlation rules and threat intel.
 
 | | |
 |---|---|
-| Dataset | `infoblox_infoblox_raw` (everything: DNS, DHCP, audit, RPZ, Threat Protect) |
-| Sent by | Syslog (TCP), port 1516 by default, vendor `infoblox`, product `infoblox` |
+| Datasets | `infoblox_infoblox_raw` (DNS, DHCP, audit); `infoblox_nios_raw` (RPZ); `infoblox_nios_threat_raw` (Threat Protect) |
+| Sent by | Syslog (TCP). DNS/DHCP/audit as raw NIOS on port 1516 (vendor `infoblox`, product `infoblox`); RPZ and Threat Protect as CEF on the default port 514, where the Syslog Collector CEF-parses them by header (`Infoblox`/`NIOS` and `Infoblox`/`NIOS Threat`) |
 | Settings | `infoblox_config` in `config.json` |
 
 ## What it sends
@@ -80,10 +80,13 @@ XSIAM's Infoblox parser tells the formats apart by syslog process name:
 | `httpd:` audit | `<29>` | `[admin]: Login_Allowed - - to=AdminConnector ip=… apparently_via=GUI`, or `Modified(PUT) v2.9/record:a …` |
 | `threat-protect-log[pid]` (CEF) | `<26>`–`<28>` | `CEF:0\|Infoblox\|NIOS Threat\|…\|<sid>\|Potential DDoS related domain: x\|7\|… act="DROP" cat=… fqdn=… hit_count=N` |
 
-- **CEF events need CEF parsing on the collector.** The Infoblox modeling rule reads the
-  Threat Protect and RPZ fields from columns that exist only when the Broker VM syslog
-  collector parses CEF (Format Auto-Detect or CEF). With RAW, those events land as text
-  with no network fields.
+- **RPZ and Threat Protect CEF go on the default syslog port (514), not the custom Infoblox
+  port.** That port's Syslog Collector CEF-parses them by vendor/product header into
+  `infoblox_nios_raw` (`Infoblox`/`NIOS`) and `infoblox_nios_threat_raw` (`Infoblox`/`NIOS
+  Threat`), so the network fields (`src`, `dst`, `act`, `cat`, `fqdn`, `msg`) populate. The
+  custom Infoblox port (1516) is RAW, where DNS/DHCP/audit belong; CEF sent there would land
+  as text with no network fields. The same split holds on the Cribl fallback path, which
+  routes each CEF line by its header and the raw lines as `infoblox`/`infoblox`.
 - A query and its response share one appliance, process ID and source port. Each RPZ verdict
   matches its query the same way. RPZ actions are NXDOMAIN, NODATA and Local-Data; PASSTHRU
   is an allow and isn't used.
@@ -95,5 +98,7 @@ XSIAM's Infoblox parser tells the formats apart by syslog process name:
 - Audit lines without a process ID are modeled twice by the content pack, and the second
   copy has an empty `xdm.event.type`. This comes from the pack, not from LogSim.
 - WAPI object changes model only the admin username.
-- `xdm.network.dns.is_truncated` can never be true, because of how the pack reads response
-  flags.
+- The generator emits truncated DNS responses (the `dns_truncated` benign event: a UDP answer
+  with the lowercase `t` flag, then a TCP retry carrying the full record). `xdm.network.dns.is_truncated`
+  reflects that flag only once the modeling-rule fix submitted upstream (demisto/content) is
+  merged and the Infoblox content pack is updated; until then it stays null in the tenant.
