@@ -36,6 +36,7 @@ import secrets
 import sys
 import threading
 import time
+from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -247,6 +248,8 @@ def _os(dev):
         kind, maker = "o", "microsoft" if "Windows" in name else "apple" if re.search("mac ?os|ios", name, re.I) \
             else "linux" if "linux" in name.lower() else "unknown"
         product = re.sub(r"[^a-z0-9]+", "_", re.sub(r"^microsoft ", "", name.lower())).strip("_")
+        if name.startswith("Windows"):      # the agent leaves out the vendor, Rapid7 does not
+            name = f"Microsoft {name}"
     else:
         sw = next(iter(scanner._software(dev)))
         name = dev.get("os_name") or sw["name"]
@@ -387,7 +390,7 @@ def _check(dev, f):
 
 def _proof(dev, f):
     """What the check saw. Plain text: the integration's query asks for htmlToText(proof)."""
-    d, os_name = scan_details.describe(f, dev), dev.get("os_name") or ""
+    d, os_name = scan_details.describe(f, dev), dev.get("os_name") and _os(dev)["description"]
     where = f"Vulnerable OS: {os_name}\n" if os_name else ""
     if d["update"] and not (d["version"] and d["cpe"].startswith("a:")):
         return f"{where}The {d['name']} security update of {scan_details.month(f)} is not installed."
@@ -426,7 +429,7 @@ def _finding_rows(dev, when, findings):
             **_cvss(f, whole_system(f, dev)),
             "denial_of_service": "true" if "denial of service" in f["text"].lower() else "false",
             "exploits": int(bool(f["poc"])) + int(bool(f["kev"])), "malware_kits": int(bool(f["ransomware"])),
-            "vuln_categories": _json([{"id": _number("category", c, bits=10), "name": c}
+            "vuln_categories": _json([{"id": _number("category", c, bits=20), "name": c}
                                       for c in [group] + (["CISA KEV"] if f["kev"] else [])]),
             "aggregated_cves": f["cve"]})
     return out
@@ -547,7 +550,10 @@ class _Handler(BaseHTTPRequestHandler):
         self.server.log(f"[{self.tool}] {self.client_address[0]} {self.command} {self.path.split('?')[0][:120]} -> {code}")
 
     def _error(self, code, message, **headers):
-        self._send(code, {"status": code, "message": message, "links": []}, **headers)
+        self._send(code, {"status": HTTPStatus(code).name, "message": message, "links": []}, **headers)
+
+    def _where(self, path):
+        return f"http://{self.headers.get('Host') or 'localhost'}{path}"
 
     def _allowed(self):
         user, password = login()
@@ -590,7 +596,8 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _assets(self):
         found = [{"id": _number("asset", d["host"].lower()), "hostName": d["host"].lower(), "ip": d["ip"],
-                  "mac": (d.get("mac") or "").upper(), "os": _os(d)["description"], "assessedForVulnerabilities": True}
+                  "mac": (d.get("mac") or "").upper(), "os": _os(d)["description"], "assessedForVulnerabilities": True,
+                  "links": [{"rel": "self", "href": self._where(f"/api/3/assets/{_number('asset', d['host'].lower())}")}]}
                  for d, _ in _last_slot(self.server.config, time.time()).values()]
         self._send(200, {"resources": found, "links": [],
                          "page": {"number": 0, "size": max(1, len(found)), "totalPages": 1, "totalResources": len(found)}})
@@ -608,7 +615,7 @@ class _Handler(BaseHTTPRequestHandler):
             new = str(max([int(time.time()) % 10 ** 8] + [int(i) + 1 for i in reports]))
             reports[new] = {"kind": kind, "columns": columns, "days": days, "made": int(time.time()), "runs": 0}
             _write(_file("rapid7_reports.json"), json.dumps(reports))
-        where = f"http://{self.headers.get('Host') or 'localhost'}/api/3/reports/{new}"
+        where = self._where(f"/api/3/reports/{new}")
         self._send(201, {"id": int(new), "links": [{"href": where, "rel": "Report"}]}, Location=where)
 
     def _status(self, report, instance, r):
@@ -616,7 +623,13 @@ class _Handler(BaseHTTPRequestHandler):
         status = "complete" if os.path.exists(path) else "failed" if path in _failed else "running"
         if status == "running":         # carries on with one that a restart cut short
             _generate(self.server.config, report, instance, r, self.server.log)
-        self._send(200, {"id": int(instance), "status": status, "links": []})
+        out = {"id": int(instance), "status": status, "links": []}
+        if status == "complete":
+            made, size = os.path.getmtime(path), os.path.getsize(path)
+            out.update(generated=dt.datetime.fromtimestamp(made, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                       size={"bytes": size, "formatted": f"{size / 1024:.1f} KB" if size < 1 << 20 else f"{size / (1 << 20):.1f} MB"},
+                       uri=self._where(f"/api/3/reports/{report}/history/{instance}/output"))
+        self._send(200, out)
 
     def _output(self, report, instance):
         try:
