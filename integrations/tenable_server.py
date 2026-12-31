@@ -32,6 +32,7 @@ import sys
 import threading
 import time
 import uuid
+from http import HTTPStatus
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if __name__ == "__main__":
@@ -120,9 +121,8 @@ def _asset(config, dev, when, findings, opened):
         "last_authenticated_scan_date": last if signed_in else None, "last_licensed_scan_date": last,
         "last_scan_id": _id("scan", int(when)), "last_schedule_id": f"template-{_id('schedule')}", **nothing,
         "network_id": _NETWORK, "network_name": "Default", **cloud,
-        "last_authentication_attempt_date": last if signed_in else None,
-        "last_authentication_success_date": last if signed_in else None,
-        "last_authentication_scan_status": "Success" if signed_in else None, "last_scan_target": dev["ip"], "serial_number": None,
+        **({"last_authentication_attempt_date": last, "last_authentication_success_date": last} if signed_in else {}),
+        "last_authentication_scan_status": "Success" if signed_in else "N/A", "last_scan_target": dev["ip"], "serial_number": None,
         "agent_names": [], "installed_software": cpes, "ipv4s": v4, "ipv6s": v6, "fqdns": fqdns, "mac_addresses": macs,
         "netbios_names": [short.upper()[:15]] if windows and short else [], "operating_systems": [os_] if os_ != "Unknown" else [],
         "system_types": [_system_type(dev, row["dim_operating_system.family"])], "hostnames": [short] if short else [],
@@ -141,6 +141,7 @@ def _asset(config, dev, when, findings, opened):
 _SERVICES = {21: "ftp", 22: "ssh", 23: "telnet", 25: "smtp", 53: "dns", 80: "www", 123: "ntp", 161: "snmp", 389: "ldap", 443: "www",
              445: "cifs", 554: "rtsp", 636: "ldaps", 1433: "mssql", 1521: "oracle_tnslsnr", 3306: "mysql", 3389: "msrdp",
              5432: "postgresql", 6379: "redis", 8080: "www", 8443: "www", 9100: "jetdirect", 9200: "elasticsearch", 27017: "mongodb"}
+_FAMILY_IDS = {"Windows : Microsoft Bulletins": 41}         # the only one of ours that Tenable documents
 _LEVEL = (("critical", 4, 9), ("high", 3, 7), ("medium", 2, 4), ("low", 1, 0))
 _WORDS3 = ({"N": "Network", "A": "Adjacent Network", "L": "Local", "P": "Physical"}, {"L": "Low", "H": "High"},
            {"H": "High", "L": "Low", "N": "None"})
@@ -252,8 +253,8 @@ def _temporal(base, exploit, fixed, v3):
     rl = (.95 if v3 else .87) if fixed else 1
     score = base * e[0][exploit] * rl
     score = -(-round(score * 10, 4) // 1) / 10 if v3 else round(score, 1)
-    level = ("O" if v3 else "OF") if fixed else "U"
-    return score, {"exploitability": names[exploit], "remediation_level": "Official Fix" if fixed else "Unavailable",
+    level = ("O" if v3 else "OF") if fixed else "X" if v3 else "ND"
+    return score, {"exploitability": names[exploit], "remediation_level": "Official Fix" if fixed else "Not Defined",
                    "report_confidence": "Confirmed", "raw": f"E:{e[1][exploit]}/RL:{level}/RC:C"}
 
 
@@ -290,13 +291,13 @@ def _plugin(dev, number, group, d):
         "exploit_framework_d2_elliot": False, "exploit_framework_exploithub": False, "exploit_framework_metasploit": False,
         "exploitability_ease": "Exploits are available" if exploit else "No known exploits are available",
         "exploited_by_malware": bool(f["ransomware"]), "exploited_by_nessus": False, "family": family,
-        "family_id": r7._number("family", family, bits=8), "has_patch": fixed, "id": number, "in_the_news": bool(f["kev"]),
+        "family_id": _FAMILY_IDS.get(family) or 1000 + r7._number("family", family, bits=16), "has_patch": fixed, "id": number, "in_the_news": bool(f["kev"]),
         "name": name, "modification_date": _day(published),
         "publication_date": _day(published), "risk_factor": level, "see_also": [("https://msrc.microsoft.com/update-guide/vulnerability/" if d["update"] else "https://nvd.nist.gov/vuln/detail/") + x["cve"]
                                                   for x in group[:20]],
         "solution": solution, "synopsis": synopsis,
         "type": "remote" if f["port"] else "local", "unsupported_by_vendor": dev["group"] == "legacy", "version": "1.2",
-        "vuln_publication_date": _day(pub), "has_workaround": False, "vendor_unpatched": not fixed,
+        "vuln_publication_date": _day(pub), "has_workaround": False,
         "xrefs": [{"type": "CVE", "id": x["cve"][4:]} for x in group],
         "vpr": {"score": vpr, "updated": _day(published), "cve_id": cve, "vpr_severity": next(w for w, _, at in _LEVEL if vpr >= at).upper(),
                 "exploit_code_maturity": maturity, "on_cisa_kev": bool(f["kev"]), "malware_observations_intensity_last_30": heat,
@@ -308,7 +309,7 @@ def _plugin(dev, number, group, d):
                   "automatable": v3[0] == "N" and v3[2] == "N" and v3[3] == "N", "technical_impact": "total" if v3[5:] == ("H",) * 3 else "partial"}]}
     out["cvss_temporal_score"], out["cvss_temporal_vector"] = _temporal(base2, exploit, fixed, False)
     if fixed:
-        out["patch_publication_date"] = _day(pub)
+        out["patch_publication_date"], out["vendor_unpatched"] = _day(pub), False       # else it is not known
     for day in sorted({str(x["kev"]) for x in group if re.fullmatch(r"\d{4}-\d\d-\d\d", str(x["kev"]))}):
         out["xrefs"].append({"type": "CISA-KNOWN-EXPLOITED", "id": day.replace("-", "/")})
     if f.get("epss") is not None:       # known for real machines only; Tenable gives it in percent
@@ -421,7 +422,7 @@ class _Handler(r7._Handler):
     server_version = "tenable.io"
 
     def _error(self, code, message, **headers):
-        self._send(code, {"status": code, "statusCode": code, "error": message, "message": message}, **headers)
+        self._send(code, {"statusCode": code, "error": HTTPStatus(code).phrase, "message": message}, **headers)
 
     def _allowed(self):
         given = dict(p.strip().split("=", 1) for p in self.headers.get("X-ApiKeys", "").split(";") if "=" in p)
@@ -434,7 +435,7 @@ class _Handler(r7._Handler):
             return self._error(413, "Request too large")
         body = self.rfile.read(length)
         if not self._allowed():
-            return self._error(401, "Invalid Credentials")
+            return self._error(401, "Invalid credentials.")
         path = re.sub("/+", "/", self.path.split("?")[0]).rstrip("/")
         if (self.command, path) == ("GET", "/filters/scans/reports"):
             return self._send(200, {"filters": [{"name": "plugin.id", "readable_name": "Plugin ID", "operators": ["eq", "neq"],
@@ -475,10 +476,13 @@ class _Handler(r7._Handler):
         if not done:                    # carries on with one that a restart cut short
             _export(self.server.config, export, e, self.server.log)
         ready = list(range(1, (e["chunks"] or 0) + 1))
-        self._send(200, {"uuid": export, "status": "FINISHED" if done else "ERROR" if export in _failed else "PROCESSING",
-                         "chunks_available": ready, "chunks_failed": [], "chunks_cancelled": [], "total_chunks": len(ready),
+        out = {"status": "FINISHED" if done else "ERROR" if export in _failed else "PROCESSING", "chunks_available": ready}
+        if e["kind"] == "assets":       # Tenable says no more than this about an asset export
+            return self._send(200, out)
+        self._send(200, {"uuid": export, **out, "chunks_failed": [], "chunks_cancelled": [], "total_chunks": len(ready),
                          "chunks_available_count": len(ready), "empty_chunks_count": 0, "finished_chunks": len(ready),
-                         "filters": e["body"].get("filters") or {}, "created": int(e["made"] * 1000)})
+                         "filters": e["body"].get("filters") or {},
+                         "num_assets_per_chunk": int(e["body"].get("num_assets") or 50), "created": int(e["made"] * 1000)})
 
 
 def start(config, log=print, force=False):
