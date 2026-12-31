@@ -235,6 +235,7 @@ The data arrives in `tenable_io_assets_raw` and `tenable_io_vulnerabilities_raw`
   a product's new version, or Microsoft's updates of one month.
 - Findings name the product (CPE), installed and fixed version, path, evidence and solution. On a real asset all of
   that is what the tenant's own scanners recorded; what they did not record is left out. EPSS is sent for real assets only.
+- `software_vulns` and `ssvc` are sent only when an export asks for them, as at Tenable. XSIAM's integration does not.
 - VPR and the CVSS details are worked out from the base score and can differ from the published ones.
   CVSS v4 and Microsoft bulletins are not known and left out, as Tenable does with empty fields.
 

@@ -11,7 +11,8 @@ engine. Its Server URL is a setting, so it can point here. It asks for two expor
 The fields are those of Tenable's published export format (developer.tenable.com). As there, a field
 with no value is left out of a finding, and only open findings are exported unless the request asks
 for others: a CVE that was fixed is not in the next export. The integration asks for findings seen
-in the last 3 days, so each device shows up after its own weekly scan.
+in the last 3 days, so each device shows up after its own weekly scan. software_vulns and ssvc are sent
+only when the request asks for them, as at Tenable; the integration does not.
 
 Devices and findings come from the same record as every other scanner of LogSim (modules/vuln_db.py).
 This does not replace the import API (integrations/vuln_api.py); they are separate settings.
@@ -321,7 +322,7 @@ def _plugin(dev, number, group, d):
     return out
 
 
-def _findings(asset, dev, when, findings, opened):
+def _findings(asset, dev, when, findings, opened, want):
     """The findings of one asset, as in the vulnerability export."""
     who = {"device_type": asset["system_types"][0], "uuid": asset["id"], "ipv4": dev["ip"], "network_id": _NETWORK, "tracked": True,
            "fqdn": (asset["fqdns"] or [None])[0], "hostname": (asset["hostnames"] or [dev["ip"]])[0],
@@ -337,9 +338,12 @@ def _findings(asset, dev, when, findings, opened):
         first = min(opened[x["cve"]]["first_found"] for x in group)
         since = dt.datetime.fromisoformat(first).replace(tzinfo=dt.timezone.utc).timestamp() + (when + 1200) % 86400
         port = int(f["port"] or 0)
-        software = _software(group, d)
+        software = _software(group, d) if want.get("include_software_vulns") is True else []
+        about = _plugin(dev, plugin, group, d)
+        if "cve.ssvc" not in (want.get("properties") or []):
+            del about["ssvc"]
         out.append({
-            "asset": who, "output": _output(f, d), "plugin": _plugin(dev, plugin, group, d),
+            "asset": who, "output": _output(f, d), "plugin": about,
             "port": {"port": port, "protocol": "UDP" if port and r7._protocol(port) == 17 else "TCP",
                      **({"service": _service(port)} if port else {})},
             "scan": {"schedule_uuid": asset["last_schedule_id"], "started_at": _iso(when), "last_scan_target": dev["ip"],
@@ -365,7 +369,7 @@ def build(config, kind, body, now=None):
         if kind == "assets" and when + 1500 >= since:
             per_asset.append([asset])
         elif kind == "vulns" and when + 1200 >= since and "OPEN" in states and findings:
-            per_asset.append(_findings(asset, dev, when, findings, opened))
+            per_asset.append(_findings(asset, dev, when, findings, opened, body))
     size = max(1, int(body.get("num_assets" if kind == "vulns" else "chunk_size") or 50))
     return [[x for part in per_asset[i:i + size] for x in part] for i in range(0, len(per_asset), size)]
 

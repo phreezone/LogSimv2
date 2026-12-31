@@ -26,7 +26,6 @@ import csv
 import datetime as dt
 import hashlib
 import hmac
-import html
 import io
 import itertools
 import json
@@ -387,19 +386,18 @@ def _check(dev, f):
 
 
 def _proof(dev, f):
-    """What the check saw, in the HTML Rapid7 writes."""
-    d, os_name = scan_details.describe(f, dev), html.escape(dev.get("os_name") or "")
-    where = f"<p>Vulnerable OS: {os_name}<p></p></p>" if os_name else ""
+    """What the check saw. Plain text: the integration's query asks for htmlToText(proof)."""
+    d, os_name = scan_details.describe(f, dev), dev.get("os_name") or ""
+    where = f"Vulnerable OS: {os_name}\n" if os_name else ""
     if d["update"] and not (d["version"] and d["cpe"].startswith("a:")):
-        return f"<p>{where}<p>The {html.escape(d['name'])} security update of {scan_details.month(f)} is not installed.</p></p>"
+        return f"{where}The {d['name']} security update of {scan_details.month(f)} is not installed."
     if f["confidence"] != "Confirmed" or not d["version"]:
-        lines = (d["seen"] or f["evidence"]).split("\n")
-        return f"<p>{where}<p>{'<br/>'.join(html.escape(x) for x in lines)}</p></p>"
-    product = html.escape(f"{d['distro'] + ' ' if d['distro'] else ''}{d['name']} {d['version']}")
+        return where + (d["seen"] or f["evidence"])
+    product = f"{d['distro'] + ' ' if d['distro'] else ''}{d['name']} {d['version']}"
     if f["port"] and not d["distro"] and not d["path"]:
-        return (f"<p><p><ul><li>Running {'HTTPS' if int(f['port']) in (443, 8443) else 'TCP'} service on port {f['port']}</li>"
-                f"<li>Vulnerable version of product found -- {product}</li></ul></p></p>")
-    return f"<p>{where}<p>Vulnerable software installed: {product}{' (' + html.escape(d['path']) + ')' if d['path'] else ''}</p></p>"
+        return (f"Running {'HTTPS' if int(f['port']) in (443, 8443) else 'TCP'} service on port {f['port']}\n"
+                f"Vulnerable version of product found -- {product}")
+    return f"{where}Vulnerable software installed: {product}{' (' + d['path'] + ')' if d['path'] else ''}"
 
 
 def _finding_rows(dev, when, findings):

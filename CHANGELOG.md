@@ -39,6 +39,8 @@ Notable changes to LogSim, newest first.
 - **Tenable, collected by XSIAM's own integration.** LogSim can stand in for Tenable Vulnerability Management
   (`integrations/tenable_server.py`, `tenable_server`, off by default). The import API stays.
   Both servers name the product, version, path, evidence and fix of a finding, as the real tools do.
+- **Only what the integration asks for.** Rapid7's proof is plain text, and Tenable's `software_vulns` and `ssvc`
+  are sent only on request, as at the vendors.
 - **Duplicate findings for Exposure Management.** All simulated scanners report the same CVEs on the same
   devices from one record (`state/vuln.db`), and also confirm what the connected tenant's real scanners
   report on its real machines (`integrations/real_assets.py`, `real_assets`).
