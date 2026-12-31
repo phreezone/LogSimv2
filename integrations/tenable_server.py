@@ -153,16 +153,10 @@ def _service(port):
     return _SERVICES.get(int(port), "unknown")
 
 
-def _plugin_id(cve):
-    """Tenable's plugin numbers are not published as a list, so these are LogSim's own: the CVE number,
-    which is far above the range Tenable uses and never clashes with a real plugin."""
-    _, year, number = cve.split("-")
-    return int(year[2:]) * 1_000_000 + int(number) + 100_000_000
-
-
 def _checks(dev, findings):
     """[(plugin id, finding id, findings, their details)]. As at Tenable one check covers every CVE that the same
-    update fixes: a product's new version, or Microsoft's updates of one month."""
+    update fixes: a product's new version, or Microsoft's updates of one month. Each Linux distribution has its own
+    check for a CVE. Tenable's numbers are not published as a list, so these are LogSim's own, far above its range."""
     groups = {}
     for f in findings:
         d = scan_details.describe(f, dev)
@@ -173,8 +167,10 @@ def _checks(dev, findings):
     for key, both in groups.items():
         both.sort(key=lambda x: (-(x[0]["cvss"] or 0), not x[0]["kev"], x[0]["cve"]))       # the worst one leads
         cves = sorted(f["cve"] for f, _ in both)            # one number always means the same list of CVEs
-        number = _plugin_id(key[1]) if key[0] == "cve" else 400_000_000 + r7._number("plugin", *map(str, key[:3]), *cves, bits=28)
-        out.append((number, _id("finding", dev["host"].lower(), *map(str, key)), [f for f, _ in both], both[0][1]))
+        d = both[0][1]
+        about = ("cve", d["name"], (dev.get("os_name") or "") if d["distro"] else "") if key[0] == "cve" else key[:3]
+        number = 400_000_000 + r7._number("plugin", *map(str, about), *cves, bits=28)
+        out.append((number, _id("finding", dev["host"].lower(), *map(str, key)), [f for f, _ in both], d))
     return out
 
 
