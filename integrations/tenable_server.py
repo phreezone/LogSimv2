@@ -38,7 +38,7 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if __name__ == "__main__":
     sys.path[:0] = [_ROOT, os.path.join(_ROOT, "modules")]
 from integrations import rapid7_server as r7, real_assets, scan_details  # noqa: E402
-from modules import resolver, vuln_db, vuln_feed as feed, vuln_scanner as scanner  # noqa: E402
+from modules import resolver, vuln_feed as feed, vuln_scanner as scanner  # noqa: E402
 
 PORT = 8834                             # a Nessus scanner's port
 _KEEP_EXPORT = 86400                    # as Tenable: chunks can be downloaded for 24 hours
@@ -358,21 +358,30 @@ def _findings(asset, dev, when, findings, opened, want, domain=None):
 # ── Exports ──────────────────────────────────────────────────────────────────
 def build(config, kind, body, now=None):
     """The chunks of an export: a list of lists."""
+    return list(_chunks(config, kind, body, now))
+
+
+def _chunks(config, kind, body, now=None):
+    """The same, one chunk at a time."""
     want = body.get("filters") or {}
     since = float(want.get("last_found" if kind == "vulns" else "updated_at") or 0)
     states = {str(s).upper() for s in want.get("state") or ("OPEN", "REOPENED")}
-    per_asset = []
-    for dev, when, findings in r7.last_scans(config, now, "tenable"):
-        opened = vuln_db.open_findings("live", dev["host"])
-        findings = [f for f in findings if f["cve"] in opened]
+    size, rows, assets = max(1, int(body.get("num_assets" if kind == "vulns" else "chunk_size") or 50)), [], 0
+    for dev, when, findings in r7.each_scan(config, now, "tenable"):
+        opened = {f["cve"]: f for f in findings}
         asset = _asset(config, dev, when, findings, opened)
         if kind == "assets" and when + 1500 >= since:
-            per_asset.append([asset])
+            rows.append(asset)
         elif kind == "vulns" and when + 1200 >= since and "OPEN" in states and findings:
-            per_asset.append(_findings(asset, dev, when, findings, opened, body,
-                                       resolver.internal_domain(config).split(".")[0].upper()))
-    size = max(1, int(body.get("num_assets" if kind == "vulns" else "chunk_size") or 50))
-    return [[x for part in per_asset[i:i + size] for x in part] for i in range(0, len(per_asset), size)]
+            rows += _findings(asset, dev, when, findings, opened, body, resolver.internal_domain(config).split(".")[0].upper())
+        else:
+            continue
+        assets += 1
+        if assets == size:
+            yield rows
+            rows, assets = [], 0
+    if rows:
+        yield rows
 
 
 def _chunk_file(export, n):
@@ -398,11 +407,12 @@ def _export(config, export, e, log):
     def run():
         try:
             real_assets.refresh(config, log)
-            chunks = build(config, e["kind"], e["body"])
-            for n, rows in enumerate(chunks, 1):
+            n = count = 0
+            for n, rows in enumerate(_chunks(config, e["kind"], e["body"]), 1):
                 r7._write(_chunk_file(export, n), json.dumps(rows))
-            _update(lambda all_: all_[export].update(chunks=len(chunks)))
-            log(f"[tenable] {e['kind']} export ready: {sum(map(len, chunks))} rows in {len(chunks)} chunks")
+                count += len(rows)
+            _update(lambda all_: all_[export].update(chunks=n))
+            log(f"[tenable] {e['kind']} export ready: {count} rows in {n} chunks")
         except Exception as exc:
             _failed.add(export)
             log(f"[tenable] {e['kind']} export failed: {type(exc).__name__}: {exc}")
@@ -501,8 +511,7 @@ def start(config, log=print, force=False):
     login()
     threading.Thread(target=server.serve_forever, daemon=True, name="tenable-server").start()
     _server = server
-    log(f"[tenable] server listening on port {port} with {len(conf.get('devices') or [])} devices; "
-        f"keys: {r7._file('tenable_login.json')}")
+    log(f"[tenable] server listening on port {port}; keys: {r7._file('tenable_login.json')}")
     return server
 
 

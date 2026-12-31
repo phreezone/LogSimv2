@@ -30,12 +30,13 @@ Fire one from the dashboard's **Fire** panel: `scan_sample` (one device of each 
 **On a schedule.** Set `schedule.enabled` and leave the module running. Every device is scanned once
 a week, but not all at once: the week is cut into slots, `scans_per_day` (5) a day at varying times,
 and each device has its own. Workstations are scanned on weekdays in US office hours, everything
-else around the clock. That is about 75 devices on a weekday and 35 on a weekend day.
+else around the clock. The import API covers
+about half of all devices ([coverage](#which-scanner-covers-what)), some 40 on a weekday.
 
-- **First week:** every device is new to XSIAM, so expect 4,000 to 6,000 findings a day. The old machines,
+- **First week:** every device is new to XSIAM, so expect thousands of findings a day. The old machines,
   with thousands each, join `new_legacy_per_week` (2) at a time.
 - **After that** most findings are refreshed rather than new. A replay of three real weeks gave a median
-  of about 260 new and 200 fixed a day, and up to 1,800 new a day after a Patch Tuesday.
+  (with every device covered) of about 260 new and 200 fixed a day, and up to 1,800 new a day after a Patch Tuesday.
 - **LogSim switched off:** missed scans are made up one an hour, up to a week back. No restart is needed
   and nothing arrives as one block.
 
@@ -179,8 +180,26 @@ CVE on the same machine from more than one tool, so LogSim produces duplicates o
 
 **Simulated devices.** Each is scanned once and the result is kept in `state/vuln.db` (SQLite, part of
 Python; nothing to install). The import API (Tenable) and the Rapid7 console both report from that
-record, so they agree on what is open and show a patch from the same scan on. Every device listed in
-`rapid7_server.devices` that the import API reports too is a duplicate.
+record, so they agree on what is open and show a patch from the same scan on. The record also holds the
+device as it was at that scan, so a report is read back, not worked out again.
+
+### Which scanner covers what
+
+No company points every scanner at everything. Each one covers its own share of every kind of device
+(`coverage`), always the same ones. With 481 simulated devices and the shares below, 143 are covered by all three, 209
+by two, 107 by one and 22 by none: the blind spots a real company has too.
+
+| `coverage` | `server` | `workstation` | `iot` | `legacy` | Devices |
+|---|---|---|---|---|---|
+| `rapid7` | 0.90 | 0.70 | 0.60 | 0.80 | 369 |
+| `tenable` | 0.85 | 0.60 | 0.50 | 0.75 | 322 |
+| `import` | 0.70 | 0.35 | 0.90 | 0.90 | 263 |
+
+- **Rapid7 and Tenable** take on `coverage.new_devices_per_day` (25) devices a day, and
+  `schedule.new_legacy_per_week` (2) old machines a week. A device that has joined stays.
+- With a list in `rapid7_server.devices` or `tenable_server.devices` they report exactly those.
+- `scan_sample` ignores the coverage: it always has one device of each kind.
+- To simulate more devices, raise `workstations`; every scanner takes its share of the new ones.
 
 **Real assets, in any tenant.** `integrations/real_assets.py` reads from the connected tenant which CVEs
 its real scanners report on its machines (Cortex agent, network scanner, or another vendor's), and
@@ -217,7 +236,7 @@ a second, separate way.
 |---|---|
 | `enabled` | Default `false` |
 | `listen`, `port` | `0.0.0.0` and 8834. In Docker, `docker-compose.yml` opens this port |
-| `devices` | The simulated devices it reports, besides the real assets above |
+| `devices` | Simulated devices it reports, by name. Without this key: its share of all of them ([coverage](#which-scanner-covers-what)) |
 
 **Setting it up**
 
@@ -249,7 +268,7 @@ real one. Devices, CVEs and patching are the same as above. It is separate from 
 |---|---|
 | `enabled` | Start it with LogSim. Default `false` |
 | `listen`, `port` | Address and port to listen on. Default all addresses, 3780 |
-| `devices` | The simulated devices it reports, besides the real assets above |
+| `devices` | Simulated devices it reports, by name. Without this key: its share of all of them ([coverage](#which-scanner-covers-what)) |
 
 The columns come from the integration's own query, in its order. The values follow Rapid7's published
 reporting data model (codes, types, sort order). The CVE list has only the base score, so the CVSS v2
@@ -274,4 +293,4 @@ Raw data should land in `rapid7_nexpose_assets_raw` and `rapid7_nexpose_vulnerab
 - Traffic is plain HTTP, so keep it on an internal network.
 - Rapid7's names for its checks are used where they follow from the CVE (`msft-cve-...`); others have
   the same form. CVSS v2 and sub-scores are left empty.
-- Adding every device at once would deliver about 70,000 findings in one collection.
+- All 484 devices would be about 75,000 findings (48 MB) in one collection, ready in about 20 seconds.

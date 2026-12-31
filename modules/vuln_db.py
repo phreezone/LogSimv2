@@ -5,6 +5,9 @@ with the day it was first found and the day it was found fixed. A device is scan
 result kept here; the import API (Tenable) and the Rapid7 console both report from it. So they agree
 on what is open, and a patch shows up in both, whatever the CVE lists did in between.
 
+It also keeps the device as it was at that scan, so a report never has to work it out again, and which
+devices each simulated console has taken on (members).
+
 scope is "live" or "preview": a previewed scan was never reported to XSIAM and must not count.
 """
 import contextlib
@@ -19,6 +22,8 @@ _SCHEMA = """
 CREATE TABLE IF NOT EXISTS scans (scope TEXT, device TEXT, at REAL, by TEXT, PRIMARY KEY (scope, device));
 CREATE TABLE IF NOT EXISTS findings (scope TEXT, device TEXT, cve TEXT, first_found TEXT, last_found TEXT,
     fixed_on TEXT, detail TEXT, PRIMARY KEY (scope, device, cve));
+CREATE TABLE IF NOT EXISTS scanned (scope TEXT, device TEXT, at REAL, info TEXT, PRIMARY KEY (scope, device));
+CREATE TABLE IF NOT EXISTS members (tool TEXT, device TEXT, kind TEXT, joined REAL, PRIMARY KEY (tool, device));
 CREATE TABLE IF NOT EXISTS real_assets (device TEXT PRIMARY KEY, info TEXT, synced REAL);
 """
 
@@ -67,6 +72,22 @@ def last_scan(scope, device):
     return {"at": r[0], "by": r[1]} if r else None
 
 
+def last_scans(scope):
+    """{device: {"at", "by", "info"}} of every device's last scan. info is the device as it was then, or
+    None when the scan was stored without it."""
+    with _open() as db:
+        rows = db.execute("SELECT s.device, s.at, s.by, i.info FROM scans s LEFT JOIN scanned i "
+                          "ON i.scope = s.scope AND i.device = s.device AND i.at = s.at WHERE s.scope = ?", (scope,)).fetchall()
+    return {d: {"at": at, "by": by, "info": json.loads(i) if i else None} for d, at, by, i in rows}
+
+
+def save_scanned(scope, devices):
+    """devices: {device: (time of its last scan, what it was then)}"""
+    with _open() as db:
+        db.executemany("INSERT OR REPLACE INTO scanned VALUES (?, ?, ?, ?)",
+                       [(scope, d, at, json.dumps(i, default=str)) for d, (at, i) in devices.items()])
+
+
 def open_findings(scope, device):
     """{cve: {"first_found", "detail"}} as of the last scan. detail is None for what was scanned
     before this file existed."""
@@ -100,6 +121,19 @@ def save_scans(scope, results, at, by):
                            [(scope, device, c, was.get(c, day), day, json.dumps(d)) for c, d in now.items()])
             db.execute("INSERT OR REPLACE INTO scans VALUES (?, ?, ?, ?)", (scope, device, at, by))
     return out
+
+
+# ── Which devices a simulated console looks after ───────────────────────────
+def members(tool):
+    """{device: (kind, when it joined)}"""
+    with _open() as db:
+        return {d: (k, j) for d, k, j in db.execute("SELECT device, kind, joined FROM members WHERE tool = ?", (tool,))}
+
+
+def add_members(tool, devices, at):
+    """devices: {device: kind}. One that is a member already stays as it is."""
+    with _open() as db:
+        db.executemany("INSERT OR IGNORE INTO members VALUES (?, ?, ?, ?)", [(tool, d, k, at) for d, k in devices.items()])
 
 
 # ── Real assets, copied from XSIAM (integrations/real_assets.py) ─────────────

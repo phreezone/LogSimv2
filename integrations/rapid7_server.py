@@ -24,6 +24,7 @@ state/rapid7_login.json; the integration is the only thing that needs them.
 import base64
 import csv
 import datetime as dt
+import functools
 import hashlib
 import hmac
 import io
@@ -102,34 +103,44 @@ def _stamp(ts):
 _IMPORT_LASTS = 8 * 86400               # a weekly scan of the import API that is this late is not coming
 
 
-def _last_slot(config, now, server="rapid7_server"):
-    """{listed device: (its state at its last slot of the weekly schedule, when)}."""
+def _last_turns(config, devices, now):
+    """{host: when it was last scanned by the weekly schedule}, for those switched on at one of its last turns."""
     conf = scanner._conf(config)
-    wanted = {str(h).lower() for h in (scanner._conf(config).get(server) or {}).get("devices") or []}
     per_day = scanner._per_day(conf)
-    week = 7 * per_day
-    current = int((now - scanner._MONDAY) // (86400 / per_day))
+    week, current = 7 * per_day, int((now - scanner._MONDAY) // (86400 / per_day))
     if now < scanner._slot_start(current, per_day):
         current -= 1
-    today = dt.datetime.fromtimestamp(now, dt.timezone.utc).date()
-    slots, days, out = scanner._slots(scanner.estate(config, today), per_day), {}, {}
-    for host, slot in slots.items():
-        if host.lower() not in wanted:
+    wanted, out = {d["host"] for d in devices}, {}
+    everyone = scanner.estate(config, dt.datetime.fromtimestamp(now, dt.timezone.utc).date())
+    slots = scanner._slots(everyone, per_day)
+    for dev in everyone:
+        if dev["host"] not in wanted:
             continue
-        n = current - (current - slot) % week
+        n = current - (current - slots[dev["host"]]) % week
         for _ in range(8):              # switched off that week: its last scan is an older one
             when = scanner._slot_start(n, per_day)
-            day = dt.datetime.fromtimestamp(when, dt.timezone.utc).date()
-            if day not in days:
-                devices = scanner.estate(config, day)
-                scanner._restore_some(devices, day, conf)
-                days[day] = {d["host"]: d for d in devices}
-            dev = days[day].get(host)
-            if dev and scanner._reached(dev, conf, day):
-                out[host] = (dev, when)
+            if scanner._reached(dev, conf, _date(when)):
+                out[dev["host"]] = when
                 break
             n -= week
     return out
+
+
+def _date(ts):
+    return dt.datetime.fromtimestamp(ts, dt.timezone.utc).date()
+
+
+def _estates(config):
+    """A function that gives a device as it was on a day, or None. Each day is worked out once."""
+    days = {}
+
+    def on(host, day):
+        if day not in days:
+            devices = scanner.estate(config, day)
+            scanner._restore_some(devices, day, scanner._conf(config))
+            days[day] = {d["host"]: d for d in devices}
+        return days[day].get(host)
+    return on
 
 
 def _details(dev, when, conf):
@@ -139,47 +150,73 @@ def _details(dev, when, conf):
         ("critical", "high", "medium", "low"), 1)}), day)}
 
 
-def last_scans(config, now=None, tool="rapid7"):
-    """[(device, when, findings)] of each device's last scan, as every scanner reports it (vuln_db).
-    A device the import API reports on too is scanned with that one's scans and only read here;
-    the others are scanned here: simulated ones weekly, real ones whenever a report is made."""
-    now, conf, out = time.time() if now is None else now, scanner._conf(config), []
-    with _scan_lock:
-        turns = {h: (dev, when, False) for h, (dev, when) in _last_slot(config, now, f"{tool}_server").items()}
-        known = {h.lower() for h in turns}
-        for dev in real_assets.devices(config, tool):
-            if dev["host"].lower() not in known:
-                turns[dev["host"]] = (dev, now - 3600, True)
-        for host, (dev, when, real) in turns.items():
-            last = vuln_db.last_scan("live", host)
-            shared = last and last["by"] == "import" and now - last["at"] < _IMPORT_LASTS
-            if not shared and (not last or when > last["at"] + 60):
-                day = dt.datetime.fromtimestamp(when, dt.timezone.utc).date()
-                found = {f["cve"]: scanner.stored(f) for f in scanner.found(dev, conf, day)}
-                vuln_db.save_scans("live", {host: found}, when, tool)
-                last = {"at": when, "by": tool}
-            findings, again = [], None
-            for cve, kept in sorted(vuln_db.open_findings("live", host).items()):
-                f, about = kept["detail"], feed.about(cve) or {}
-                if not f and dev["group"] != "real":        # reported before details were kept: work them out
-                    if again is None:
-                        again = _details(dev, last["at"], conf)
-                    f = again.get(cve)
-                f = f or {"cve": cve, "key": None, "software": scanner._main_product(dev, dt.date.today(), None, conf).get("product")
-                          or "Software", "version": None, "fixed": None, "port": None, "package": False, "patched": None,
-                          "confidence": "Confirmed", "evidence": "Affected version found.", "cvss": about.get("cvss") or 0,
-                          "kev": about.get("kev") or "", "ransomware": about.get("ransomware") or 0, "poc": about.get("poc") or 0,
-                          "pub": about.get("pub") or kept["first_found"]}
-                findings.append(dict(f, text=f.get("text") or about.get("text") or ""))
-            out.append((dev, last["at"], findings))
+def _bring_up_to_date(config, now, tool):
+    """[(device, time of its last scan)] of this tool's devices, by host. A device the import API reports
+    on too is scanned with that one's scans and only read here; the others are scanned here when their
+    turn has come: simulated ones weekly, real ones whenever a report is made. The caller holds _scan_lock."""
+    conf, on, out = scanner._conf(config), _estates(config), []
+    turns = _last_turns(config, scanner.members(config, tool, now), now)
+    known = {h.lower() for h in turns}
+    real = {d["host"]: d for d in real_assets.devices(config, tool) if d["host"].lower() not in known}
+    turns.update(dict.fromkeys(real, now - 3600))
+    kept, describe = vuln_db.last_scans("live"), {}
+    for host, when in turns.items():
+        last, dev = kept.get(host), real.get(host)
+        shared = last and last["by"] == "import" and now - last["at"] < _IMPORT_LASTS
+        if not shared and (not last or when > last["at"] + 60):
+            dev = dev or on(host, _date(when))
+            if not dev:                 # it did not exist yet at that turn
+                continue
+            vuln_db.save_scans("live", {host: {f["cve"]: scanner.stored(f) for f in scanner.found(dev, conf, _date(when))}}, when, tool)
+            last = {"at": when, "info": None}
+        if not dev and last["info"]:
+            dev = scanner.device_from_store(last["info"])
+        elif host not in real:
+            dev = dev or on(host, _date(last["at"])) or on(host, _date(now))
+            if dev:
+                describe[host] = (last["at"], dev)
+        if dev:
+            out.append((dev, last["at"]))
+    vuln_db.save_scanned("live", describe)
     return sorted(out, key=lambda x: x[0]["host"])
+
+
+def _findings_of(dev, at, conf):
+    """The findings of a device's last scan, each with the day it was first_found."""
+    findings, again = [], None
+    for cve, kept in sorted(vuln_db.open_findings("live", dev["host"]).items()):
+        f, about = kept["detail"], feed.about(cve) or {}
+        if not f and dev["group"] != "real":        # reported before details were kept: work them out
+            if again is None:
+                again = _details(dev, at, conf)
+            f = again.get(cve)
+        f = f or {"cve": cve, "key": None, "software": scanner._main_product(dev, dt.date.today(), None, conf).get("product")
+                  or "Software", "version": None, "fixed": None, "port": None, "package": False, "patched": None,
+                  "confidence": "Confirmed", "evidence": "Affected version found.", "cvss": about.get("cvss") or 0,
+                  "kev": about.get("kev") or "", "ransomware": about.get("ransomware") or 0, "poc": about.get("poc") or 0,
+                  "pub": about.get("pub") or kept["first_found"]}
+        findings.append(dict(f, text=f.get("text") or about.get("text") or "", first_found=kept["first_found"]))
+    return findings
+
+
+def each_scan(config, now=None, tool="rapid7", order=None):
+    """(device, when, findings) of each device's last scan, as every scanner reports it (vuln_db). One
+    device at a time: together they take hundreds of megabytes."""
+    now, conf = time.time() if now is None else now, scanner._conf(config)
+    with _scan_lock:
+        scans = _bring_up_to_date(config, now, tool)
+    for dev, at in sorted(scans, key=order) if order else scans:
+        yield dev, at, _findings_of(dev, at, conf)
+
+
+def last_scans(config, now=None, tool="rapid7"):
+    return list(each_scan(config, now, tool))
 
 
 # ── CVSS parts ───────────────────────────────────────────────────────────────
 # The CVE list LogSim keeps has only the base score. Rapid7's report also has its two parts and a
 # CVSS v2 rating, so they are worked out from the vector that fits the score and the description.
 _CIA, _CIA2 = {"H": .56, "L": .22, "N": 0}, {"C": .66, "P": .275, "N": 0}
-_vectors = []
 
 
 def _v3(av, ac, pr, ui, scope, c, i, a):
@@ -194,23 +231,30 @@ def _v3(av, ac, pr, ui, scope, c, i, a):
             round(exploit, 6), round(impact, 6))
 
 
+@functools.lru_cache(maxsize=1)
+def _vectors():
+    return [(v, _v3(*v)) for v in itertools.product("NALP", "LH", "NLH", "NR", (0, 1), "HLN", "HLN", "HLN")]
+
+
 def cvss(f, whole_system):
     """(v3 vector, (base, exploitability, impact), v2 vector, (base, exploitability, impact)), the vectors
     as tuples of their letters, that fit a finding."""
-    if not _vectors:
-        _vectors.extend((v, _v3(*v)) for v in itertools.product("NALP", "LH", "NLH", "NR", (0, 1), "HLN", "HLN", "HLN"))
     text = f["text"].lower()
     av = "L" if re.search(r"\blocal(ly)?\b", text) else "A" if "adjacent" in text else "N"
     pr = "N" if re.search(r"\bun(authenticated|authorized)", text) else "L" if re.search(r"\bauth(enticated|orized)", text) else "N"
     ui = "R" if re.search(r"crafted (html|web|file|document|page)|user interaction|tricks?|click", text) else "N"
     only = 7 if "denial of service" in text else 5 if re.search("disclos|sensitive information", text) else None
-    score = f["cvss"] or 5.0
+    return _fitting(f["cvss"] or 5.0, av, pr, ui, only, bool(whole_system))
 
+
+@functools.lru_cache(maxsize=20000)
+def _fitting(score, av, pr, ui, only, whole_system):
+    """The same few hundred cases come back in every finding, and each means trying all the vectors."""
     def unlike(x):
         v, (base, _, _) = x
         return (round(abs(base - score), 1), 3 * (v[0] != av) + 2 * (v[2] != pr) + 2 * (v[3] != ui) + v[4] + (v[1] == "H")
                 + (sum(v[n] != "N" for n in (5, 6, 7) if n != only) if only else len(set(v[5:])) - 1))
-    v, parts = min(_vectors, key=unlike)
+    v, parts = min(_vectors(), key=unlike)
     full = "C" if whole_system else "P"
     harm = [{"H": full, "L": "P", "N": "N"}[x] for x in v[5:]]
     c, i, a = (_CIA2[x] for x in harm)
@@ -470,18 +514,17 @@ def _text(value):
 
 def build(config, kind, columns, days, now=None):
     """The report as CSV text: one line per row, as the integration reads it line by line."""
-    now = time.time() if now is None else now
-    rows = []
-    for dev, when, findings in last_scans(config, now):
-        if when >= now - days * 86400:
-            rows += [_asset_row(config, dev, when, findings)] if kind == "asset" else _finding_rows(dev, when, findings)
-    rows.sort(key=(lambda r: r["dim_asset.asset_id"]) if kind == "asset" else (lambda r: (r["asset_id"], r["vuln_id"])))
-    out = io.StringIO()
+    now, count, out = time.time() if now is None else now, 0, io.StringIO()
     w = csv.writer(out, lineterminator="\n")
     w.writerow(columns)
-    for r in rows:
-        w.writerow([_text(r.get(c)) for c in columns])
-    return out.getvalue(), len(rows)
+    for dev, when, findings in each_scan(config, now, order=lambda x: _number("asset", x[0]["host"].lower())):
+        if when < now - days * 86400:
+            continue
+        rows = [_asset_row(config, dev, when, findings)] if kind == "asset" else \
+            sorted(_finding_rows(dev, when, findings), key=lambda r: r["vuln_id"])
+        w.writerows([_text(r.get(c)) for c in columns] for r in rows)
+        count += len(rows)
+    return out.getvalue(), count
 
 
 def _csv_file(report, instance):
@@ -596,12 +639,16 @@ class _Handler(BaseHTTPRequestHandler):
         self._error(405, "Method not allowed")
 
     def _assets(self):
+        want = dict(re.findall(r"\b(page|size)=(\d+)", self.path.partition("?")[2]))
+        page, size = int(want.get("page", 0)), min(500, max(1, int(want.get("size", 10))))      # 10 a page, as Rapid7 does
+        with _scan_lock:
+            devices = scanner.members(self.server.config, "rapid7", time.time())
         found = [{"id": _number("asset", d["host"].lower()), "hostName": d["host"].lower(), "ip": d["ip"],
                   "mac": (d.get("mac") or "").upper(), "os": _os(d)["description"], "assessedForVulnerabilities": True,
                   "links": [{"rel": "self", "href": self._where(f"/api/3/assets/{_number('asset', d['host'].lower())}")}]}
-                 for d, _ in _last_slot(self.server.config, time.time()).values()]
+                 for d in devices[page * size:(page + 1) * size]]
         self._send(200, {"resources": found, "links": [],
-                         "page": {"number": 0, "size": max(1, len(found)), "totalPages": 1, "totalResources": len(found)}})
+                         "page": {"number": page, "size": size, "totalPages": -(-len(devices) // size), "totalResources": len(devices)}})
 
     def _create(self, body):
         try:
@@ -635,9 +682,10 @@ class _Handler(BaseHTTPRequestHandler):
     def _output(self, report, instance):
         try:
             with open(_csv_file(report, instance), "rb") as fh:
-                self._send(200, fh.read(), "text/csv;charset=UTF-8")
+                data = fh.read()        # closed before it is sent: the integration deletes it right after
         except OSError:
-            self._error(404, "The report is not ready.")
+            return self._error(404, "The report is not ready.")
+        self._send(200, data, "text/csv;charset=UTF-8")
 
     def _guarded(self):
         try:
@@ -678,8 +726,7 @@ def start(config, log=print, force=False):
     login()
     threading.Thread(target=server.serve_forever, daemon=True, name="rapid7-console").start()
     _server = server
-    log(f"[rapid7] console listening on port {port} with {len(conf.get('devices') or [])} devices; "
-        f"sign-in details: {_file('rapid7_login.json')}")
+    log(f"[rapid7] console listening on port {port}; sign-in details: {_file('rapid7_login.json')}")
     return server
 
 

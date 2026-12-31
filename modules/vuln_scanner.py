@@ -240,15 +240,22 @@ def patch_age(host, today, tiers=None, what="os"):
 
 
 # ── The estate ───────────────────────────────────────────────────────────────
+_dealt = (None, None)
+
+
 def _device_ips(config):
     """Every user device's reserved address, as session_utils.build_session_context deals them."""
+    global _dealt
     used, out = set(), {}
     profiles = config.get("user_profiles") or {}
+    if _dealt[0] is profiles:           # a second's work for thousands of users, and always the same
+        return _dealt[1]
     for user in sorted(profiles):
         for d in (profiles[user] or {}).get("devices", []):
             if d.get("subnet"):
                 key = f"{user}|{d.get('device_id') or d.get('hostname') or d.get('type')}"
                 out[d.get("hostname")] = _sticky_ip(d["subnet"], key, used)
+    _dealt = (profiles, out)
     return out
 
 
@@ -422,6 +429,49 @@ def estate(config, today=None):
     today, conf = today or dt.date.today(), _conf(config)
     return (_servers(config, conf, today) + _workstations(config, conf, today)
             + _iot(config, conf, today) + _legacy(config, conf, today))
+
+
+# ── Which scanner looks after which devices ──────────────────────────────────
+# No company points every scanner at everything. Each of these covers its own share of every kind of
+# device, always the same ones, and the shares overlap: that overlap is what XSIAM can compare.
+DEFAULT_COVERAGE = {"rapid7": {"server": 0.90, "workstation": 0.70, "iot": 0.60, "legacy": 0.80},
+                    "tenable": {"server": 0.85, "workstation": 0.60, "iot": 0.50, "legacy": 0.75},
+                    "import": {"server": 0.70, "workstation": 0.35, "iot": 0.90, "legacy": 0.90}}
+
+
+def covers(conf, tool, dev):
+    share = {**DEFAULT_COVERAGE[tool], **((conf.get("coverage") or {}).get(tool) or {})}
+    return _unit("covers", tool, dev["host"].lower()) < float(share.get(dev["group"], 1))
+
+
+def members(config, tool, now):
+    """The simulated devices a console ("rapid7", "tenable") reports on now. With a list of devices in its
+    settings those and no others; without one its share of the estate, which joins bit by bit: XSIAM
+    should not get a whole company at once. One that has joined stays."""
+    conf = _conf(config)
+    devices = estate(config, dt.datetime.fromtimestamp(now, dt.timezone.utc).date())
+    have, listed = vuln_db.members(tool), (conf.get(f"{tool}_server") or {}).get("devices")
+    if listed is not None:
+        listed = {str(h).lower() for h in listed}
+        out = [d for d in devices if d["host"].lower() in listed]
+        new = {d["host"]: d["group"] for d in out if d["host"] not in have}
+    else:
+        pace, new = conf.get("coverage") or {}, {}
+        waiting = sorted((d for d in devices if d["host"] not in have and covers(conf, tool, d)), key=lambda d: _unit("joins", d["host"]))
+        for old, most, days in ((False, pace.get("new_devices_per_day", 25), 1),
+                                (True, (conf.get("schedule") or {}).get("new_legacy_per_week", 2), 7)):
+            # Somewhat less than the full time, as collections do not come at the same minute every day.
+            lately = sum((kind == "legacy") == old and now - at < (days - 0.2) * 86400 for kind, at in have.values())
+            new.update({d["host"]: d["group"] for d in [d for d in waiting if (d["group"] == "legacy") == old][:max(0, int(most) - lately)]})
+        out = [d for d in devices if d["host"] in have or d["host"] in new]
+    if new:
+        vuln_db.add_members(tool, new, now)
+    return out
+
+
+def device_from_store(info):
+    """A device of estate() as vuln_db keeps it: JSON has no dates."""
+    return dict(info, restored={k: _date(v) for k, v in info["restored"].items()}) if info.get("restored") else info
 
 
 def feed_products(devices=(), today=None):
@@ -690,6 +740,7 @@ def scan(config, kind="scan_full", now=None, wanted=None, details=None):
     devices = estate(config, today)
     _restore_some(devices, today, conf)
     if kind != "scan_sample":
+        devices = [d for d in devices if covers(conf, "import", d)]
         known = {d["host"].lower() for d in devices}
         devices += [d for d in real_assets.devices(config, "import") if d["host"].lower() not in known]
     if kind in _GROUP:
@@ -896,7 +947,8 @@ def _held_back(config, conf, now):
     except (OSError, ValueError, KeyError):
         since = now
     allowed = int((conf.get("schedule") or {}).get("new_legacy_per_week", 2)) * (int((now - since) // _WEEK) + 1)
-    hosts = sorted((d["hostname"] for d in conf.get("legacy_devices") or []), key=lambda h: _unit("legacy-turn", h))
+    hosts = sorted((d["hostname"] for d in conf.get("legacy_devices") or [] if covers(conf, "import", {"host": d["hostname"], "group": "legacy"})),
+                   key=lambda h: _unit("legacy-turn", h))
     return set(hosts[allowed:]) - vuln_db.devices(_scope(conf))
 
 
