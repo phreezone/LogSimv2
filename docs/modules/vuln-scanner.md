@@ -11,6 +11,28 @@ out-of-support machines, sent to XSIAM as **vulnerability findings** rather than
 | Settings | `vulnerability_scanner_config` in `config.json`; `XSIAM_API_*` in `.env` |
 | Module | `modules/vuln_scanner.py`, `modules/vuln_feed.py`, `integrations/vuln_api.py`, `integrations/vuln_issues.py` |
 
+## Choosing the scanners
+
+On the dashboard's **Sources** screen, under **Vulnerability Scanner**, switch on the scanners LogSim should play:
+
+| Scanner | How its data reaches XSIAM |
+|---|---|
+| Rapid7 InsightVM | XSIAM's own integration collects it through an engine |
+| Tenable | XSIAM's own integration collects it through an engine |
+| Greenbone OpenVAS | LogSim uploads it. **Preview only** writes files, **Send to XSIAM** uploads, after you confirm |
+
+They work while the source runs. The choices are saved in `state/vuln_scanners.json` and go before `enabled`,
+`mode` and `schedule.enabled` in `config.json`; after a restart of LogSim the scanners start by themselves.
+
+**Setup & health** leads to the scanner's box on the **Health** screen: is it listening, did XSIAM sign in, when was the last
+collection. **Show setup details** lists what to enter in XSIAM, with the address, the sign-in details and a copy button for each.
+
+- The sign-in details only open LogSim's simulated data. Without `LOGSIM_API_KEY` in `.env`, anyone who can open the
+  dashboard can read them. The Health API itself, which needs no key, never contains them.
+- If the address shown is not the one your engine can reach, set `vulnerability_scanner_config.address`.
+  In Docker, open the dashboard by the host's name or address, not `localhost`, and it is filled in.
+- With `devices` lists in `config.json` only those devices are reported ([coverage](#which-scanner-covers-what)).
+
 ## Preview and live
 
 `mode` starts as `"preview"`: each import request is written to `state/vuln_scans/` and nothing
@@ -240,9 +262,9 @@ a second, separate way.
 
 **Setting it up**
 
-1. Set `enabled` to `true` and restart LogSim, or run `python integrations/tenable_server.py` by itself.
+1. Switch Tenable on ([above](#choosing-the-scanners)), or run `python integrations/tenable_server.py` by itself.
 2. In XSIAM add an instance of *Tenable Vulnerability Management* that runs on the engine, with
-   `http://<address of this computer>:8834` as Server URL, and the two keys from `state/tenable_login.json`.
+   `http://<address of this computer>:8834` as Server URL, and the two keys from the setup details (kept in `state/tenable_login.json`).
 3. Turn on *Fetch assets and vulnerabilities*. One hour is the shortest interval.
 
 The data arrives in `tenable_io_assets_raw` and `tenable_io_vulnerabilities_raw`.
@@ -279,12 +301,12 @@ In Docker, `docker-compose.yml` already opens port 3780. If you change `port`, c
 
 **Setting it up**
 
-1. Start it: set `enabled` and restart LogSim, or run it by itself with
+1. Switch Rapid7 on ([above](#choosing-the-scanners)), or run it by itself with
    `python integrations/rapid7_server.py`. The first start makes up a user name and password and
    keeps them in `state/rapid7_login.json`. They open nothing else.
 2. Let the engine reach the port through this computer's firewall.
 3. In XSIAM add the Rapid7 InsightVM integration: server URL `http://<this computer>:3780`, the
-   user name and password from that file, no 2FA token, your engine, and **Fetch Assets** ticked.
+   user name and password from the setup details, no 2FA token, your engine, and **Fetch Assets** ticked.
 
 **What it sends.** The integration asks for two reports, every 24 hours by default. Each is a full
 snapshot: every listed device as of its last weekly scan. A fixed CVE is missing from the next one.

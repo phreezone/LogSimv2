@@ -19,6 +19,7 @@ import ctypes
 import random
 import uuid as _uuid
 from collections import deque
+from urllib.parse import urlsplit
 
 # ── Path setup — must run from project root ──────────────────────────────────
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -326,6 +327,7 @@ domain_corpus.load(CONFIG)
 # Fired-threat history with ATT&CK tags, for the storyboard (24 hours, kept in state/).
 from dashboard.event_history import EventHistory
 from dashboard import plans as plan_logic
+from integrations import scanner_control
 EVENT_HISTORY = EventHistory(os.path.join(PROJECT_ROOT, "state", "events.jsonl"),
                              os.path.join(PROJECT_ROOT, "state", "samples.json"))
 EVENT_HISTORY.load(attack_tags.canonical)
@@ -381,9 +383,6 @@ except Exception as _e:
 try:
     from modules import vuln_scanner
     vuln_scanner.start_feed_timer(CONFIG)
-    from integrations import rapid7_server, tenable_server
-    rapid7_server.start(CONFIG)                     # only when rapid7_server.enabled is set
-    tenable_server.start(CONFIG)                    # the same for tenable_server.enabled
 except Exception as _e:
     print(f"[vuln-feed] daily CVE sync not started: {_e}")
 
@@ -1505,10 +1504,24 @@ def _start_module_state(state: ModuleState, threat_level: str,
     state._thread = t
     state.status = "running"
     t.start()
+    _call_hook(state, "on_start")
+
+
+def _call_hook(state: ModuleState, name: str) -> None:
+    """A module that does more than generate_log (the vulnerability scanner's consoles) has
+    on_start(config) and on_stop(config)."""
+    hook = getattr(state.module, name, None)
+    if callable(hook):
+        try:
+            hook(CONFIG)
+        except Exception as exc:
+            print(f"[{state.name}] {name} failed: {type(exc).__name__}: {exc}")
 
 
 def _stop_module_state(state: ModuleState) -> None:
     """Stop *state* and wait up to 5 s for the worker to exit."""
+    if state.status != "stopped":
+        _call_hook(state, "on_stop")
     state._stop_event.set()
     state.stop_at = None
     if state._thread and state._thread.is_alive():
@@ -4423,11 +4436,68 @@ def _run_health_checks() -> dict:
     })
 
     results.extend(_tenant_health_rows())
+    results.extend(_scanner_rows())
+    return _health_report(results)
 
-    overall = ("error" if any(r["status"] == "error" for r in results)
-               else "warn" if any(r["status"] == "warn" for r in results)
+
+def _health_report(rows: list) -> dict:
+    overall = ("error" if any(r["status"] == "error" for r in rows)
+               else "warn" if any(r["status"] == "warn" for r in rows)
                else "ok")
-    return {"overall": overall, "checks": results}
+    return {"overall": overall, "checks": rows}
+
+
+# ── Vulnerability scanners: choice, health and setup details ─────────────────
+def _scanner_state():
+    return MODULE_STATES.get("Vulnerability Scanner")
+
+
+def _scanner_running() -> bool:
+    state = _scanner_state()
+    return bool(state) and state.status != "stopped"
+
+
+def _scanner_rows() -> list:
+    """One health group per scanner. /api/health needs no key, so never a secret in here."""
+    if not _scanner_state():
+        return []
+    try:
+        return scanner_control.checks(CONFIG, _scanner_running())
+    except Exception as exc:
+        return [{"group": "Vulnerability scanners", "check": "status", "status": "error",
+                 "detail": f"{type(exc).__name__}: {exc}"[:200]}]
+
+
+@app.get("/api/scanners")
+def api_scanners():
+    return jsonify(scanner_control.overview(CONFIG, _scanner_running()))
+
+
+@app.patch("/api/scanners/<tool>")
+def api_choose_scanner(tool: str):
+    """{"mode": "off" | "on"}, for import "off" | "preview" | "live". Saved; takes effect at once
+    while the module runs, otherwise when it is started."""
+    if tool not in scanner_control.NAMES:
+        return jsonify({"error": f"Unknown scanner '{tool}'"}), 404
+    try:
+        scanner_control.choose(CONFIG.get("vulnerability_scanner_config") or {},
+                               **{tool: (request.get_json(silent=True) or {}).get("mode")})
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    if _scanner_running():
+        scanner_control.sync(CONFIG, True)
+    return jsonify(scanner_control.overview(CONFIG, _scanner_running()))
+
+
+@app.get("/api/scanners/<tool>/setup")
+def api_scanner_setup(tool: str):
+    """What to enter in XSIAM. ?reveal=1 adds the secrets. Needs the API key when one is set."""
+    if tool not in scanner_control.NAMES:
+        return jsonify({"error": f"Unknown scanner '{tool}'"}), 404
+    asked_as = urlsplit(f"//{request.host}").hostname or ""
+    resp = jsonify(scanner_control.setup(CONFIG, tool, asked_as, request.args.get("reveal") == "1"))
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 # ── XSIAM tenant HEALTH alerts (integrations/tenant_health.py) ────────────────
@@ -4521,7 +4591,8 @@ def api_health():
     with _health_lock:
         cached = _health_cache if not force else None
     if cached:
-        return jsonify(cached)
+        # The scanners' rows are always current: people watch them while they set one up.
+        return jsonify(_health_report([r for r in cached["checks"] if "scanner" not in r] + _scanner_rows()))
     # Fresh run (forced or cache empty)
     global _health_ts
     result = _run_health_checks()
@@ -4836,6 +4907,9 @@ def _register_v1_aliases():
         ("/api/v1/scenarios/runs",            "api_list_runs",       ["GET"]),
         ("/api/v1/scenarios/runs/<run_id>",   "api_get_run",         ["GET"]),
         ("/api/v1/campaigns/random",          "api_random_campaigns", ["GET", "POST"]),
+        ("/api/v1/scanners",                  "api_scanners",        ["GET"]),
+        ("/api/v1/scanners/<tool>",           "api_choose_scanner",  ["PATCH"]),
+        ("/api/v1/scanners/<tool>/setup",     "api_scanner_setup",   ["GET"]),
         ("/api/v1/modules",                   "api_get_modules",     ["GET"]),
         ("/api/v1/modules/<name>/start",      "api_start_module",    ["POST"]),
         ("/api/v1/modules/<name>/stop",       "api_stop_module",     ["POST"]),
@@ -4930,5 +5004,8 @@ if __name__ == "__main__":
     # Installs without Docker have no built UI: fetch it from the GitHub release in the
     # background. "/" serves the classic page until it lands (see dashboard/ui_fetch.py).
     from dashboard import ui_fetch
+    # The vulnerability scanners come back after a restart: XSIAM keeps asking them.
+    if _scanner_state() and scanner_control.choices(CONFIG.get("vulnerability_scanner_config") or {})["running"]:
+        _start_module_state(_scanner_state(), _scanner_state().threat_level)
     ui_fetch.start_background_fetch(os.path.dirname(_APP_INDEX), PROJECT_ROOT)
     app.run(host=host, port=port, debug=False, threaded=True)

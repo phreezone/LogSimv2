@@ -43,7 +43,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if __name__ == "__main__":
     sys.path[:0] = [_ROOT, os.path.join(_ROOT, "modules")]
-from integrations import real_assets, scan_details  # noqa: E402
+from integrations import real_assets, scan_details, scanner_control  # noqa: E402
 from modules import resolver, vuln_db, vuln_feed as feed, vuln_scanner as scanner  # noqa: E402
 
 STATE = os.path.join(_ROOT, "state")
@@ -53,6 +53,7 @@ _KEEP_REPORT = 7 * 86400
 _lock, _scan_lock = threading.RLock(), threading.Lock()
 _running, _failed = set(), set()        # report files being written, or that could not be
 _server = None
+problem = None                          # why it could not be started
 
 
 def _conf(config):
@@ -539,9 +540,11 @@ def _generate(config, report, instance, r, log):
             real_assets.refresh(config, log)
             text, count = build(config, r["kind"], r["columns"], r["days"])
             _write(path, text)
+            scanner_control.note("rapid7", "devices" if r["kind"] == "asset" else "findings", rows=count)
             log(f"[rapid7] {r['kind']} report ready: {count} rows")
         except Exception as exc:
             _failed.add(path)
+            scanner_control.note("rapid7", "failed", error=type(exc).__name__)
             log(f"[rapid7] {r['kind']} report failed: {type(exc).__name__}: {exc}")
         finally:
             _running.discard(path)
@@ -591,6 +594,10 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+        if code == 401:
+            scanner_control.note(self.tool, "refused")
+        elif code < 400:                # only answers to a signed-in caller are
+            scanner_control.note(self.tool, "asked")
         self.server.log(f"[{self.tool}] {self.client_address[0]} {self.command} {self.path.split('?')[0][:120]} -> {code}")
 
     def _error(self, code, message, **headers):
@@ -712,7 +719,7 @@ class _Server(ThreadingHTTPServer):
 
 def start(config, log=print, force=False):
     """Serve in the background when rapid7_server.enabled is set. Returns the server or None."""
-    global _server
+    global _server, problem
     conf = _conf(config)
     if not (conf.get("enabled") or force) or _server:
         return _server
@@ -720,14 +727,25 @@ def start(config, log=print, force=False):
     try:
         server = _Server((conf.get("listen", "0.0.0.0"), port), _Handler)
     except OSError as exc:
+        problem = f"port {port} is in use by another program or not allowed"
         log(f"[rapid7] port {port} not available, console not started: {exc}")
         return None
     server.config, server.log = config, log
     login()
     threading.Thread(target=server.serve_forever, daemon=True, name="rapid7-console").start()
-    _server = server
+    _server, problem = server, None
     log(f"[rapid7] console listening on port {port}; sign-in details: {_file('rapid7_login.json')}")
     return server
+
+
+def stop(log=print):
+    """Stop listening. A report being written is finished; nothing is lost."""
+    global _server, problem
+    server, _server, problem = _server, None, None
+    if server:
+        server.shutdown()
+        server.server_close()
+        log("[rapid7] stopped listening")
 
 
 if __name__ == "__main__":

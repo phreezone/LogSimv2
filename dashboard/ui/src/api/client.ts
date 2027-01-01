@@ -24,6 +24,9 @@ import type {
   RandomCampaigns,
   RunLogEntry,
   Scenario,
+  ScannerMode,
+  ScannerSetupInfo,
+  ScannersResponse,
   ScenarioRun,
   ScheduleJob,
   TechniqueSample,
@@ -173,6 +176,12 @@ export const api = {
   /** Reading the alerts clears them on the server. */
   healthAlerts: () => getJson<{ alerts: HealthAlert[] }>('/api/v1/health/alerts'),
   health: (refresh = false) => getJson<HealthReport>(`/api/v1/health${refresh ? '?refresh=1' : ''}`),
+
+  scanners: () => getJson<ScannersResponse>('/api/v1/scanners'),
+  chooseScanner: (id: string, mode: ScannerMode) =>
+    sendJson<ScannersResponse>('PATCH', `/api/v1/scanners/${encodeURIComponent(id)}`, { mode }),
+  scannerSetup: (id: string, reveal = false) =>
+    getJson<ScannerSetupInfo>(`/api/v1/scanners/${encodeURIComponent(id)}/setup${reveal ? '?reveal=1' : ''}`),
 
   // XDR Attack screen
   xdrAgents: () => getJson<{ agents: XdrAgent[]; error?: string }>('/api/v1/attack/agents'),

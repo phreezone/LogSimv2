@@ -178,6 +178,91 @@
       ]
     },
     {
+      "name": "Scanners",
+      "item": [
+        {
+          "name": "Vulnerability scanners LogSim can play, and the mode of each",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/scanners",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "scanners"
+              ]
+            },
+            "description": "Vulnerability scanners LogSim can play, and the mode of each"
+          }
+        },
+        {
+          "name": "Choose what a vulnerability scanner does",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/scanners/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "scanners",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": ""
+                }
+              ]
+            },
+            "description": "Choose what a vulnerability scanner does",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "What to enter in XSIAM to connect a scanner",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/scanners/:id/setup",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "scanners",
+                ":id",
+                "setup"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": ""
+                }
+              ]
+            },
+            "description": "What to enter in XSIAM to connect a scanner"
+          }
+        }
+      ]
+    },
+    {
       "name": "Modules",
       "item": [
         {
@@ -481,6 +566,38 @@
             },
             "description": "Stop all modules"
           }
+        },
+        {
+          "name": "Apply one action to several modules (one run-log entry, one undo)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/modules/batch",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "modules",
+                "batch"
+              ]
+            },
+            "description": "Apply one action to several modules (one run-log entry, one undo)",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
         }
       ]
     },
@@ -612,6 +729,105 @@
               ]
             },
             "description": "XDR orchestration preflight"
+          }
+        },
+        {
+          "name": "List the configured XDR agent boxes",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/attack/agents",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "attack",
+                "agents"
+              ]
+            },
+            "description": "List the configured XDR agent boxes"
+          }
+        },
+        {
+          "name": "ATT&CK coverage map across all registered attack stories",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/attack/coverage",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "attack",
+                "coverage"
+              ]
+            },
+            "description": "ATT&CK coverage map across all registered attack stories"
+          }
+        },
+        {
+          "name": "Recent persisted attack runs, newest first",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/attack/ledger",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "attack",
+                "ledger"
+              ]
+            },
+            "description": "Recent persisted attack runs, newest first"
+          }
+        },
+        {
+          "name": "Recompute a finished run's scorecard without re-firing the story",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/attack/runs/:run_id/rescore",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "attack",
+                "runs",
+                ":run_id",
+                "rescore"
+              ],
+              "variable": [
+                {
+                  "key": "run_id",
+                  "value": "REPLACE_WITH_RUN_ID"
+                }
+              ]
+            },
+            "description": "Recompute a finished run's scorecard without re-firing the story"
+          }
+        },
+        {
+          "name": "The target box's provisioning manifest, computed live from the story registry",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/attack/kickstarter/manifest",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "attack",
+                "kickstarter",
+                "manifest"
+              ]
+            },
+            "description": "The target box's provisioning manifest, computed live from the story registry"
           }
         },
         {
@@ -828,6 +1044,568 @@
               ]
             },
             "description": "Per-module event sparkline for the last 120 seconds"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Stream",
+      "item": [
+        {
+          "name": "Live metrics as server-sent events",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/stream",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "stream"
+              ]
+            },
+            "description": "Live metrics as server-sent events"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Docs",
+      "item": [
+        {
+          "name": "List the doc pages the dashboard's docs panel can show",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/docs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "docs"
+              ]
+            },
+            "description": "List the doc pages the dashboard's docs panel can show"
+          }
+        },
+        {
+          "name": "One doc page as markdown",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/docs/page",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "docs",
+                "page"
+              ]
+            },
+            "description": "One doc page as markdown"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Runlog",
+      "item": [
+        {
+          "name": "Run log, newest first",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/runlog",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "runlog"
+              ]
+            },
+            "description": "Run log, newest first"
+          }
+        },
+        {
+          "name": "Undo one run-log entry",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/runlog/:entry_id/undo",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "runlog",
+                ":entry_id",
+                "undo"
+              ],
+              "variable": [
+                {
+                  "key": "entry_id",
+                  "value": ""
+                }
+              ]
+            },
+            "description": "Undo one run-log entry"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Threat_Scheduler",
+      "item": [
+        {
+          "name": "Tenant-wide threat budget and each running module's share",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/threat_scheduler",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "threat_scheduler"
+              ]
+            },
+            "description": "Tenant-wide threat budget and each running module's share"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Schedule",
+      "item": [
+        {
+          "name": "Scheduled jobs (pending, and the last 20 finished)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/schedule",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "schedule"
+              ]
+            },
+            "description": "Scheduled jobs (pending, and the last 20 finished)"
+          }
+        },
+        {
+          "name": "Schedule a job, once or repeating",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/schedule",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "schedule"
+              ]
+            },
+            "description": "Schedule a job, once or repeating",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Cancel every pending job",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/schedule",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "schedule"
+              ]
+            },
+            "description": "Cancel every pending job"
+          }
+        },
+        {
+          "name": "Skip a pending job's next run",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/schedule/:job_id/skip",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "schedule",
+                ":job_id",
+                "skip"
+              ],
+              "variable": [
+                {
+                  "key": "job_id",
+                  "value": ""
+                }
+              ]
+            },
+            "description": "Skip a pending job's next run",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Every run in the next hours, repeating jobs expanded, and the plans running now",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/schedule/upcoming",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "schedule",
+                "upcoming"
+              ]
+            },
+            "description": "Every run in the next hours, repeating jobs expanded, and the plans running now"
+          }
+        },
+        {
+          "name": "Cancel a pending scheduled job",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/schedule/:job_id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "schedule",
+                ":job_id"
+              ],
+              "variable": [
+                {
+                  "key": "job_id",
+                  "value": ""
+                }
+              ]
+            },
+            "description": "Cancel a pending scheduled job"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Techniques",
+      "item": [
+        {
+          "name": "ATT&CK techniques LogSim can produce, with counts and last-seen times",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/techniques",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "techniques"
+              ]
+            },
+            "description": "ATT&CK techniques LogSim can produce, with counts and last-seen times"
+          }
+        },
+        {
+          "name": "Fire one threat for a technique, or a random one",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/techniques/fire",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "techniques",
+                "fire"
+              ]
+            },
+            "description": "Fire one threat for a technique, or a random one",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "The last raw log line sent for a technique",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/techniques/:technique_id/sample",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "techniques",
+                ":technique_id",
+                "sample"
+              ],
+              "variable": [
+                {
+                  "key": "technique_id",
+                  "value": ""
+                }
+              ]
+            },
+            "description": "The last raw log line sent for a technique"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Events",
+      "item": [
+        {
+          "name": "Fired threats over a window, for the storyboard's event lanes",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/events",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "events"
+              ]
+            },
+            "description": "Fired threats over a window, for the storyboard's event lanes"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Plans",
+      "item": [
+        {
+          "name": "Saved plans, with which are running and when each is scheduled",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/plans",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "plans"
+              ]
+            },
+            "description": "Saved plans, with which are running and when each is scheduled"
+          }
+        },
+        {
+          "name": "Save a new plan",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/plans",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "plans"
+              ]
+            },
+            "description": "Save a new plan",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Edit a plan (send the whole plan)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/plans/:plan_id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "plans",
+                ":plan_id"
+              ],
+              "variable": [
+                {
+                  "key": "plan_id",
+                  "value": ""
+                }
+              ]
+            },
+            "description": "Edit a plan (send the whole plan)",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete a plan and its scheduled launches",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/plans/:plan_id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "plans",
+                ":plan_id"
+              ],
+              "variable": [
+                {
+                  "key": "plan_id",
+                  "value": ""
+                }
+              ]
+            },
+            "description": "Delete a plan and its scheduled launches"
+          }
+        },
+        {
+          "name": "Launch a plan, or preview what launching it would change",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/plans/:plan_id/launch",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "plans",
+                ":plan_id",
+                "launch"
+              ],
+              "variable": [
+                {
+                  "key": "plan_id",
+                  "value": ""
+                }
+              ]
+            },
+            "description": "Launch a plan, or preview what launching it would change",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Stop a running plan; its sources go back to their earlier settings",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/plans/:plan_id/stop",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "plans",
+                ":plan_id",
+                "stop"
+              ],
+              "variable": [
+                {
+                  "key": "plan_id",
+                  "value": ""
+                }
+              ]
+            },
+            "description": "Stop a running plan; its sources go back to their earlier settings"
           }
         }
       ]

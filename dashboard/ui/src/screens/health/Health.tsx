@@ -4,6 +4,7 @@ import { api } from '../../api/client';
 import { DocHint } from '../../docs/DocHint';
 import { useDocs } from '../../docs/DocsContext';
 import { formatClock } from '../../lib/format';
+import { ScannerSetup } from './ScannerSetup';
 import { fixDocFor, groupChecks, STATUS_MARK, STATUS_WORD, summarize } from './healthLogic';
 
 export function Health() {
@@ -11,12 +12,15 @@ export function Health() {
   const { openDoc } = useDocs();
   const [running, setRunning] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  const [fresh, setFresh] = useState(false);
+  const [checkedAt, setCheckedAt] = useState<number | null>(null);
   // The first load shows the last result the server kept; "Check again" runs every check.
   const report = useQuery({
     queryKey: ['health'],
     queryFn: () => api.health(false),
     staleTime: 60_000,
+    // Costs nothing: the server answers from its last run, with the scanners' rows brought up to date.
+    refetchInterval: 15_000,
+    refetchOnMount: 'always',
   });
 
   const recheck = async () => {
@@ -25,7 +29,7 @@ export function Health() {
     try {
       const r = await api.health(true);
       qc.setQueryData(['health'], r);
-      setFresh(true);
+      setCheckedAt(Date.now() / 1000);
     } catch (e) {
       setFailure((e as Error).message);
     } finally {
@@ -35,7 +39,6 @@ export function Health() {
 
   const groups = report.data ? groupChecks(report.data.checks) : [];
   const overall = report.data?.overall;
-  const checkedAt = report.dataUpdatedAt ? report.dataUpdatedAt / 1000 : null;
 
   return (
     <div className="stack health">
@@ -62,7 +65,7 @@ export function Health() {
             <h2>Overall: {STATUS_WORD[overall]}</h2>
             <p className="muted small">
               {summarize(groups)}
-              {fresh && checkedAt
+              {checkedAt
                 ? ` Checked at ${formatClock(checkedAt)}.`
                 : ' This is the last result the server kept; Check again runs every check now.'}
             </p>
@@ -92,6 +95,7 @@ export function Health() {
                 </li>
               ))}
             </ul>
+            {g.scanner && <ScannerSetup id={g.scanner} />}
           </section>
         ))}
       </div>

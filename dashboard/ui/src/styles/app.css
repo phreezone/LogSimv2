@@ -635,3 +635,16 @@ button, input, select { font: inherit; color: inherit; }
 .bar-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bar-track { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
 .bar-fill { display: block; height: 100%; background: var(--warn); }
+
+/* ── Vulnerability scanners: the rows under the source, and the setup details ── */
+.scanner-row > th { padding-left: 30px; font-weight: 400; }
+.scanner-confirm { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 6px; color: var(--text); }
+.scanner-link { color: var(--accent); white-space: nowrap; }
+.scanner-setup { margin-top: 8px; border-top: 1px solid var(--line); padding-top: 8px; }
+.scanner-setup p { margin: 6px 0; }
+.scanner-setup dl { margin: 6px 0; display: grid; gap: 4px; }
+.scanner-setup dl > div { display: grid; grid-template-columns: minmax(110px, 34%) minmax(0, 1fr); gap: 8px; font-size: 13px; }
+.scanner-setup dt { color: var(--muted); }
+.scanner-setup dd { margin: 0; display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; overflow-wrap: anywhere; }
+.scanner-setup code { font-family: var(--mono); font-size: 12px; min-width: 0; overflow-wrap: anywhere; }
+.scanner-setup ol { margin: 6px 0 0; padding-left: 18px; }

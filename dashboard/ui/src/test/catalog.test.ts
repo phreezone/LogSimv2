@@ -11,6 +11,7 @@ const MODULES = [
   'Office 365 Azure AD', 'Office 365 DLP', 'Office 365 Exchange Online', 'Office 365 General',
   'Office 365 SharePoint Online', 'Okta SSO', 'Palo Alto Networks NGFW',
   'Palo Alto Networks NGFW Vulnerabilities', 'Proofpoint Email Gateway', 'VMware ESXi',
+  'Vulnerability Scanner',
   'Windows Event Log', 'Zscaler Web Gateway',
 ];
 

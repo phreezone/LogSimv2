@@ -6,8 +6,8 @@ you choose. Open the **Sources** screen to control them.
 
 ![The Sources screen](../images/dashboard-sources.jpg)
 
-Sources are grouped by kind: Identity, Email & SaaS, Cloud, Network, and Endpoint &
-servers. Type in **Filter sources** to find one, or click **Running** or **Needs attention**
+Sources are grouped by kind: Identity, Email & SaaS, Cloud, Network, Endpoint &
+servers, and Vulnerability scanning. Type in **Filter sources** to find one, or click **Running** or **Needs attention**
 to narrow the list. A source needs attention when it could not send its logs. Check the
 **Health** screen to find out why.
 
@@ -15,6 +15,9 @@ to narrow the list. A source needs attention when it could not send its logs. Ch
 
 Click a source's switch under **Run**. It starts at its own threat level and rate. Click
 the switch again to stop it. **Stop all…** stops every running source after you confirm.
+
+The **Vulnerability Scanner** has no threat level or rate. Instead you switch on the scanners it plays, in the rows
+below it: see [Choosing the scanners](../modules/vuln-scanner.md#choosing-the-scanners).
 
 ## Start several at once
 

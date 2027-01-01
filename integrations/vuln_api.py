@@ -23,8 +23,10 @@ import time
 import requests
 
 try:
+    from integrations import scanner_control
     from integrations.env_placeholders import normalize_env_case
 except ImportError:  # run from inside integrations/
+    import scanner_control
     from env_placeholders import normalize_env_case
 
 PATH = "/public_api/vulnerability-management/v1/external-scans/assets"
@@ -44,7 +46,7 @@ def settings():
 
 
 def is_live(conf):
-    return str((conf or {}).get("mode", "preview")).lower() == "live"
+    return str((scanner_control.applied(conf) or {}).get("mode", "preview")).lower() == "live"
 
 
 def _headers():
@@ -146,6 +148,10 @@ def _drain(every=60):
                 _sender = None
                 return
             body, conf, log, size, watch = _waiting[0]
+            if not is_live(conf):       # switched off while it waited
+                log(f"[vuln-api] sending is switched off; {len(_waiting)} waiting scans dropped")
+                _waiting.clear()
+                continue
         at = _claim(_limit(conf))
         if at is None:
             time.sleep(every)

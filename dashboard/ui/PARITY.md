@@ -65,6 +65,8 @@ ticked and the open questions at the end are settled.
 | Checks grouped by area | Health: one card per area, worst first, with a **How to fix** guide | [x] |
 | Desktop notification for health alerts | `Alerts`, and Health's **Desktop alerts** button | [x] |
 
+New here, not in the classic dashboard: choosing the vulnerability scanners (Sources) and their setup details (Health).
+
 ## Bad User tab
 
 | Classic action | New dashboard | Done |

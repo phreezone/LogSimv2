@@ -37,7 +37,7 @@ from http import HTTPStatus
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if __name__ == "__main__":
     sys.path[:0] = [_ROOT, os.path.join(_ROOT, "modules")]
-from integrations import rapid7_server as r7, real_assets, scan_details  # noqa: E402
+from integrations import rapid7_server as r7, real_assets, scan_details, scanner_control  # noqa: E402
 from modules import resolver, vuln_feed as feed, vuln_scanner as scanner  # noqa: E402
 
 PORT = 8834                             # a Nessus scanner's port
@@ -47,6 +47,7 @@ _NETWORK = "00000000-0000-0000-0000-000000000000"       # Tenable's default netw
 _lock = threading.RLock()
 _running, _failed = set(), set()        # exports being written, or that could not be
 _server = None
+problem = None                          # why it could not be started
 
 
 def _conf(config):
@@ -412,9 +413,11 @@ def _export(config, export, e, log):
                 r7._write(_chunk_file(export, n), json.dumps(rows))
                 count += len(rows)
             _update(lambda all_: all_[export].update(chunks=n))
+            scanner_control.note("tenable", "devices" if e["kind"] == "assets" else "findings", rows=count)
             log(f"[tenable] {e['kind']} export ready: {count} rows in {n} chunks")
         except Exception as exc:
             _failed.add(export)
+            scanner_control.note("tenable", "failed", error=type(exc).__name__)
             log(f"[tenable] {e['kind']} export failed: {type(exc).__name__}: {exc}")
         finally:
             _running.discard(export)
@@ -497,7 +500,7 @@ class _Handler(r7._Handler):
 
 def start(config, log=print, force=False):
     """Serve in the background when tenable_server.enabled is set. Returns the server or None."""
-    global _server
+    global _server, problem
     conf = _conf(config)
     if not (conf.get("enabled") or force) or _server:
         return _server
@@ -505,14 +508,25 @@ def start(config, log=print, force=False):
     try:
         server = r7._Server((conf.get("listen", "0.0.0.0"), port), _Handler)
     except OSError as exc:
+        problem = f"port {port} is in use by another program or not allowed"
         log(f"[tenable] port {port} not available, server not started: {exc}")
         return None
     server.config, server.log = config, log
     login()
     threading.Thread(target=server.serve_forever, daemon=True, name="tenable-server").start()
-    _server = server
+    _server, problem = server, None
     log(f"[tenable] server listening on port {port}; keys: {r7._file('tenable_login.json')}")
     return server
+
+
+def stop(log=print):
+    """Stop listening. A report being written is finished; nothing is lost."""
+    global _server, problem
+    server, _server, problem = _server, None, None
+    if server:
+        server.shutdown()
+        server.server_close()
+        log("[tenable] stopped listening")
 
 
 if __name__ == "__main__":

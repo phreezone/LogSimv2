@@ -37,13 +37,13 @@ import time
 try:
     from modules import vuln_feed as feed
     from modules import resolver, vuln_db
-    from integrations import real_assets
+    from integrations import real_assets, scanner_control
     from modules.session_utils import _sticky_ip, host_mac
 except ImportError:  # run from inside modules/
     import vuln_feed as feed
     import resolver
     import vuln_db
-    from integrations import real_assets
+    from integrations import real_assets, scanner_control
     from session_utils import _sticky_ip, host_mac
 
 NAME = "Vulnerability Scanner"
@@ -208,7 +208,8 @@ _STATE_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__fil
 
 # ── Small helpers ────────────────────────────────────────────────────────────
 def _conf(config):
-    return (config or {}).get(CONFIG_KEY) or {}
+    """The module's settings, with the scanners chosen in the dashboard put over them."""
+    return scanner_control.applied((config or {}).get(CONFIG_KEY) or {})
 
 
 def _unit(*parts):
@@ -849,6 +850,17 @@ def _report_changes(config, kind, assets, details):
 
 
 # ── LogSim module interface ──────────────────────────────────────────────────
+def on_start(config):
+    """The dashboard started the module: open the consoles XSIAM collects from, as chosen."""
+    scanner_control.choose((config or {}).get(CONFIG_KEY) or {}, running=True)
+    scanner_control.sync(config, True, _log)
+
+
+def on_stop(config):
+    scanner_control.choose((config or {}).get(CONFIG_KEY) or {}, running=False)
+    scanner_control.sync(config, False, _log)
+
+
 def get_threat_names():
     return list(SCANS)
 

@@ -4,6 +4,8 @@ export interface HealthGroup {
   group: string;
   worst: HealthStatus;
   checks: HealthCheck[];
+  /** The vulnerability scanner this group is about, if it is one. */
+  scanner?: string;
   counts: Record<HealthStatus, number>;
 }
 
@@ -30,7 +32,7 @@ export function groupChecks(checks: HealthCheck[]): HealthGroup[] {
   const groups = [...map.entries()].map(([group, list]) => {
     const counts: Record<HealthStatus, number> = { ok: 0, warn: 0, error: 0, skip: 0 };
     for (const c of list) counts[c.status] = (counts[c.status] ?? 0) + 1;
-    return { group, checks: list, counts, worst: worstOf(list.map((c) => c.status)) };
+    return { group, checks: list, scanner: list[0].scanner, counts, worst: worstOf(list.map((c) => c.status)) };
   });
   // Stable sort: worst first, otherwise the server's order.
   return groups
@@ -42,6 +44,7 @@ export function groupChecks(checks: HealthCheck[]): HealthGroup[] {
 /** The guide that fixes a group's checks. Every path must be in the docs panel's index. */
 export function fixDocFor(group: string): string {
   const g = group.toLowerCase();
+  if (g.startsWith('rapid7') || g.startsWith('tenable') || g.startsWith('greenbone') || g.startsWith('vulnerability')) return 'modules/vuln-scanner.md';
   if (g.startsWith('cribl') || g.startsWith('transport')) return 'transports.md';
   if (g.includes('wec') || g.includes('windows')) return 'modules/windows.md';
   if (g === 'delivery') return 'setup/5-check-data-is-flowing.md';

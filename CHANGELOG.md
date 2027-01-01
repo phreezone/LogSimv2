@@ -44,6 +44,9 @@ Notable changes to LogSim, newest first.
 - **Duplicate findings for Exposure Management.** All simulated scanners report the same CVEs on the same
   devices from one record (`state/vuln.db`), and also confirm what the connected tenant's real scanners
   report on its real machines (`integrations/real_assets.py`, `real_assets`).
+- **Choose the scanners on the Sources screen.** Rapid7, Tenable and Greenbone are switched on one by one, and the
+  choice survives a restart. Each has its own box on the Health screen, with the address and sign-in details to
+  enter in XSIAM (`integrations/scanner_control.py`).
 - **The import API plays Greenbone OpenVAS**, a scanner XSIAM has no integration of its own for.
 - **Every field of the import API is sent**, including FQDN, MAC address, IPv6 and evidence.
 - **Real attacks told apart from proof of concept.** Every finding states its CVE's exploit status.

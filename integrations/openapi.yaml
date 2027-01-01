@@ -200,6 +200,48 @@ paths:
       responses:
         "200": { description: OK }
         "400": { description: "body must be {\"enabled\": true|false}" }
+  /scanners:
+    get:
+      summary: Vulnerability scanners LogSim can play, and the mode of each
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  running: { type: boolean, description: Whether the Vulnerability Scanner module runs }
+                  scanners: { type: array, items: { type: object } }
+  /scanners/{id}:
+    patch:
+      summary: Choose what a vulnerability scanner does
+      description: >
+        Saved across restarts; applies at once while the Vulnerability Scanner module runs. rapid7 and
+        tenable take off or on. import (Greenbone OpenVAS) takes off, preview or live; live uploads
+        findings to the tenant, and XSIAM has no way to delete them.
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, enum: [rapid7, tenable, import] } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mode]
+              properties: { mode: { type: string, enum: ["off", "on", preview, live] } }
+      responses:
+        "200": { description: The scanners after the change }
+        "400": { description: Not a mode of this scanner }
+        "404": { description: Not found }
+  /scanners/{id}/setup:
+    get:
+      summary: What to enter in XSIAM to connect a scanner
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, enum: [rapid7, tenable, import] } }
+        - { name: reveal, in: query, schema: { type: string, enum: ["1"] }, description: Include the secrets }
+      responses:
+        "200": { description: OK }
+        "404": { description: Not found }
   /modules:
     get:
       summary: List modules and their state

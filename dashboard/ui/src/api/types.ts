@@ -97,6 +97,42 @@ export interface BatchResponse {
   scheduled?: ScheduleJob[];
 }
 
+// ── Vulnerability scanners (GET /api/v1/scanners, /scanners/<id>/setup) ───────────────
+
+export type ScannerMode = 'off' | 'on' | 'preview' | 'live';
+
+export interface Scanner {
+  id: string;
+  name: string;
+  mode: ScannerMode;
+  modes: ScannerMode[];
+  /** How its data reaches XSIAM. */
+  how: string;
+}
+
+export interface ScannersResponse {
+  running: boolean;
+  scanners: Scanner[];
+}
+
+export interface ScannerField {
+  label: string;
+  /** Null for a secret, unless the details were asked for with reveal=1. */
+  value: string | null;
+  secret: boolean;
+  /** False when LogSim cannot tell the value, such as its address inside Docker. */
+  known: boolean;
+}
+
+export interface ScannerSetupInfo {
+  id: string;
+  name: string;
+  integration: string | null;
+  fields: ScannerField[];
+  settings: { label: string; value: string }[];
+  steps: string[];
+}
+
 // ── Storyboard (GET /api/v1/techniques, /events, /techniques/<id>/sample) ──────────────
 
 export interface Tactic {
@@ -435,6 +471,8 @@ export interface HealthCheck {
   check: string;
   status: HealthStatus;
   detail: string;
+  /** Set on a vulnerability scanner's rows: its id, for the setup details. */
+  scanner?: string;
 }
 
 export interface HealthReport {
