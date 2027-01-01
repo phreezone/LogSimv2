@@ -106,3 +106,11 @@ dashboard/ui/node_modules/
 
 # Dashboard UI release zip or its extracted folder, installed on start
 logsim-dashboard-ui-*
+
+# Findings about the connected tenant: local notes, exports and reload records
+tenant-results/
+XSIAM imports/tenant_export_*.json
+XSIAM imports/reload_ledger_*.json
+
+# Internal review notes
+docs/fork-review/
