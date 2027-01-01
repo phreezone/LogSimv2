@@ -43,7 +43,7 @@ every product's logs.
 | Palo Alto Networks NGFW | `panw_ngfw_traffic_raw`, `_url_raw`, `_threat_raw` | Syslog | [panw-ngfw.md](docs/modules/panw-ngfw.md) |
 | Zscaler | `zscaler_nssweblog_raw`, `zscaler_nssfwlog_raw` | Syslog | [zscaler.md](docs/modules/zscaler.md) |
 | Apache httpd | `apache_httpd_raw` | Syslog | [httpd.md](docs/modules/httpd.md) |
-| Infoblox NIOS | `infoblox_infoblox_raw` | Syslog | [infoblox.md](docs/modules/infoblox.md) |
+| Infoblox NIOS | `infoblox_infoblox_raw`, `infoblox_nios_raw`, `infoblox_nios_threat_raw` | Syslog | [infoblox.md](docs/modules/infoblox.md) |
 | VMware ESXi | `vmware_esxi_raw` | Syslog | [vmware-esxi.md](docs/modules/vmware-esxi.md) |
 | Linux (sshd, sudo, cron, auditd) | `linux_linux_raw` | Syslog | [linux-auth.md](docs/modules/linux-auth.md) |
 | Okta | `okta_sso_raw` | HTTP collector | [okta.md](docs/modules/okta.md) |

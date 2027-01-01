@@ -6044,10 +6044,6 @@
   "VMware ESXi — Port Group Security Policy Opened": [
    "T1040"
   ],
-  "VMware ESXi — Ransomware-Precursor Command Run in Host Shell": [
-   "T1059.012",
-   "T1675"
-  ],
   "VMware ESXi — Remote Syslog Forwarding Disabled": [
    "T1685"
   ],
