@@ -398,7 +398,7 @@ def _asset_row(config, dev, when, findings):
         "dim_tag_asset.tags": _json(([{"Name": "source:logsim", "Type": "CUSTOM"}] if dev["group"] != "real" else []) + [{"Name": site, "Type": "LOCATION"}]
                                     + [{"Name": f"{k}:{v}", "Type": "CUSTOM"} for k, v in tags.items() if v and k != "site"]),
         "dim_asset_mac_address.mac_address": _json([m.lower() for m in dev.get("macs") or [dev.get("mac")] if m]),
-        "dim_asset_ip_address.ip_address": _json([dev["ip"]] + ([dev["ipv6"]] if dev.get("ipv6") else [])),
+        "dim_asset_ip_address.ip_address": _json((dev.get("ips") or [dev["ip"]]) + ([dev["ipv6"]] if dev.get("ipv6") else [])),
         "asset_files": _json(_files(dev, os_) if signed_in else None), "asset_softwares": _json(software), "asset_services": _json(services),
         "dim_scan.finished": _stamp(when + 1800), "dim_scan.status_id": "C", "dim_scan.scan_id": _scan_number(when),
         "dim_scan.started": _stamp(when), "dim_scan.type_id": "S",

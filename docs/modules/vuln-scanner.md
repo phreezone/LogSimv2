@@ -142,7 +142,7 @@ New Windows 11 releases are picked up by date (`26H2`, `27H2`, ...).
 
 | Group | Devices |
 |---|---|
-| Servers | Domain controllers, the Windows servers in `server_roles`, the Linux hosts in `linux_auth_config` |
+| Servers | Domain controllers, the Windows servers in `server_roles`, the Linux hosts in `linux_auth_config`, and `public_servers`: servers with an address on the internet, which every scanner covers from the start |
 | Workstations | `workstations` (250) of the laptops and desktops in `user_profiles`; home PCs and phones are out of a network scan's reach, and about 10% are offline each week |
 | IoT | The cameras and door controllers that lease addresses in the Infoblox logs, plus `iot_devices` |
 | Legacy | `legacy_devices`: Windows 7 and XP, Server 2003, 2008 R2 and 2012 R2, CentOS 6 and 7 |
@@ -174,6 +174,7 @@ Every field the API documents is used. The names and addresses are the ones the 
 | `description` | NVD's text, up to about 1,000 characters, ending at a whole sentence |
 | `fqdn` | The name the simulated DNS holds, on the shared internal domain |
 | `mac_address` | As in the DHCP, firewall and Linux logs; other equipment gets its maker's prefix |
+| `ipv4` | The address scanned; for `public_servers` the public address first, then the internal one |
 | `ipv6` | Workstations only: the address their DNS queries come from in the Infoblox logs |
 | `vendor`, `product`, `version` (device) | The API takes one product per device: a server's main application, a device's firmware, otherwise the operating system. `version` is left out when the feed gives none |
 | `evidence` | What the scanner saw: the version found and the fixed one, or the last update and the CVE's date |

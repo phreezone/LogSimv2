@@ -149762,6 +149762,11 @@
     "workstation_sample_date": "2026-12-24",
     "offline_share": 0.1,
     "log4j_web_servers": 3,
+    "_comment_public_servers": "Servers with an address on the internet. public_ip should be an address you own, or one from a documentation range (203.0.113.0/24), which belongs to nobody: findings on somebody else's address would be attached to their system.",
+    "public_servers": [
+      {"hostname": "cmh-extweb01", "public_ip": "203.0.113.80", "ip": "10.0.10.120",
+       "apps": [{"key": "log4j", "name": "Apache Log4j", "port": 443, "version": "2.14.1"}]}
+    ],
     "report_share": {
       "server": {"critical": 0.15, "high": 0.08, "medium": 0.08, "low": 0.15},
       "workstation": {"critical": 0.04, "high": 0.015, "medium": 0.015, "low": 0.04}

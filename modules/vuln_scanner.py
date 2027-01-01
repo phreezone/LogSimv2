@@ -365,6 +365,13 @@ def _servers(config, conf, today):
     exposed = sorted((d for d in out if d["kind"] == "linux web server"), key=lambda d: _unit("log4j", d["host"]))
     for d in exposed[:int(conf.get("log4j_web_servers", 3))]:
         d["apps"].append(_app("log4j", "Apache Log4j", 443, version="2.14.1"))
+    # Servers with an address on the internet, scanned at that address; the internal one comes second.
+    for d in conf.get("public_servers") or []:
+        add({"host": d["hostname"], "ip": d["public_ip"], "ips": [d["public_ip"]] + ([d["ip"]] if d.get("ip") else []),
+             "group": "server", "kind": "public web server", "mac": d.get("mac") or _linux_mac(d["hostname"]),
+             "os": "linux_kernel", "os_package": True, "port": None, "os_version": _KERNEL["ubuntu 22.04"], "os_name": "Ubuntu 22.04 LTS",
+             "apps": [dict(a) for a in _LINUX_BASE] + _stack("linux_web", d["hostname"]) + [dict(a) for a in d.get("apps") or []],
+             "tags": ["role:web", "zone:internet-facing"]})
     for name, ip in (config.get("server_roles") or {}).items():
         if name in _ALIASES or name in _NOT_SCANNED or ip in legacy_ips:
             continue
@@ -440,7 +447,13 @@ DEFAULT_COVERAGE = {"rapid7": {"server": 0.90, "workstation": 0.70, "iot": 0.60,
                     "import": {"server": 0.70, "workstation": 0.35, "iot": 0.90, "legacy": 0.90}}
 
 
+def _public(dev):
+    return dev["kind"] == "public web server"
+
+
 def covers(conf, tool, dev):
+    if _public(dev):            # every scanner looks at what faces the internet
+        return True
     share = {**DEFAULT_COVERAGE[tool], **((conf.get("coverage") or {}).get(tool) or {})}
     return _unit("covers", tool, dev["host"].lower()) < float(share.get(dev["group"], 1))
 
@@ -473,6 +486,7 @@ def members(config, tool, now):
             # Somewhat less than the full time, as collections do not come at the same minute every day.
             lately = sum((kind == "legacy") == old and now - at < (days - 0.2) * 86400 for kind, at in have.values())
             new.update({d["host"]: d["group"] for d in [d for d in waiting if (d["group"] == "legacy") == old][:max(0, int(most) - lately)]})
+        new.update({d["host"]: d["group"] for d in waiting if _public(d)})       # those do not queue
         out = [d for d in devices if d["host"] in have or d["host"] in new]
     if new:
         vuln_db.add_members(tool, new, now)
@@ -723,7 +737,7 @@ def _asset(dev, conf, today, now_ms, scan_name, domain, details=None):
         if f["port"]:
             v.update(port=int(f["port"]), protocol="TCP")
         vulns.append(v)
-    a = {"origin_asset_id": f"logsim-{dev['host'].lower()}", "asset_name": dev["host"], "ipv4": [dev["ip"]],
+    a = {"origin_asset_id": f"logsim-{dev['host'].lower()}", "asset_name": dev["host"], "ipv4": dev.get("ips") or [dev["ip"]],
          "last_seen": now_ms, "os_name": dev.get("os_name") or (OS_NAME.get(dev["os"]) or _w11_name(dev["os"]) if dev["os"] else "Unknown"),
          "origin_tags": (["source:logsim", f"type:{dev['group']}"] if dev["group"] != "real" else []) + [t for t in dev["tags"] if not t.endswith(":")],
          "fqdn": [dev["host"] if dev["group"] == "real" else dev.get("fqdn") or f"{dev['host'].lower()}.{domain}"],
@@ -915,7 +929,8 @@ def _slots(devices, per_day):
     week = list(range(7 * per_day))
     office = [n for n in week if n < 5 * per_day and 12 <= n % per_day * 24 / per_day < 22] or week[:5 * per_day]
     out, dealt = {}, {}
-    for dev in sorted(devices, key=lambda d: _unit("slot", d["host"])):
+    # Public servers last: adding one leaves everyone else's turn as it was.
+    for dev in sorted(devices, key=lambda d: (_public(d), _unit("slot", d["host"]))):
         g = dev["group"]
         slots = office if g == "workstation" else week
         # Slots in a mixed order, so that neighbours on the list are not scanned back to back.
