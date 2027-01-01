@@ -448,7 +448,7 @@ DEFAULT_COVERAGE = {"rapid7": {"server": 0.90, "workstation": 0.70, "iot": 0.60,
 
 
 def _public(dev):
-    return dev["kind"] == "public web server"
+    return dev.get("kind") == "public web server"
 
 
 def covers(conf, tool, dev):

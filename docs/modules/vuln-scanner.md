@@ -35,6 +35,9 @@ The same boxes are on the **Health** screen. Plans, **Stop all** and scheduled j
 
 ## Preview and live
 
+To have uploads begin by themselves later, stop LogSim and set `"import": "live"` and `"live_from"` (seconds since 1970) in
+`state/vuln_scanners.json`. Until then they are off; choosing a mode on the screen cancels the date.
+
 `mode` starts as `"preview"`: each import request is written to `state/vuln_scans/` and nothing
 is sent. Set it to `"live"` to submit. Findings can open issues and cases through your
 vulnerability policies, and XSIAM documents no way to delete them, so read a preview first.

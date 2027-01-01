@@ -7,7 +7,8 @@ Used by the Vulnerability Scanner module and the dashboard. Three scanners, each
 
 A choice only takes effect while the module runs. Choices, and whether the module was running, are
 kept in state/vuln_scanners.json, so they survive a restart (in Docker, state/ is a volume). Until
-one is made, the settings in config.json count.
+one is made, the settings in config.json count. "live_from" (seconds since 1970) in that file holds
+back uploads that are set to "live" until then; choosing a mode for them clears it.
 
 checks() is for the Health screen, whose API needs no key: it must never contain a secret. Sign-in
 details come from setup() only.
@@ -58,9 +59,19 @@ def _from_config(conf):
     return {**on, "import": upload, "running": "on" in on.values()}
 
 
+def _starts(saved):
+    """When uploads set to "live" are to begin, if that is still ahead; otherwise 0."""
+    at = saved.get("live_from") or 0
+    return at if saved.get("import") == "live" and time.time() < at else 0
+
+
 def choices(conf):
     """{"rapid7", "tenable", "import": mode, "running": whether the module should run}"""
-    return {**_from_config(conf or {}), **_read("vuln_scanners.json")}
+    saved = dict(_read("vuln_scanners.json"))
+    if _starts(saved):
+        saved["import"] = "off"
+    saved.pop("live_from", None)
+    return {**_from_config(conf or {}), **saved}
 
 
 def choose(conf, **changes):
@@ -68,7 +79,10 @@ def choose(conf, **changes):
         if tool != "running" and mode not in MODES.get(tool, ()):
             raise ValueError(f"{tool} can be: {', '.join(MODES.get(tool, ())) or 'nothing, it is unknown'}")
     with _lock:
-        _write("vuln_scanners.json", {**_read("vuln_scanners.json"), **changes})
+        saved = dict(_read("vuln_scanners.json"))
+        if "import" in changes:
+            saved.pop("live_from", None)
+        _write("vuln_scanners.json", {**saved, **changes})
     return choices(conf)
 
 
@@ -79,7 +93,9 @@ def any_on(conf):
 
 def applied(conf):
     """vulnerability_scanner_config with the saved choices put over it. What was never chosen stays."""
-    saved, out = _read("vuln_scanners.json"), dict(conf or {})
+    saved, out = dict(_read("vuln_scanners.json")), dict(conf or {})
+    if _starts(saved):
+        saved["import"] = "off"
     for t in COLLECTED:
         if t in saved:
             out[f"{t}_server"] = {**(out.get(f"{t}_server") or {}), "enabled": saved[t] == "on"}
@@ -199,7 +215,9 @@ def checks(config, running):
     c, out = choices(_conf(config)), []
     for tool, name in NAMES.items():
         if c[tool] == "off":
-            rows = [("Status", "skip", "off; switch it on under Vulnerability scanning")]
+            at = _starts(_read("vuln_scanners.json")) if tool == "import" else 0
+            rows = [("Status", "skip", f"uploads start by themselves on {time.strftime('%b %d at %H:%M', time.localtime(at))}" if at
+                     else "off; switch it on under Vulnerability scanning")]
         elif not running:
             rows = [("Status", "skip", "on, but scanning is paused")]
         else:
