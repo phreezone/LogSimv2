@@ -35,6 +35,12 @@ module's own `NATIVE_TRANSPORT`, else syslog. `"tcp"` means syslog.
    dashboard's **Syslog** health checks run the same probe, so a failing
    `TCP <host>:514 reachable (generic Syslog)` check means those sources are on Cribl now.
    `"syslog_health_probe": false` turns the check off.
+
+   The probe only shows that the port answers, not which listener the Broker ties the
+   connection to. After a Syslog Collector restart a connection can be labelled as another
+   source (CEF lines in `cisco_asa_raw`, with `parse_cisco` errors). LogSim replaces each
+   busy connection about every `SYSLOG_RECONNECT_S` seconds (`.env`, default 300), so this
+   should clear by itself.
 3. **Failed.** A send fails with an error retrying will not fix:
 
    | Pipe | Errors that switch to Cribl |

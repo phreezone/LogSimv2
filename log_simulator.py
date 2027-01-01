@@ -178,6 +178,23 @@ _syslog_locks_guard = threading.Lock()
 # run — which happen hours after the previous run — don't vanish into a dead socket.
 _SYSLOG_IDLE_MAX = 60.0
 
+
+def _reconnect_seconds(raw) -> float:
+    """SYSLOG_RECONNECT_S as seconds; blank or invalid means the default, 0 or less is off."""
+    try:
+        return max(0.0, float(raw))
+    except (TypeError, ValueError):
+        return 300.0
+
+
+# A busy connection is replaced after about this long (0 = never). The Broker picks the
+# listener's vendor/product when a connection opens and can get it wrong while its Syslog
+# Collector is recovering; a connection tied to the wrong listener (CEF lines landing in
+# cisco_asa_raw) then stays wrong for as long as it is kept open.
+_SYSLOG_RECONNECT_S = _reconnect_seconds(os.getenv("SYSLOG_RECONNECT_S", "300"))
+_syslog_reconnect_at: dict[tuple[str, int], float] = {}
+_syslog_jitter = random.Random()  # own generator: training runs seed the global one
+
 # Broker VM syslog over TCP uses non-transparent framing ('\n' delimiter) with a 64 KB
 # per-message cap. A batch is written as whole lines, many per sendall, up to this many
 # bytes per write; a line is never split across writes.
@@ -201,22 +218,55 @@ def _get_syslog_sock(host: str, port: int) -> socket.socket:
     now = time.time()
     if sock is not None:
         if now - _syslog_last_used.get(key, 0.0) <= _SYSLOG_IDLE_MAX:
-            return sock
+            if now < _syslog_reconnect_at.get(key, float("inf")):
+                return sock
+            # Due for replacement. Connect first: if the port refuses, the working
+            # connection stays and the next interval tries again.
+            try:
+                fresh = _open_syslog_sock(host, port)
+            except OSError:
+                _schedule_syslog_reconnect(key, now)
+                return sock
+            _close_syslog_sock(host, port)
+            return _keep_syslog_sock(key, fresh, now)
         # Idle too long — assume half-open and rebuild.
         _close_syslog_sock(host, port)
+    return _keep_syslog_sock(key, _open_syslog_sock(host, port), now)
+
+
+def _open_syslog_sock(host: str, port: int) -> socket.socket:
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    sock.settimeout(5)
-    sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
-    sock.connect((host, port))
+    try:
+        sock.settimeout(5)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+        sock.connect((host, port))
+    except BaseException:
+        sock.close()
+        raise
+    return sock
+
+
+def _keep_syslog_sock(key: tuple[str, int], sock: socket.socket, now: float) -> socket.socket:
     _syslog_connections[key] = sock
     _syslog_last_used[key] = now
+    _schedule_syslog_reconnect(key, now)
     return sock
+
+
+def _schedule_syslog_reconnect(key: tuple[str, int], now: float) -> None:
+    """Set when *key*'s connection is next replaced; +/-20% so the ports do not all
+    reconnect to the Broker at the same moment."""
+    if _SYSLOG_RECONNECT_S > 0:
+        _syslog_reconnect_at[key] = now + _SYSLOG_RECONNECT_S * _syslog_jitter.uniform(0.8, 1.2)
+    else:
+        _syslog_reconnect_at.pop(key, None)
 
 
 def _close_syslog_sock(host: str, port: int) -> None:
     """Close and discard the cached socket for (host, port). Caller holds its lock."""
     key = (host, port)
     _syslog_last_used.pop(key, None)
+    _syslog_reconnect_at.pop(key, None)
     sock = _syslog_connections.pop(key, None)
     if sock:
         try:
