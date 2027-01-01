@@ -10,7 +10,10 @@ HOW TO USE THIS FILE
 - Provenance: most values were derived from the LogSim simulator's config.json and modules (the
   simulated ExampleCorp estate that feeds this tenant). Values supplied by the owner (working hours,
   holidays, change freeze, backup schedule, authorized upload sites) are marked [owner].
-  Dataset names in section 9 were read from the XSIAM tenant on 2026-11-15.
+  Dataset names in section 9 were read from the XSIAM tenant on 2026-11-15; Infoblox, Linux, Duo,
+  Microsoft DHCP/DNS and the vulnerability scanners were added on 2027-01-01.
+- Keep it current: when LogSim gains or changes a source, dataset, server or scanner, update this file
+  in the same change, then upload it to the Knowledge Center again.
   Anything marked TODO is still unknown. Anything marked (assumption) should be confirmed.
 - Where this file conflicts with built-in Cortex knowledge, the agent prefers this file and flags the conflict.
 -->
@@ -19,7 +22,7 @@ HOW TO USE THIS FILE
 |---|---|
 | Organization | ExampleCorp |
 | Owner (team / contact) | TODO |
-| Last reviewed | 2026-11-20 |
+| Last updated | 2027-01-01 |
 | Industry / compliance regimes | TODO |
 | Corporate email domain | examplecorp.com |
 | Active Directory domain | EXAMPLECORP (DNS: examplecorp.local) |
@@ -113,6 +116,7 @@ User endpoints share one logical address plan by department, not by site. Server
 | Service | Host / IP | Port(s) | Exposed to internet? | Expected inbound sources |
 |---|---|---|---|---|
 | Public website (Apache) | www.examplecorp.com, 10.0.10.50, 10.0.10.51, 10.0.10.52 | 443 | Yes | Any internet source |
+| Internet-facing web server | cmh-extweb01 (internal 10.0.10.120, zone `internet-facing`) | 443 | Yes | Any internet source. Runs an old Apache Log4j (2.14.1), so Log4Shell findings on it are genuine |
 | Palo Alto DMZ interface | PA-VM-01 ethernet1/3 | n/a | n/a | n/a |
 | Infoblox `dmz-services` DNS view | TODO | 53 | TODO | TODO |
 
@@ -516,12 +520,43 @@ Every employee device is named after the department that owns it, so a hostname 
 
 | Tool | Source IP / host | Schedule | Notes |
 |---|---|---|---|
-| Vulnerability scanner | TODO | TODO | Scan-like traffic is expected only from here |
+| Rapid7 InsightVM | Collected by XSIAM through an engine | Each device once a week | Covers most servers, workstations, equipment and old machines |
+| Tenable Vulnerability Management | Collected by XSIAM through an engine | Each device once a week | Covers a large, overlapping share of the same devices |
+| Greenbone OpenVAS | Uploaded to XSIAM; shown as "Third Party Scanner" | Each device once a week, from 2027-01-07 | Strongest on IoT, office equipment and old machines |
+| Scanner source addresses | TODO | TODO | These scanners report findings only. They leave no scan traffic in the firewall logs, so they do not explain a port scan |
 | Authorized pentest / red team | TODO | TODO | Kali, Tor-like and scanning activity inside these windows is expected |
 | EDR / agent management | TODO | TODO | |
 | Security Operations team | Security department (SOC Analyst, Incident Responder, Threat Hunter) | Business hours (section 4a) | |
 
 **How to use this:** Use host names and roles to judge criticality. Treat every domain controller (DC01-DC16), the certificate authorities (ROOTCA01, CA01, CA02), AD FS and Entra Connect (ADFS01-02, AADC01-02), SQL01-SQL12, the file servers, EXCH01-02, BACKUP01-04, the ESXi hosts, both vCenters and the finance databases as critical.
+
+### 6c. Old machines and office equipment
+
+These machines are past the vendor's end of support and are not patched. Each has hundreds to thousands of known vulnerabilities.
+
+| Host | IP | Operating system | Use | Last patched |
+|---|---|---|---|---|
+| CMH-KIOSK01 | 10.0.20.130 | Microsoft Windows 7 Professional Service Pack 1 | Lobby kiosk | 2019-11-12 |
+| CMH-LABELPR01 | 10.0.20.131 | Microsoft Windows 7 Professional Service Pack 1 | Label printing station | 2018-06-12 |
+| CMH-BADGE01 | 10.0.20.132 | Microsoft Windows 7 Professional Service Pack 1 | Badge enrolment PC | 2020-01-14 |
+| CMH-LAB03 | 10.0.20.133 | Microsoft Windows 7 Professional Service Pack 1 | Lab instrument controller | 2017-03-14 |
+| NYC-CONF-PC02 | 10.0.23.120 | Microsoft Windows 7 Professional Service Pack 1 | Meeting room PC | 2019-08-13 |
+| CMH-CNC01 | 10.0.20.134 | Microsoft Windows XP Professional Service Pack 3 | Machine controller | 2008-09-09 |
+| CMH-FAX01 | 10.0.20.135 | Microsoft Windows Server 2003 R2 Standard Service Pack 2 | Fax gateway | 2010-03-09 |
+| CMH-ERPDB01 | 10.0.20.136 | Microsoft Windows Server 2008 R2 Standard Service Pack 1 | Legacy ERP database | 2020-01-14 |
+| CMH-ERPAPP01 | 10.0.20.137 | Microsoft Windows Server 2008 R2 Standard Service Pack 1 | Legacy ERP application server | 2019-09-10 |
+| NYC-TIMECLK01 | 10.0.23.121 | Microsoft Windows Server 2008 R2 Standard Service Pack 1 | Time clock server | 2018-10-09 |
+| CMH-HRAPP01 | 10.0.20.138 | Microsoft Windows Server 2012 R2 Standard | HR application server | 2023-10-10 |
+| CMH-FINDB01 | 10.0.20.139 | Microsoft Windows Server 2012 R2 Standard | Finance reporting database | 2023-06-13 |
+| CMH-INTRA01 | 10.0.20.140 | Microsoft Windows Server 2012 R2 Standard | Old intranet | 2022-11-08 |
+| NYC-DOCS01 | 10.0.23.122 | Microsoft Windows Server 2012 R2 Standard | Document archive | 2023-08-08 |
+| cmh-wiki01 | 10.0.20.141 | CentOS Linux 7.9 | Old wiki | 2023-05-31 |
+| cmh-trackdb01 | 10.0.20.142 | CentOS Linux 7.6 | Shipment tracking database | 2020-08-31 |
+| cmh-ftp-old | 10.0.20.143 | CentOS Linux 6.10 | Partner file drop | 2020-11-30 |
+
+Office and building equipment: printers `mfp-cmh-01` to `-08` (192.168.2.230-237), IP phones `voip-cmh-01` to `-06` (192.168.2.238-243), meeting room systems `room-cmh-01` to `-04` (192.168.2.244-247), UPS units `ups-cmh-01` to `-04` (10.0.20.144-147) and the building controller `bms-cmh-01` (10.0.20.148). Most of it runs firmware that is years old.
+
+**How to use this:** Many critical findings on these hosts are expected and do not show a compromise. Rank a finding higher when its CVE is used in real attacks, when the host faces the internet (section 2a), or when several scanners agree on it. These hosts appear in vulnerability data but not in firewall or DHCP logs, so missing log data for them is normal.
 
 ---
 
@@ -604,7 +639,12 @@ Dataset names were read from the tenant. The `_vendor` / `_product` columns on e
 | Fortinet FortiGate (FG-FW-01) | `fortinet_fortigate_raw` | Fortinet / Fortigate | CEF syslog through the Broker | Admin events use FortiOS log IDs such as 0100032001 (login) and 0100032143 (backup by SCP). |
 | Zscaler web gateway | Web: `zscaler_nssweblog_raw`; firewall: `zscaler_nssfwlog_raw` | Zscaler / `NSSWeblog`, `NSSFWlog` | NSS CEF | |
 | Proofpoint email | `proofpoint_tap_raw` | proofpoint / tap | HTTP collector | Message and click events. Mailbox content records are in `msft_o365_emails_raw` (msft / o365_emails). |
-| Infoblox NIOS (dc1/dc2) | `infoblox_infoblox_raw` | infoblox / infoblox | Broker syslog, port 1516 | One dataset holds all DNS, DHCP, audit, RPZ and Threat Protect events. There are no separate DNS or DHCP datasets. `infoblox_nios_raw` exists but is essentially unused. |
+| Infoblox NIOS (dc1/dc2) | DNS, DHCP and audit: `infoblox_infoblox_raw`; RPZ: `infoblox_nios_raw`; Threat Protect: `infoblox_nios_threat_raw` | infoblox / infoblox; Infoblox / NIOS; Infoblox / NIOS Threat | Broker syslog, port 1516; RPZ and Threat Protect as CEF on port 514 | DNS and DHCP events share one dataset. RPZ and Threat Protect events from before 2026-12-30 are in `infoblox_infoblox_raw`. |
+| Linux servers | `linux_linux_raw` | linux / linux | Broker syslog, Raw format, port 1520 | sshd, PAM, sudo, su, cron, systemd, kernel and auditd records. |
+| Cisco Duo | `duo_duo_raw` | duo / duo | HTTP collector | Authentication, administrator and telephony logs. |
+| Microsoft DHCP | `microsoft_dhcp_raw` | microsoft / dhcp | Cribl | DHCP server audit log. `msft_dhcp_raw` does not exist. |
+| Microsoft DNS | `microsoft_dns_raw` | microsoft / dns | Cribl | DNS server debug log. |
+| Vulnerability scanners | All findings: `uvm_findings`; devices: `asset_inventory`. Raw: `rapid7_nexpose_assets_raw`, `rapid7_nexpose_vulnerabilities_raw`, `tenable_io_assets_raw`, `tenable_io_vulnerabilities_raw` | n/a | XSIAM integrations through an engine (Rapid7, Tenable); Vulnerability Ingest API (Greenbone) | `finding_sources` names the scanners that agree on a finding. Findings are dated by when they were last seen, so search 10 days or more. |
 | Apache (www.examplecorp.com) | `apache_httpd_raw` | apache / httpd | Broker syslog, port 1515 | Access and error logs. |
 | VMware ESXi (3 hosts) | `vmware_esxi_raw`; Virtualization Stories: `virtualization_data` | Vmware / Esxi | Broker syslog, Raw format, port 1518 | Plain syslog, not CEF. The Marketplace pack supplies parsing. Only uncommon-command analytics apply. A host is quiet; routine events are sparse. |
 | Okta SSO | `okta_sso_raw` | Okta / Sso | HTTP collector | |
