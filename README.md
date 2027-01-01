@@ -19,6 +19,8 @@ demo attacks, and run training classes, without a real network to generate the d
 - **Training classes.** Give every student the same attack story under their own identity.
 - **Real endpoint attacks.** Run real attack techniques on a lab workstation with the
   Cortex XDR agent, alongside matching network logs.
+- **Vulnerability scans.** LogSim plays Rapid7 InsightVM, Tenable and Greenbone OpenVAS, and reports
+  current CVEs on the company's servers, workstations, IoT devices and old machines.
 - **A web dashboard** to control all of it, plus a scheduler and health checks.
 
 ## Get started
@@ -53,7 +55,7 @@ every product's logs.
 | Entra ID sign-ins, audit and Identity Protection | `msft_azure_ad_raw`, `msft_azure_ad_audit_raw`, `msft_o365_azure_ad_raw`, `msft_azure_raw` | Cribl | [microsoft-entra.md](docs/modules/microsoft-entra.md) |
 | Azure Activity, Storage, Key Vault, Azure AI, AKS | `msft_azure_raw` | Cribl | [azure-activity.md](docs/modules/azure-activity.md) |
 | Microsoft 365 (Exchange, SharePoint and OneDrive, DLP, Copilot, Power BI) | `msft_o365_*_raw` | Cribl | [microsoft-365.md](docs/modules/microsoft-365.md) |
-| Vulnerability scans | `findings`, `uvm_findings` | Vulnerability Ingest API | [vuln-scanner.md](docs/modules/vuln-scanner.md) |
+| Vulnerability scanners: Rapid7 InsightVM, Tenable, Greenbone OpenVAS | `uvm_findings`, `asset_inventory` | XSIAM's own integrations through an engine; Vulnerability Ingest API for Greenbone | [vuln-scanner.md](docs/modules/vuln-scanner.md) |
 | Cortex XDR agent (real attacks on a lab workstation) | The agent's own data | WinRM | [xdr-orchestration.md](docs/modules/xdr-orchestration.md) |
 
 Every product can also be sent through Cribl when its own connection is not set up. See

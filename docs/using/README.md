@@ -11,6 +11,7 @@ your tenant. Everything here is done from the dashboard at `http://localhost:500
 6. [Plans and schedule](6-schedule.md)
 7. [Run a real endpoint attack (XDR Attack)](7-xdr-attack.md)
 8. [Run without the dashboard](8-without-the-dashboard.md)
+9. [Play vulnerability scanners](../modules/vuln-scanner.md): Rapid7, Tenable and Greenbone
 
 **A good first session:** start every source on **Benign Traffic Only** and leave it
 running for a day so XSIAM learns what normal looks like. Then switch to **Realistic**,

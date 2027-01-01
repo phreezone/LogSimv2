@@ -17,7 +17,7 @@ Click a source's switch under **Run**. It starts at its own threat level and rat
 the switch again to stop it. **Stop all…** stops every running source after you confirm.
 
 Vulnerability scanners are not sources. They have their own screen, **Vulnerability scanning**: see
-[Choosing the scanners](../modules/vuln-scanner.md#choosing-the-scanners).
+[Vulnerability scanners](../modules/vuln-scanner.md).
 
 ## Start several at once
 
