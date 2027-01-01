@@ -64,7 +64,7 @@ def _p(level, step, message):
 
 def validate_story(story) -> List[dict]:
     """Every problem with `story`, in step order. Empty list = clean."""
-    from .stories import TECHNIQUE_CATALOG
+    from .stories import TECHNIQUE_CATALOG, is_chain_step
     out = []
     if not getattr(story, "id", None):
         out.append(_p("error", None, "story has no id"))
@@ -72,17 +72,78 @@ def validate_story(story) -> List[dict]:
         out.append(_p("error", None, "story has no steps"))
     index = _module_index()
     rules = _rule_names()
-    for i, step in enumerate(story.steps, 1):
-        tech = step.technique or {}
+
+    def _check_network(events, step_no, prefix=""):
+        for ne in events or []:
+            if ne.module not in index:
+                out.append(_p("error", step_no, prefix + f"unknown module '{ne.module}' (module NAMEs: "
+                                                         + ", ".join(sorted(index)) + ")"))
+                continue
+            if not module_emits(ne.module, ne.event):
+                out.append(_p("error", step_no, prefix + f"{ne.module} never emits event '{ne.event}'"))
+                continue
+            if rules:
+                vendor = RULE_PREFIX.get(ne.module, ne.module)
+                for key in ((ne.module, ne.event), ("*", ne.event)):
+                    for name in CORRELATION_ALERTS.get(key, []):
+                        name = name.format(vendor=vendor)
+                        if not any(r.startswith(name) for r in rules):
+                            out.append(_p("warning", step_no,
+                                          prefix + f"{ne.module}/{ne.event}: no rule named '{name}…' in "
+                                                   "rule_ids.json -- the scorecard will count it as a miss "
+                                                   "(vendor not imported?)"))
+
+    def _check_technique_id(tech, step_no, prefix=""):
         tid = tech.get("id")
         if not tid:
-            out.append(_p("error", i, "step has no technique id"))
+            out.append(_p("error", step_no, prefix + "has no technique id"))
         elif not _TECH_RE.match(str(tid)):
-            out.append(_p("error", i, f"'{tid}' is not an ATT&CK technique id (T####[.###])"))
+            out.append(_p("error", step_no, prefix + f"'{tid}' is not an ATT&CK technique id (T####[.###])"))
         elif tid not in TECHNIQUE_CATALOG:
-            out.append(_p("warning", i, f"{tid} is outside the validated technique palette "
-                                        "(no ATT&CK mapping or endpoint expectation; the "
-                                        "box may lack its prereqs)"))
+            out.append(_p("warning", step_no,
+                          prefix + f"{tid} is outside the validated technique palette "
+                                   "(no ATT&CK mapping or endpoint expectation; the "
+                                   "box may lack its prereqs)"))
+
+    for i, step in enumerate(story.steps, 1):
+        if is_chain_step(step):
+            if step.technique:
+                out.append(_p("error", i, "chain step must not also declare a step-level technique"))
+            if step.network:
+                out.append(_p("error", i, "chain step network events must be declared on its actions"))
+            if step.prereqs:
+                out.append(_p("warning", i, "prereqs is ignored for builtin chain steps"))
+            from .payloads import PAYLOADS, validate_params
+            from .handoff import normalize_params, validate_handoff_params
+            for j, action in enumerate(step.chain or [], 1):
+                prefix = f"chain action {j}: "
+                tech = action.technique or {}
+                _check_technique_id(tech, i, prefix)
+                if tech.get("executor") not in (None, "builtin"):
+                    out.append(_p("error", i,
+                                  prefix + f"unknown executor '{tech.get('executor')}' "
+                                           "(chain actions must use the builtin executor)"))
+                payload = tech.get("payload")
+                norm_params = normalize_params(action.params
+                                               if isinstance(action.params, dict) else {})
+                for _err in validate_handoff_params(norm_params, j, step.chain or []):
+                    out.append(_p("error", i, prefix + _err))
+                if payload not in PAYLOADS:
+                    out.append(_p("error", i,
+                                  prefix + f"builtin chain action needs a known payload "
+                                           f"(got '{payload}'; known: "
+                                           + ", ".join(sorted(PAYLOADS)) + ")"))
+                elif isinstance(action.params, dict):
+                    probe = dict(norm_params)
+                    probe.setdefault("tag", "validate")
+                    _err = validate_params(payload, probe)
+                    if _err:
+                        out.append(_p("error", i, prefix + _err))
+                _check_network(action.network, i, prefix)
+            continue
+
+        tech = step.technique or {}
+        _check_technique_id(tech, i)
         if tech.get("executor") == "builtin":
             from .payloads import PAYLOADS
             if tech.get("payload") not in PAYLOADS:
@@ -97,24 +158,7 @@ def validate_story(story) -> List[dict]:
         tn = tech.get("test_numbers")
         if tn is not None and not _TESTS_RE.match(str(tn)):
             out.append(_p("error", i, f"test_numbers '{tn}' must be digits, comma-separated"))
-        for ne in step.network or []:
-            if ne.module not in index:
-                out.append(_p("error", i, f"unknown module '{ne.module}' (module NAMEs: "
-                                          + ", ".join(sorted(index)) + ")"))
-                continue
-            if not module_emits(ne.module, ne.event):
-                out.append(_p("error", i, f"{ne.module} never emits event '{ne.event}'"))
-                continue
-            if rules:
-                vendor = RULE_PREFIX.get(ne.module, ne.module)
-                for key in ((ne.module, ne.event), ("*", ne.event)):
-                    for name in CORRELATION_ALERTS.get(key, []):
-                        name = name.format(vendor=vendor)
-                        if not any(r.startswith(name) for r in rules):
-                            out.append(_p("warning", i,
-                                          f"{ne.module}/{ne.event}: no rule named '{name}…' in "
-                                          "rule_ids.json -- the scorecard will count it as a miss "
-                                          "(vendor not imported?)"))
+        _check_network(step.network, i)
     return out
 
 

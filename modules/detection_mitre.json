@@ -5707,9 +5707,6 @@
   "Infoblox — PTR Reverse-DNS Sweep": [
    "T1018"
   ],
-  "Infoblox — RPZ NXDOMAIN Block (Device C2 Attempt Blocked at DNS)": [
-   "T1071.004"
-  ],
   "Infoblox — RPZ NXDOMAIN Block (First C2 Domain Blocked at DNS)": [
    "T1071.004"
   ],

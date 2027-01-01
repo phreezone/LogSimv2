@@ -80,6 +80,8 @@ This section defines *how* logs are sent. Each module has a native transport —
 
 **`syslog_probe_interval_s`** (top level, default `60`) — how long a probe result is reused before the port is checked again.
 
+**`SYSLOG_RECONNECT_S`** (`.env`, default `300`) — how often LogSim replaces each busy syslog connection with a new one, give or take 20%. This clears a connection the Broker has tied to the wrong listener (see [transports](transports.md#when-a-send-goes-to-cribl)). `0` keeps connections open indefinitely.
+
 ```json
 "http_collectors": {
   "okta_collector": {

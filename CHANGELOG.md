@@ -59,6 +59,25 @@ Notable changes to LogSim, newest first.
 - **Preview by default.** Nothing is sent until `vulnerability_scanner_config.mode` is `"live"`.
   See `docs/modules/vuln-scanner.md`.
 
+## GCP "API Access From External" Rule Excludes Corporate Egress
+
+- **The rule no longer fires on an employee's own home/phone.** `GCP — API Access From
+  External / Non-Corporate IP (v2)` (live id 1809) alerts on a public caller IP that is
+  new-this-hour and unique to one principal. In this estate every user's residential (WFH)
+  and mobile egress is a *public* IP unique to them, so it passed the unique-IP test and
+  re-fired whenever it churned back into the 7-day window on a work-from-home or mobile day —
+  dozens of benign alerts/day on a benign-only run. The rule's **main** query now also excludes
+  the estate's 47 corporate-egress `/24` blocks (office NAT, residential WFH, mobile carrier)
+  derived from `modules/azure_common.py` OFFICES / HOME_POOLS / MOBILE_POOLS. A 6,000-event
+  benign sample dropped from 91 unique-per-principal external IPs to 0.
+- **Attack detection preserved.** The exclusion is added to the main query only, not the
+  `principal_first_seen` sub-query, so employees keep their ≥24h external history and the GCP
+  Cloud Pentest scenario's roster attacker still clears the history gate; its Tor IP is outside
+  the corporate blocks and still fires (2,000/2,000 attacker IPs survive the exclusion).
+- **Kept in sync.** `_local_validation/gcp_corp_egress_exclusions.py` is the single source for
+  the block (`--print` emits the XQL fragment, `--check` diffs it against the rule). Re-run
+  `--check` after editing any egress pool. Push with the usual correlation-rule deploy.
+
 ## Storyboard Follows Each Alert's ATT&CK Mapping (ATT&CK v20.1)
 
 - **Techniques come from the detection.** A threat now lights the techniques its detection

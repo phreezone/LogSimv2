@@ -178,6 +178,23 @@ _syslog_locks_guard = threading.Lock()
 # run — which happen hours after the previous run — don't vanish into a dead socket.
 _SYSLOG_IDLE_MAX = 60.0
 
+
+def _reconnect_seconds(raw) -> float:
+    """SYSLOG_RECONNECT_S as seconds; blank or invalid means the default, 0 or less is off."""
+    try:
+        return max(0.0, float(raw))
+    except (TypeError, ValueError):
+        return 300.0
+
+
+# A busy connection is replaced after about this long (0 = never). The Broker picks the
+# listener's vendor/product when a connection opens and can get it wrong while its Syslog
+# Collector is recovering; a connection tied to the wrong listener (CEF lines landing in
+# cisco_asa_raw) then stays wrong for as long as it is kept open.
+_SYSLOG_RECONNECT_S = _reconnect_seconds(os.getenv("SYSLOG_RECONNECT_S", "300"))
+_syslog_reconnect_at: dict[tuple[str, int], float] = {}
+_syslog_jitter = random.Random()  # own generator: training runs seed the global one
+
 # Broker VM syslog over TCP uses non-transparent framing ('\n' delimiter) with a 64 KB
 # per-message cap. A batch is written as whole lines, many per sendall, up to this many
 # bytes per write; a line is never split across writes.
@@ -201,22 +218,55 @@ def _get_syslog_sock(host: str, port: int) -> socket.socket:
     now = time.time()
     if sock is not None:
         if now - _syslog_last_used.get(key, 0.0) <= _SYSLOG_IDLE_MAX:
-            return sock
+            if now < _syslog_reconnect_at.get(key, float("inf")):
+                return sock
+            # Due for replacement. Connect first: if the port refuses, the working
+            # connection stays and the next interval tries again.
+            try:
+                fresh = _open_syslog_sock(host, port)
+            except OSError:
+                _schedule_syslog_reconnect(key, now)
+                return sock
+            _close_syslog_sock(host, port)
+            return _keep_syslog_sock(key, fresh, now)
         # Idle too long — assume half-open and rebuild.
         _close_syslog_sock(host, port)
+    return _keep_syslog_sock(key, _open_syslog_sock(host, port), now)
+
+
+def _open_syslog_sock(host: str, port: int) -> socket.socket:
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    sock.settimeout(5)
-    sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
-    sock.connect((host, port))
+    try:
+        sock.settimeout(5)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+        sock.connect((host, port))
+    except BaseException:
+        sock.close()
+        raise
+    return sock
+
+
+def _keep_syslog_sock(key: tuple[str, int], sock: socket.socket, now: float) -> socket.socket:
     _syslog_connections[key] = sock
     _syslog_last_used[key] = now
+    _schedule_syslog_reconnect(key, now)
     return sock
+
+
+def _schedule_syslog_reconnect(key: tuple[str, int], now: float) -> None:
+    """Set when *key*'s connection is next replaced; +/-20% so the ports do not all
+    reconnect to the Broker at the same moment."""
+    if _SYSLOG_RECONNECT_S > 0:
+        _syslog_reconnect_at[key] = now + _SYSLOG_RECONNECT_S * _syslog_jitter.uniform(0.8, 1.2)
+    else:
+        _syslog_reconnect_at.pop(key, None)
 
 
 def _close_syslog_sock(host: str, port: int) -> None:
     """Close and discard the cached socket for (host, port). Caller holds its lock."""
     key = (host, port)
     _syslog_last_used.pop(key, None)
+    _syslog_reconnect_at.pop(key, None)
     sock = _syslog_connections.pop(key, None)
     if sock:
         try:
@@ -1545,17 +1595,38 @@ def _transmit(log_content, module, config, event_name=None):
     else:  # syslog
         syslog_host = os.getenv('SYSLOG_HOST')
         syslog_port = int(module_config.get("syslog_port", config.get('SYSLOG_PORT', '514')))
+        # A module can route its CEF lines to a second syslog port. Infoblox sends
+        # DNS/DHCP/audit as raw NIOS syslog on its own port (1516), but RPZ/Threat-Protect
+        # as CEF on the default port (514), whose Syslog Collector CEF-parses them so those
+        # CEF fields (src/dst/act/cat/fqdn/alert.*) populate instead of landing as raw text.
+        _cef = module_config.get("cef_syslog_port")
+        try:
+            cef_port = int(_cef) if _cef not in (None, "") else None
+        except (TypeError, ValueError):
+            cef_port = None
         if isinstance(log_content, (list, str)):
             # Many newline-framed lines per write, not one write per event (send_syslog_batch).
             items = _as_list(log_content)
-            failed = []
-            send_syslog_batch(items, syslog_host, syslog_port, app_name=module.NAME, failed=failed)
-            if failed and _transport.can_fall_back(module, config):
-                err = _syslog_last_error.get((syslog_host, syslog_port))
-                _transport.mark_down("syslog", module, config,
-                                     type(err).__name__ if err else "write failed")
-            _fall_back(failed, module, config)
-            _increment_throughput(len(items))
+            if cef_port and cef_port != syslog_port:
+                cef_items, raw_items = [], []
+                for it in items:
+                    (cef_items if isinstance(it, str) and "CEF:0" in it else raw_items).append(it)
+                sends = [(syslog_port, raw_items, True), (cef_port, cef_items, False)]
+            else:
+                sends = [(syslog_port, items, True)]
+            for port, subset, is_raw in sends:
+                if not subset:
+                    continue
+                failed = []
+                send_syslog_batch(subset, syslog_host, port, app_name=module.NAME, failed=failed)
+                # The raw port owns the module's syslog down-state (resolve()/probe scope to
+                # it); a failed CEF-port send just falls those lines back to Cribl.
+                if failed and is_raw and _transport.can_fall_back(module, config):
+                    err = _syslog_last_error.get((syslog_host, port))
+                    _transport.mark_down("syslog", module, config,
+                                         type(err).__name__ if err else "write failed")
+                _fall_back(failed, module, config)
+                _increment_throughput(len(subset))
         else:
             _tprint(f"Warning: Module {module.NAME}{event_str} wants Syslog transport but did not return a string or list of strings. Skipping.")
 

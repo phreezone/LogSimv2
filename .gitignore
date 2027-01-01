@@ -114,3 +114,6 @@ XSIAM imports/reload_ledger_*.json
 
 # Internal review notes
 docs/fork-review/
+
+# Demo-video production kit (script, recorder, voiceover audio). Local only, not source.
+docs/demo/
