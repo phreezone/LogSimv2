@@ -49,6 +49,8 @@ Notable changes to LogSim, newest first.
   enter in XSIAM (`integrations/scanner_control.py`).
 - **A device is new in one scanner at a time.** XSIAM only merges findings on a device it already knows, so the
   second scanner follows two days later (`coverage.second_scanner_after_days`).
+- **An internet-facing server.** Every scanner covers a simulated server with a public address. Set
+  `LOGSIM_PUBLIC_SERVER_IP` in `.env` to use one you own.
 - **The import API plays Greenbone OpenVAS**, a scanner XSIAM has no integration of its own for.
 - **Every field of the import API is sent**, including FQDN, MAC address, IPv6 and evidence.
 - **Real attacks told apart from proof of concept.** Every finding states its CVE's exploit status.

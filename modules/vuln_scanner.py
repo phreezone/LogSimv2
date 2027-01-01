@@ -366,8 +366,9 @@ def _servers(config, conf, today):
     for d in exposed[:int(conf.get("log4j_web_servers", 3))]:
         d["apps"].append(_app("log4j", "Apache Log4j", 443, version="2.14.1"))
     # Servers with an address on the internet, scanned at that address; the internal one comes second.
-    for d in conf.get("public_servers") or []:
-        add({"host": d["hostname"], "ip": d["public_ip"], "ips": [d["public_ip"]] + ([d["ip"]] if d.get("ip") else []),
+    for i, d in enumerate(conf.get("public_servers") or []):
+        public = (not i and os.getenv("LOGSIM_PUBLIC_SERVER_IP", "").strip()) or d["public_ip"]     # your own, kept out of config.json
+        add({"host": d["hostname"], "ip": public, "ips": [public] + ([d["ip"]] if d.get("ip") else []),
              "group": "server", "kind": "public web server", "mac": d.get("mac") or _linux_mac(d["hostname"]),
              "os": "linux_kernel", "os_package": True, "port": None, "os_version": _KERNEL["ubuntu 22.04"], "os_name": "Ubuntu 22.04 LTS",
              "apps": [dict(a) for a in _LINUX_BASE] + _stack("linux_web", d["hostname"]) + [dict(a) for a in d.get("apps") or []],

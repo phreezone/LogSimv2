@@ -149740,14 +149740,12 @@
     "rapid7_server": {
       "enabled": false,
       "listen": "0.0.0.0",
-      "port": 3780,
-      "devices": ["app10", "cmh-web04", "hik-cam-04", "axis-cam-01", "ups-cmh-01"]
+      "port": 3780
     },
     "tenable_server": {
       "enabled": false,
       "listen": "0.0.0.0",
-      "port": 8834,
-      "devices": ["app10", "cmh-web04", "hik-cam-04", "axis-cam-01", "ups-cmh-01"]
+      "port": 8834
     },
     "real_assets": {
       "enabled": true,
@@ -149762,7 +149760,7 @@
     "workstation_sample_date": "2026-12-24",
     "offline_share": 0.1,
     "log4j_web_servers": 3,
-    "_comment_public_servers": "Servers with an address on the internet. public_ip should be an address you own, or one from a documentation range (203.0.113.0/24), which belongs to nobody: findings on somebody else's address would be attached to their system.",
+    "_comment_public_servers": "Servers with an address on the internet. public_ip is from a documentation range (203.0.113.0/24), which belongs to nobody. To use an address you own, set LOGSIM_PUBLIC_SERVER_IP in .env: it replaces the first server's. Never use somebody else's: the findings would be attached to their system.",
     "public_servers": [
       {"hostname": "cmh-extweb01", "public_ip": "203.0.113.80", "ip": "10.0.10.120",
        "apps": [{"key": "log4j", "name": "Apache Log4j", "port": 443, "version": "2.14.1"}]}
