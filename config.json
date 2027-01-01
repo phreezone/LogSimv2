@@ -149732,6 +149732,7 @@
     },
     "coverage": {
       "new_devices_per_day": 25,
+      "second_scanner_after_days": 2,
       "rapid7": {"server": 0.90, "workstation": 0.70, "iot": 0.60, "legacy": 0.80},
       "tenable": {"server": 0.85, "workstation": 0.60, "iot": 0.50, "legacy": 0.75},
       "import": {"server": 0.70, "workstation": 0.35, "iot": 0.90, "legacy": 0.90}

@@ -445,6 +445,14 @@ def covers(conf, tool, dev):
     return _unit("covers", tool, dev["host"].lower()) < float(share.get(dev["group"], 1))
 
 
+def _new_elsewhere(conf, tool, now):
+    """Devices another scanner began to report less than second_scanner_after_days ago. XSIAM recognises a
+    device it already has, whichever scanner reports it next; one that is new in two scanners at once
+    becomes two assets, and those never merge. So each device starts with one scanner."""
+    wait = float((conf.get("coverage") or {}).get("second_scanner_after_days", 2)) * 86400
+    return {d for t in DEFAULT_COVERAGE if t != tool for d, (_, at) in vuln_db.members(t).items() if now - at < wait}
+
+
 def members(config, tool, now):
     """The simulated devices a console ("rapid7", "tenable") reports on now. With a list of devices in its
     settings those and no others; without one its share of the estate, which joins bit by bit: XSIAM
@@ -458,7 +466,8 @@ def members(config, tool, now):
         new = {d["host"]: d["group"] for d in out if d["host"] not in have}
     else:
         pace, new = conf.get("coverage") or {}, {}
-        waiting = sorted((d for d in devices if d["host"] not in have and covers(conf, tool, d)), key=lambda d: _unit("joins", d["host"]))
+        busy = _new_elsewhere(conf, tool, now)
+        waiting = sorted((d for d in devices if d["host"] not in have and d["host"] not in busy and covers(conf, tool, d)), key=lambda d: _unit("joins", d["host"]))
         for old, most, days in ((False, pace.get("new_devices_per_day", 25), 1),
                                 (True, (conf.get("schedule") or {}).get("new_legacy_per_week", 2), 7)):
             # Somewhat less than the full time, as collections do not come at the same minute every day.
@@ -968,10 +977,24 @@ def scheduled_scan(config, slot, now=None, details=None):
     """The assets of one slot of the week."""
     now, conf = time.time() if now is None else now, _conf(config)
     per_day, wait = _per_day(conf), _held_back(config, conf, now)
+    live = _scope(conf) == "live"
+    if live:                            # a preview is never seen by XSIAM
+        wait |= _new_elsewhere(conf, "import", now) - set(vuln_db.members("import"))
     turn = _slots(estate(config, dt.datetime.fromtimestamp(now, dt.timezone.utc).date())
                   + real_assets.devices(config, "import"), per_day)
-    return scan(config, now=now, wanted=lambda d: turn[d["host"]] == slot % (7 * per_day) and d["host"] not in wait,
-                details=details)
+    chosen = {}
+
+    def wanted(d):
+        if turn[d["host"]] != slot % (7 * per_day) or d["host"] in wait:
+            return False
+        if d["group"] != "real":
+            chosen[d["host"]] = d["group"]
+        return True
+
+    assets = scan(config, now=now, wanted=wanted, details=details)
+    if live and chosen:
+        vuln_db.add_members("import", chosen, now)
+    return assets
 
 
 def generate_log(config, scenario=None, threat_level="Realistic", benign_only=False, context=None,

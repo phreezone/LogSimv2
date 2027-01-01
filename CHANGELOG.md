@@ -47,6 +47,8 @@ Notable changes to LogSim, newest first.
 - **Vulnerability scanning has its own screen, under Simulate.** Rapid7, Tenable and Greenbone are switched on one by
   one, and the choice survives a restart. Each has its own box with health checks and setup details, with the address and sign-in details to
   enter in XSIAM (`integrations/scanner_control.py`).
+- **A device is new in one scanner at a time.** XSIAM only merges findings on a device it already knows, so the
+  second scanner follows two days later (`coverage.second_scanner_after_days`).
 - **The import API plays Greenbone OpenVAS**, a scanner XSIAM has no integration of its own for.
 - **Every field of the import API is sent**, including FQDN, MAC address, IPv6 and evidence.
 - **Real attacks told apart from proof of concept.** Every finding states its CVE's exploit status.

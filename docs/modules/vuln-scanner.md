@@ -219,6 +219,9 @@ by two, 107 by one and 22 by none: the blind spots a real company has too.
 
 - **Rapid7 and Tenable** take on `coverage.new_devices_per_day` (25) devices a day, and
   `schedule.new_legacy_per_week` (2) old machines a week. A device that has joined stays.
+- A device starts with one scanner and joins the next one `coverage.second_scanner_after_days` (2) later. XSIAM
+  recognises a device it already has and merges the findings. One that is new in two scanners at once becomes
+  two assets, and they never merge.
 - With a list in `rapid7_server.devices` or `tenable_server.devices` they report exactly those.
 - `scan_sample` ignores the coverage: it always has one device of each kind.
 - To simulate more devices, raise `workstations`; every scanner takes its share of the new ones.
