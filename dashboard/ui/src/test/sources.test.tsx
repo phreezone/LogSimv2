@@ -17,6 +17,7 @@ const METRICS: Metrics = {
   per_module: [
     mod('Okta SSO', 'running'),
     mod('Cisco Duo', 'stopped'),
+    mod('Vulnerability Scanner', 'running'),
     mod('VMware ESXi', 'error', { error: "Can't reach the syslog broker on port 1517" }),
   ],
 };
@@ -69,6 +70,14 @@ describe('Sources screen', () => {
     expect(screen.getByRole('button', { name: /Fix it/ })).toBeInTheDocument();
   });
 
+  it('leaves the vulnerability scanner to its own screen', async () => {
+    renderSources();
+    expect(screen.queryByText('Vulnerability Scanner')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Stop all…' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop all' }));
+    await waitFor(() => expect(batches()).toEqual([{ names: ['Okta SSO', 'VMware ESXi'], action: 'stop' }]));
+  });
+
   it('starts one source from its switch, keeping its settings', async () => {
     renderSources();
     fireEvent.click(screen.getByRole('switch', { name: 'Start Cisco Duo' }));
@@ -95,7 +104,7 @@ describe('Sources screen', () => {
     renderSources();
     fireEvent.click(screen.getByRole('button', { name: 'Stop all…' }));
     fireEvent.click(screen.getByRole('button', { name: 'Stop all' }));
-    await waitFor(() => expect(calls.some((c) => c.url.endsWith('/modules/stop_all') && c.method === 'POST')).toBe(true));
+    await waitFor(() => expect(batches()).toEqual([{ names: ['Okta SSO', 'VMware ESXi'], action: 'stop' }]));
   });
 
   it('scales the running rates', async () => {

@@ -4,8 +4,8 @@ services:
     env_file: .env                          # credentials/endpoints — never committed
     ports:
       - "5000:5000"                         # dashboard / API (set LOGSIM_API_KEY in .env)
-      - "3780:3780"                         # simulated Rapid7 console (answers only when switched on under Sources)
-      - "8834:8834"                         # simulated Tenable (answers only when switched on under Sources)
+      - "3780:3780"                         # simulated Rapid7 console (answers only when switched on under Vulnerability scanning)
+      - "8834:8834"                         # simulated Tenable (answers only when switched on under Vulnerability scanning)
     # Keep a console so `docker attach` reaches the interactive menu. Without one,
     # LogSim runs headless and is controlled from the dashboard.
     stdin_open: true

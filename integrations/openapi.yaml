@@ -217,7 +217,8 @@ paths:
     patch:
       summary: Choose what a vulnerability scanner does
       description: >
-        Saved across restarts; applies at once while the Vulnerability Scanner module runs. rapid7 and
+        Saved across restarts and applied at once: the first scanner switched on starts the
+        Vulnerability Scanner module, switching the last one off stops it. rapid7 and
         tenable take off or on. import (Greenbone OpenVAS) takes off, preview or live; live uploads
         findings to the tenant, and XSIAM has no way to delete them.
       parameters: [ { name: id, in: path, required: true, schema: { type: string, enum: [rapid7, tenable, import] } } ]

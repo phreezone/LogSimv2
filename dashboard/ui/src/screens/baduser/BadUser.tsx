@@ -5,7 +5,7 @@ import type { BadUserCandidate, BadUserStatus } from '../../api/types';
 import { DocHint } from '../../docs/DocHint';
 import { formatCount } from '../../lib/format';
 import { useMetrics } from '../../live/LiveProvider';
-import { displayName } from '../sources/catalog';
+import { displayName, logSources } from '../sources/catalog';
 import { RateInput } from '../sources/RateInput';
 import { useLevels } from '../sources/useRunControl';
 import {
@@ -27,7 +27,7 @@ function SetupForm() {
   const users = useQuery({ queryKey: ['baduser-users'], queryFn: api.badUserUsers, staleTime: Infinity });
   const playbooks = useQuery({ queryKey: ['baduser-playbooks'], queryFn: api.badUserPlaybooks, staleTime: Infinity });
   const modules = useMemo(
-    () => (metrics.data?.per_module ?? []).map((m) => m.name).sort((a, b) => displayName(a).localeCompare(displayName(b))),
+    () => logSources(metrics.data?.per_module ?? []).map((m) => m.name).sort((a, b) => displayName(a).localeCompare(displayName(b))),
     [metrics.data],
   );
 

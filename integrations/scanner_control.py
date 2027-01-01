@@ -72,6 +72,11 @@ def choose(conf, **changes):
     return choices(conf)
 
 
+def any_on(conf):
+    c = choices(conf)
+    return any(c[t] != "off" for t in NAMES)
+
+
 def applied(conf):
     """vulnerability_scanner_config with the saved choices put over it. What was never chosen stays."""
     saved, out = _read("vuln_scanners.json"), dict(conf or {})
@@ -194,9 +199,9 @@ def checks(config, running):
     c, out = choices(_conf(config)), []
     for tool, name in NAMES.items():
         if c[tool] == "off":
-            rows = [("Status", "skip", "off; choose it under Vulnerability Scanner on the Sources screen")]
+            rows = [("Status", "skip", "off; switch it on under Vulnerability scanning")]
         elif not running:
-            rows = [("Status", "skip", "chosen, but the Vulnerability Scanner module is stopped")]
+            rows = [("Status", "skip", "on, but scanning is paused")]
         else:
             rows = _collected_checks(tool, running) if tool in COLLECTED else _upload_checks(c[tool])
         out += [{"group": name, "check": check, "status": status, "detail": detail, "scanner": tool} for check, status, detail in rows]
@@ -249,8 +254,9 @@ def setup(config, tool, asked_as="", reveal=False):
 
 
 def overview(config, running):
-    """For the Sources screen: what can be chosen and what is."""
-    c = choices(_conf(config))
+    """For the Vulnerability scanning screen: what can be chosen, what is, and how it does."""
+    c, rows = choices(_conf(config)), checks(config, running)
     return {"running": bool(running), "scanners": [
         {"id": t, "name": n, "mode": c[t], "modes": list(MODES[t]),
-         "how": "XSIAM collects it through an engine" if t in COLLECTED else "LogSim uploads it"} for t, n in NAMES.items()]}
+         "how": "XSIAM collects it through an engine" if t in COLLECTED else "LogSim uploads it",
+         "checks": [r for r in rows if r["scanner"] == t]} for t, n in NAMES.items()]}

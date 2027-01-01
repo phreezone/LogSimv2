@@ -4,7 +4,8 @@ import { api } from '../../api/client';
 import { DocHint } from '../../docs/DocHint';
 import { useDocs } from '../../docs/DocsContext';
 import { formatClock } from '../../lib/format';
-import { ScannerSetup } from './ScannerSetup';
+import { ScannerSetup } from '../scanners/ScannerSetup';
+import { CheckList } from './CheckList';
 import { fixDocFor, groupChecks, STATUS_MARK, STATUS_WORD, summarize } from './healthLogic';
 
 export function Health() {
@@ -86,15 +87,7 @@ export function Health() {
                 </button>
               )}
             </div>
-            <ul className="health-checks">
-              {g.checks.map((c, i) => (
-                <li key={`${c.check}-${i}`} className={`health-${c.status}`}>
-                  <span className="health-mark small" aria-label={STATUS_WORD[c.status]}>{STATUS_MARK[c.status]}</span>
-                  <span className="health-check">{c.check}</span>
-                  <span className="muted small health-detail">{c.detail}</span>
-                </li>
-              ))}
-            </ul>
+            <CheckList checks={g.checks} />
             {g.scanner && <ScannerSetup id={g.scanner} />}
           </section>
         ))}

@@ -1,25 +1,20 @@
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useState } from 'react';
 import { api } from '../../api/client';
 import type { ScannerField } from '../../api/types';
 
 const DOTS = '•'.repeat(16);
 
 /** Under a scanner's health checks: what to enter in XSIAM. Secrets are fetched only when asked for. */
-export function ScannerSetup({ id }: { id: string }) {
-  const { hash } = useLocation();
-  const linked = hash === `#scanner-${id}`;
-  const [open, setOpen] = useState(linked);
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (linked) box.current?.closest('section')?.scrollIntoView?.({ block: 'center' });
-  }, [linked]);
+export function ScannerSetup({ id, startOpen = false }: { id: string; startOpen?: boolean }) {
+  // Follows startOpen until the user opens or closes it.
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const open = chosen ?? startOpen;
   const setup = useQuery({ queryKey: ['scanner-setup', id], queryFn: () => api.scannerSetup(id), enabled: open });
 
   return (
-    <div className="scanner-setup" ref={box}>
-      <button type="button" className="link-btn small" aria-expanded={open} onClick={() => setOpen(!open)}>
+    <div className="scanner-setup">
+      <button type="button" className="link-btn small" aria-expanded={open} onClick={() => setChosen(!open)}>
         {open ? 'Hide setup details' : 'Show setup details'}
       </button>
       {open && setup.isPending && <p className="muted small">Loading…</p>}

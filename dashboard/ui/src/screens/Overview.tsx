@@ -4,6 +4,7 @@ import type { ModuleMetrics } from '../api/types';
 import { DocHint } from '../docs/DocHint';
 import { formatCount, formatDuration, formatRate } from '../lib/format';
 import { useMetrics } from '../live/LiveProvider';
+import { logSources } from './sources/catalog';
 import { RateChart } from './RateChart';
 
 const STATUS_ORDER: Record<ModuleMetrics['status'], number> = { error: 0, running: 1, stopped: 2 };
@@ -15,16 +16,17 @@ export function Overview() {
   if (isPending) return <p className="muted">Loading…</p>;
   if (isError) return <p className="error-text">Could not reach the dashboard API: {error.message}</p>;
 
-  const modules = [...data.per_module].sort(
+  const modules = logSources(data.per_module).sort(
     (a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || a.name.localeCompare(b.name),
   );
+  const running = modules.filter((m) => m.status === 'running').length;
   const runningFor = data.session_start === null ? null : Date.now() / 1000 - data.session_start;
 
   return (
     <div className="stack">
       <section className="tiles" aria-label="Totals">
         <Tile label="Events per second" value={formatRate(data.total_rate_per_sec)} />
-        <Tile label="Sources running" value={`${data.modules_running} of ${data.modules_total}`} />
+        <Tile label="Sources running" value={`${running} of ${modules.length}`} />
         <Tile label="Threats sent" value={formatCount(data.total_threats)} />
         <Tile label="Logs sent" value={formatCount(data.total_logs)} sub={runningFor === null ? undefined : `in ${formatDuration(runningFor)}`} />
       </section>
@@ -42,7 +44,7 @@ export function Overview() {
           <h2>Sources</h2>
           <DocHint path="using/2-run-modules.md">How starting and pacing works</DocHint>
         </div>
-        {data.modules_running === 0 && (
+        {running === 0 && (
           <p className="notice">
             Nothing is running. Start sources on the <Link to="/sources">Sources</Link> screen.
           </p>

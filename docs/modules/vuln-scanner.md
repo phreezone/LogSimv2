@@ -13,7 +13,7 @@ out-of-support machines, sent to XSIAM as **vulnerability findings** rather than
 
 ## Choosing the scanners
 
-On the dashboard's **Sources** screen, under **Vulnerability Scanner**, switch on the scanners LogSim should play:
+Open **Vulnerability scanning** in the dashboard, under **Simulate**, and switch on the scanners LogSim should play:
 
 | Scanner | How its data reaches XSIAM |
 |---|---|
@@ -21,11 +21,11 @@ On the dashboard's **Sources** screen, under **Vulnerability Scanner**, switch o
 | Tenable | XSIAM's own integration collects it through an engine |
 | Greenbone OpenVAS | LogSim uploads it. **Preview only** writes files, **Send to XSIAM** uploads, after you confirm |
 
-They work while the source runs. The choices are saved in `state/vuln_scanners.json` and go before `enabled`,
+A scanner works as soon as it is on. **Pause scanning** stops them all and keeps the choices. These are saved in `state/vuln_scanners.json` and go before `enabled`,
 `mode` and `schedule.enabled` in `config.json`; after a restart of LogSim the scanners start by themselves.
 
-**Setup & health** leads to the scanner's box on the **Health** screen: is it listening, did XSIAM sign in, when was the last
-collection. **Show setup details** lists what to enter in XSIAM, with the address, the sign-in details and a copy button for each.
+Each scanner's box shows whether it is listening, whether XSIAM signed in and when the last collection was. Its setup details list what to enter in XSIAM, with the address, the sign-in details and a copy button for each.
+The same boxes are on the **Health** screen. Plans, **Stop all** and scheduled jobs for all sources leave the scanners alone.
 
 - The sign-in details only open LogSim's simulated data. Without `LOGSIM_API_KEY` in `.env`, anyone who can open the
   dashboard can read them. The Health API itself, which needs no key, never contains them.

@@ -1529,6 +1529,12 @@ def _stop_module_state(state: ModuleState) -> None:
     state.status = "stopped"
 
 
+def _log_sources() -> dict[str, ModuleState]:
+    """Every module that is a log source. The vulnerability scanner is switched by itself, so plans,
+    "start all" and scheduled "stop all" leave it alone. /api/modules/stop_all still stops everything."""
+    return {n: s for n, s in MODULE_STATES.items() if n != "Vulnerability Scanner"}
+
+
 # ── Run control: snapshots, run log and undo ─────────────────────────────────
 # Every start, stop and live change is recorded with the affected modules' settings from
 # BEFORE the change. Undo restores those settings, so one mechanism undoes a start, a stop,
@@ -1789,8 +1795,8 @@ def api_start_all():
             iv = float(raw_iv)
         except (ValueError, TypeError):
             iv = None
-    before = [_snapshot(s) for s in MODULE_STATES.values()]
-    for state in MODULE_STATES.values():
+    before = [_snapshot(s) for s in _log_sources().values()]
+    for state in _log_sources().values():
         _start_module_state(state, level or state.threat_level, iv)
     _record_change(list(MODULE_STATES), before)
     return jsonify([s.to_dict() for s in MODULE_STATES.values()])
@@ -3030,11 +3036,11 @@ def _execute_job(job: dict) -> None:
                 _stop_module_state(state)
         elif t == "global_start":
             # Each module keeps its own level unless the job names one.
-            for state in MODULE_STATES.values():
+            for state in _log_sources().values():
                 _start_module_state(state, p.get("threat_level", state.threat_level),
                                     p.get("event_interval"))
         elif t == "global_stop":
-            for state in MODULE_STATES.values():
+            for state in _log_sources().values():
                 _stop_module_state(state)
         elif t == "scenario":
             scenarios = _get_scenarios()
@@ -3211,7 +3217,7 @@ def _plan_jobs(plan_id: str) -> list[dict]:
 
 def _plan_view(plan: dict) -> dict:
     out = dict(plan)
-    out["summary"] = plan_logic.describe_plan(plan, len(MODULE_STATES))
+    out["summary"] = plan_logic.describe_plan(plan, len(_log_sources()))
     act = _active_plan(plan["id"])
     out["active"] = ({k: act[k] for k in ("started", "ends_at", "mode", "modules")} if act else None)
     launches = sorted((j for j in _plan_jobs(plan["id"]) if j["type"] == "plan_launch"),
@@ -3230,7 +3236,7 @@ def _counts(rows: list[dict]) -> dict:
 
 
 def _launch_preview(plan: dict, mode: str, keep: set[str]) -> dict:
-    snaps = [_snapshot(s) for s in MODULE_STATES.values()]
+    snaps = [_snapshot(s) for s in _log_sources().values()]
     rows = plan_logic.launch_diff(plan, snaps, mode, list(THREAT_LEVELS), keep)
     run_for = plan.get("run_for")
     return {"plan_id": plan["id"], "plan": plan["name"], "mode": mode, "rows": rows,
@@ -3273,7 +3279,7 @@ def _launch_plan(plan: dict, mode: str, keep: set[str] | None, keep_conflicts: b
                 _save_schedule()
         _plans_data["active"][plan["id"]] = {
             "started": now, "ends_at": pv["ends_at"], "mode": mode,
-            "modules": [t["name"] for t in plan_logic.plan_targets(plan, list(MODULE_STATES))],
+            "modules": [t["name"] for t in plan_logic.plan_targets(plan, list(_log_sources()))],
             "restore": [s for s in snaps if s["name"] in touched],
             "end_job_id": end_job["id"] if end_job else None,
         }
@@ -3306,7 +3312,7 @@ def _end_plan(plan_id: str, origin: str | None = None, reason: str = "stopped") 
                 _schedule[:] = [j for j in _schedule
                                 if not (j["id"] == act["end_job_id"] and j["status"] == "pending")]
                 _save_schedule()
-        before = [_snapshot(s) for s in MODULE_STATES.values()]
+        before = [_snapshot(s) for s in _log_sources().values()]
         for snap in act.get("restore", []):
             _restore(snap)
         _save_plans()
@@ -3319,11 +3325,11 @@ def _end_plan(plan_id: str, origin: str | None = None, reason: str = "stopped") 
 def api_plans_list():
     with _plan_lock:
         return jsonify({"plans": [_plan_view(p) for p in _plans_data["plans"]],
-                        "sources_total": len(MODULE_STATES)})
+                        "sources_total": len(_log_sources())})
 
 
 def _plan_from_request(existing: dict | None):
-    return plan_logic.normalize_plan(request.get_json(silent=True) or {}, list(MODULE_STATES),
+    return plan_logic.normalize_plan(request.get_json(silent=True) or {}, list(_log_sources()),
                                      list(THREAT_LEVELS), _MIN_EVENT_INTERVAL, existing)
 
 
@@ -4448,6 +4454,9 @@ def _health_report(rows: list) -> dict:
 
 
 # ── Vulnerability scanners: choice, health and setup details ─────────────────
+_scanner_lock = threading.Lock()
+
+
 def _scanner_state():
     return MODULE_STATES.get("Vulnerability Scanner")
 
@@ -4475,17 +4484,27 @@ def api_scanners():
 
 @app.patch("/api/scanners/<tool>")
 def api_choose_scanner(tool: str):
-    """{"mode": "off" | "on"}, for import "off" | "preview" | "live". Saved; takes effect at once
-    while the module runs, otherwise when it is started."""
+    """{"mode": "off" | "on"}, for import "off" | "preview" | "live". Saved, and takes effect at
+    once: the first scanner switched on starts the module, switching the last one off stops it.
+    While scanning is paused (module stopped, others still on) a choice is only saved."""
     if tool not in scanner_control.NAMES:
         return jsonify({"error": f"Unknown scanner '{tool}'"}), 404
-    try:
-        scanner_control.choose(CONFIG.get("vulnerability_scanner_config") or {},
-                               **{tool: (request.get_json(silent=True) or {}).get("mode")})
-    except ValueError as exc:
-        return jsonify({"error": str(exc)}), 400
-    if _scanner_running():
-        scanner_control.sync(CONFIG, True)
+    conf, state = CONFIG.get("vulnerability_scanner_config") or {}, _scanner_state()
+    with _scanner_lock:
+        was_on = scanner_control.any_on(conf)
+        try:
+            scanner_control.choose(conf, **{tool: (request.get_json(silent=True) or {}).get("mode")})
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
+        if state:
+            before, now_on = [_snapshot(state)], scanner_control.any_on(conf)
+            if now_on and not was_on and not _scanner_running():
+                _start_module_state(state, state.threat_level)
+            elif not now_on and _scanner_running():
+                _stop_module_state(state)
+            elif _scanner_running():
+                scanner_control.sync(CONFIG, True)
+            _record_change([state.name], before)
     return jsonify(scanner_control.overview(CONFIG, _scanner_running()))
 
 

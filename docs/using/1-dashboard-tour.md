@@ -15,6 +15,7 @@ The sidebar on the left lists every screen.
 | **Scenarios** | Fire one threat, run a multi-step attack scenario, or turn on random identity campaigns |
 | **Bad User** | Point suspicious activity at one user for a set time |
 | **XDR Attack** | Run real attack techniques on a lab workstation with a Cortex XDR agent |
+| **Vulnerability scanning** | Choose which vulnerability scanners LogSim plays, and connect them to XSIAM |
 | **Health** | Check every connection in your `.env`, worst first |
 
 At the bottom of the sidebar:

@@ -108,6 +108,7 @@ export interface Scanner {
   modes: ScannerMode[];
   /** How its data reaches XSIAM. */
   how: string;
+  checks: HealthCheck[];
 }
 
 export interface ScannersResponse {

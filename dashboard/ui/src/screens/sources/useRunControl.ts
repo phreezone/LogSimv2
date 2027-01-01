@@ -53,13 +53,6 @@ export function useRunControl() {
     onSettled: refresh,
   });
 
-  const stopAll = useMutation({
-    mutationFn: api.stopAll,
-    onMutate: () => setError(null),
-    onError: (e: Error) => setError(e.message),
-    onSettled: refresh,
-  });
-
   // Zeroes the sent and threat counters; nothing starts or stops.
   const resetCounters = useMutation({
     mutationFn: async (names: string[]) => {
@@ -70,7 +63,7 @@ export function useRunControl() {
     onSettled: refresh,
   });
 
-  return { batch, undo, cancelJob, stopAll, resetCounters, pending, error, clearError: () => setError(null) };
+  return { batch, undo, cancelJob, resetCounters, pending, error, clearError: () => setError(null) };
 }
 
 export type RunControl = ReturnType<typeof useRunControl>;

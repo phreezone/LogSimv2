@@ -4,6 +4,7 @@ import { api } from '../../api/client';
 import type { Plan, UpcomingItem } from '../../api/types';
 import { DocHint } from '../../docs/DocHint';
 import { formatClock } from '../../lib/format';
+import { logSources } from '../sources/catalog';
 import { useMetrics } from '../../live/LiveProvider';
 import { useLevels } from '../sources/useRunControl';
 import { JobSheet } from './JobSheet';
@@ -53,7 +54,7 @@ export function Plans() {
   });
 
   const list = plans.data?.plans ?? [];
-  const modules = metrics.data?.per_module ?? [];
+  const modules = logSources(metrics.data?.per_module ?? []);
   const days = useMemo(() => weekDays(start), [start]);
   const todayIndex = days.findIndex((d, i) => now >= d.at && (i === 6 || now < days[i + 1].at));
   const rows = useMemo(

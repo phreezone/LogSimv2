@@ -2,7 +2,14 @@
 // don't declare a group, so it lives here; a module missing from this list shows under
 // "Other", and a test fails so the list gets updated.
 
-export const GROUP_ORDER = ['Identity', 'Email & SaaS', 'Network', 'Endpoint & servers', 'Cloud', 'Vulnerability scanning', 'Other'] as const;
+/** Not a log source: it has its own screen, Vulnerability scanning. */
+export const SCANNER_MODULE = 'Vulnerability Scanner';
+
+/** The modules that are log sources, for every screen that lists or starts sources. */
+export const logSources = <T extends { name: string }>(modules: T[]): T[] =>
+  modules.filter((m) => m.name !== SCANNER_MODULE);
+
+export const GROUP_ORDER = ['Identity', 'Email & SaaS', 'Network', 'Endpoint & servers', 'Cloud', 'Other'] as const;
 export type SourceGroup = (typeof GROUP_ORDER)[number];
 
 interface CatalogEntry {
@@ -40,7 +47,6 @@ export const CATALOG: Record<string, CatalogEntry> = {
   aws: { group: 'Cloud', doc: 'modules/aws.md' },
   'Google Cloud Compute': { group: 'Cloud', doc: 'modules/gcp.md' },
   'Azure Activity': { group: 'Cloud', doc: 'modules/azure-activity.md' },
-  'Vulnerability Scanner': { group: 'Vulnerability scanning', doc: 'modules/vuln-scanner.md' },
 };
 
 export function groupOf(name: string): SourceGroup {
@@ -48,7 +54,7 @@ export function groupOf(name: string): SourceGroup {
 }
 
 export function docOf(name: string): string {
-  return CATALOG[name]?.doc ?? 'using/2-run-modules.md';
+  return CATALOG[name]?.doc ?? (name === SCANNER_MODULE ? 'modules/vuln-scanner.md' : 'using/2-run-modules.md');
 }
 
 /** Shown names: the module names, except the one that is all lower case. */

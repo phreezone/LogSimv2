@@ -36,6 +36,10 @@ export const SCREENS: ScreenDef[] = [
     doc: 'using/7-xdr-attack.md',
   },
   {
+    id: 'scanners', path: '/vulnerability-scanning', label: 'Vulnerability scanning', group: 'Simulate',
+    doc: 'modules/vuln-scanner.md',
+  },
+  {
     id: 'health', path: '/health', label: 'Health', group: 'System',
     doc: 'setup/5-check-data-is-flowing.md',
   },

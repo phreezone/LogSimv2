@@ -1,15 +1,14 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ModuleMetrics, ScheduleJob } from '../../api/types';
 import { DocHint } from '../../docs/DocHint';
 import { useDocs } from '../../docs/DocsContext';
 import { formatClock, formatCount, formatLeft, formatRate, rateOf } from '../../lib/format';
 import { useMetrics } from '../../live/LiveProvider';
 import { CloseIcon } from '../../shell/Icons';
-import { displayName, docOf, GROUP_ORDER, groupOf } from './catalog';
+import { displayName, docOf, GROUP_ORDER, groupOf, logSources } from './catalog';
 import { levelNote } from './levels';
 import { RateInput } from './RateInput';
 import { RunLog } from './RunLog';
-import { SCANNER_MODULE, ScannerRows } from './ScannerRows';
 import { SelectionBar } from './SelectionBar';
 import { StartSheet } from './StartSheet';
 import { Switch } from './Switch';
@@ -44,7 +43,7 @@ export function Sources() {
   if (isPending) return <p className="muted">Loading…</p>;
   if (isError) return <p className="error-text">Could not reach the dashboard API: {error.message}</p>;
 
-  const modules = data.per_module;
+  const modules = logSources(data.per_module);
   const running = modules.filter(isRunning);
   const attention = modules.filter((m) => m.status === 'error');
   const q = filter.trim().toLowerCase();
@@ -86,7 +85,7 @@ export function Sources() {
               type="button"
               className="btn btn-danger"
               onClick={() => {
-                control.stopAll.mutate();
+                control.batch.mutate({ names: running.map((m) => m.name), action: 'stop' });
                 setConfirmStopAll(false);
               }}
             >
@@ -190,18 +189,16 @@ export function Sources() {
                   </th>
                 </tr>
                 {rows.map((m) => (
-                  <Fragment key={m.name}>
-                    <SourceRow
-                      m={m}
-                      levels={levels}
-                      perDay={perDay}
-                      checked={selected.has(m.name)}
-                      onCheck={(on) => toggle([m.name], on)}
-                      control={control}
-                      job={scheduled.get(m.name)}
-                    />
-                    {m.name === SCANNER_MODULE && <ScannerRows running={isRunning(m)} />}
-                  </Fragment>
+                  <SourceRow
+                    key={m.name}
+                    m={m}
+                    levels={levels}
+                    perDay={perDay}
+                    checked={selected.has(m.name)}
+                    onCheck={(on) => toggle([m.name], on)}
+                    control={control}
+                    job={scheduled.get(m.name)}
+                  />
                 ))}
               </tbody>
             ))}
@@ -310,9 +307,6 @@ function SourceRow({ m, levels, perDay, checked, onCheck, control, job }: RowPro
           />
         )}
       </td>
-      {m.name === SCANNER_MODULE ? (
-        <td colSpan={2} className="muted small">Each device is scanned once a week</td>
-      ) : (<>
       <td>
         <select
           className="cell-select"
@@ -336,7 +330,6 @@ function SourceRow({ m, levels, perDay, checked, onCheck, control, job }: RowPro
         />
         {on && <div className="muted small">now {formatRate(m.rate_per_sec)}/s</div>}
       </td>
-      </>)}
       <td>
         <RunsFor m={m} job={job} control={control} />
       </td>
